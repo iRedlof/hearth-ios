@@ -17992,6 +17992,108 @@
    "cases": [
     {
      "expect": {
+      "again": "still",
+      "command": "still",
+      "outcome": "sends",
+      "posts": 2
+     },
+     "id": "la:21-not-charging:again:lost#0",
+     "row": "LA-21-KEEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Keep charging"
+       },
+       {
+        "wait": 18
+       },
+       {
+        "waitKey": "Keep charging",
+        "within": 60
+       },
+       {
+        "mark": true,
+        "sent": [
+         "still"
+        ]
+       },
+       {
+        "tap": "Keep charging"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:again:lost",
+   "method": "testLiveActivityKeepAgain",
+   "seed": {
+    "commandMode": "lost",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "again": "still",
+      "outcome": "reads",
+      "posts": 1
+     },
+     "id": "la:21-not-charging:again:hidden#0",
+     "row": "LA-21-KEEP",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Keep charging"
+       },
+       {
+        "wait": 18
+       },
+       {
+        "waitKey": "Keep charging",
+        "within": 60
+       },
+       {
+        "mark": true,
+        "sent": [
+         "still"
+        ]
+       },
+       {
+        "reveal": true
+       },
+       {
+        "tap": "Keep charging"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "la:21-not-charging:again:hidden",
+   "method": "testLiveActivityKeepAgain",
+   "seed": {
+    "commandMode": "hidden",
+    "keys": [
+     "Keep charging",
+     "I'm done"
+    ],
+    "points": [],
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-lock"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
       "outcome": "noop"
      },
      "id": "di:02-in-line#0",
@@ -24488,6 +24590,264 @@
      "expect": {
       "outcome": "noop"
      },
+     "id": "ws:alarm-door-before#0",
+     "row": "W-ALARM-DOOR",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "waitText": "^Didn.t arm, Main open$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "atRest": true,
+        "tapText": "^Didn.t arm, Main open$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_arm_home"
+     },
+     "id": "ws:alarm-door-before#1",
+     "row": "W-ALARM-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "waitText": "^Didn.t arm, Main open$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "tap": "Try again: Arm home"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-door-before",
+   "method": "testWidgetDoorBefore",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "binary_sensor.back_door": {
+      "state": "on"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:alarm-doors-before#0",
+     "row": "W-ALARM-DOOR",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "waitText": "^Didn.t arm, 2 doors open$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "atRest": true,
+        "tapText": "^Didn.t arm, 2 doors open$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_arm_home"
+     },
+     "id": "ws:alarm-doors-before#1",
+     "row": "W-ALARM-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "waitText": "^Didn.t arm, 2 doors open$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "tap": "Try again: Arm home"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-doors-before",
+   "method": "testWidgetDoorsBefore",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "binary_sensor.back_door": {
+      "state": "on"
+     },
+     "binary_sensor.patio_door": {
+      "state": "on"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
+     "id": "ws:alarm-door-after#0",
+     "row": "W-ALARM-DOOR",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "waitText": "^Didn.t arm$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "atRest": true,
+        "tapText": "^Didn.t arm$"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_arm_home"
+     },
+     "id": "ws:alarm-door-after#1",
+     "row": "W-ALARM-RETRY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Arm home"
+       },
+       {
+        "wait": 26
+       },
+       {
+        "waitText": "^Didn.t arm$"
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "tap": "Try again: Arm home"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-door-after",
+   "method": "testWidgetDoorAfter",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "afterService": {
+     "alarm_control_panel.alarm_arm_home": {
+      "binary_sensor.back_door": {
+       "in": 3,
+       "state": "on"
+      }
+     }
+    },
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "outcome": "noop"
+     },
      "id": "ws:lights-overdue#0",
      "row": "W-ALL-BLANK",
      "target": {
@@ -25150,7 +25510,7 @@
          "Goodnight may not have finished"
         ],
         "notice": "Goodnight didn't finish",
-        "page": "Hidden lights",
+        "page": "Lights",
         "sent": [
          "light.turn_off",
          "lock.lock",
@@ -60564,5 +60924,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "01f9e5d0623725de176ef878c938bb9da770863e642d1e1ba8ea26c1d4812e52"
+ "tableSha256": "d63c3fe4a5e90fddced6fd1cfdc81ea061c5fd3cc1a8e28c0c0dc6cbeeabee05"
 }

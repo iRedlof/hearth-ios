@@ -912,7 +912,7 @@ NOTICES = [
     # (method, id, the group's seed, its case)
     ("testNoticeGoodnight00", "late-background", dict(SLOW_END, haPatch=UNLOCKED_HOUSE), night("goodnight", LATE, "background", NIGHT, 60, (MAYBE,))),
     ("testNoticeGoodnight00", "late-other-page", dict(SLOW_END, haPatch=UNLOCKED_HOUSE),
-     night("goodnight", LATE, "front", NIGHT, 60, (MAYBE,), args=["-widgetPage", "lights"], page="Hidden lights")),
+     night("goodnight", LATE, "front", NIGHT, 60, (MAYBE,), args=["-widgetPage", "lights"], page="Lights")),
     # Hearth ended while the garage's Close waits for its answer: the notice laid down before it comes by itself, 310 s after the start.
     ("testNoticeGoodnight01", "ended", {"serviceMode": "hang", "haPatch": OPEN_HOUSE, "afterService": {CLOSE: {GARAGE: {"state": "closing"}}}},
      night("goodnight", MAYBE, "ended", [CLOSE], 340, (LATE,), after=CLOSE)),
@@ -925,6 +925,30 @@ NOTICES = [
     ("testNoticeDisarm", "disarm-background", {"serviceMode": "refuse", "haPatch": {ALARM: {"state": "armed_home"}}}, disarmed("background")),
     ("testNoticeDisarm", "disarm-ended", {"serviceMode": "refuse", "haPatch": {ALARM: {"state": "armed_home"}}}, disarmed("ended")),
 ]
+# W-ALARM-DOOR: the Arm didn't work. Every open door open before it: a line names the door, or their number; one opened after it: no such line.
+# The words are the app's own (AlarmSnapshot.railDetailSpoken), read before anything is judged.
+BACK, PATIO, ARM_HOME = "binary_sensor.back_door", "binary_sensor.patio_door", "alarm_control_panel.alarm_arm_home"
+DOOR_STATES = [
+    # (id, method, seed extras, what the line says)
+    ("alarm-door-before", "testWidgetDoorBefore", {"haPatch": {BACK: {"state": "on"}}}, "^Didn.t arm, Main open$"),
+    ("alarm-doors-before", "testWidgetDoorsBefore", {"haPatch": {BACK: {"state": "on"}, PATIO: {"state": "on"}}}, "^Didn.t arm, 2 doors open$"),
+    ("alarm-door-after", "testWidgetDoorAfter", {"afterService": {ARM_HOME: {BACK: {"state": "on", "in": 3}}}}, "^Didn.t arm$"),
+]
+
+
+def door_cases(said):
+    armed = [TAP("Arm home"), WAIT(26), {"waitText": said}, SENT(ARM_HOME)]
+    return [("W-ALARM-DOOR", flow(*armed, {"tapText": said, "atRest": True}), expect("noop")),
+            ("W-ALARM-RETRY", flow(*armed, TAP("Try again: Arm home")), ONE(ARM_HOME, ALARM))]
+
+
+# LA-21-KEEP a second time: the first got no answer. The brain is asked for that request first, and gets it again under the same id only if it
+# doesn't know it. The app says "No answer" 15 s after the tap (`ackWindow`), and repeats the request for 5 minutes.
+KEEP_ONCE = [TAP("Keep charging"), WAIT(18), {"waitKey": "Keep charging", "within": 60}]
+KEEP_AGAIN = {
+    "lost": [("LA-21-KEEP", flow(*KEEP_ONCE, SENT("still"), TAP("Keep charging")), expect("sends", command="still", again="still", posts=2))],
+    "hidden": [("LA-21-KEEP", flow(*KEEP_ONCE, SENT("still"), {"reveal": True}, TAP("Keep charging")), expect("reads", again="still", posts=1))],
+}
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
@@ -1902,6 +1926,9 @@ def cases():
     for mode, items in LA_FAIL.items():
         add_group(f"la:04-offer:{mode}", FAIL_METHOD("testLiveActivityFail", mode), "cp-lock",
                   {"stage": "04-offer", "commandMode": mode, "keys": LA_STAGE_KEYS["04-offer"]}, items)
+    for mode, items in KEEP_AGAIN.items():
+        add_group(f"la:21-not-charging:again:{mode}", "testLiveActivityKeepAgain", "cp-lock",
+                  {"stage": "21-not-charging", "commandMode": mode, "keys": LA_STAGE_KEYS["21-not-charging"], "points": []}, items)
     for i, (sid, items) in enumerate(ISLAND.items()):
         add_group(f"di:{sid}", f"testIsland{i:02d}", "cp-island", {"stage": sid}, items, ISLAND_RULES)
         add_group(f"dc:{sid}", f"testIsland{i:02d}", "cp-compact", {"stage": sid},
@@ -1921,6 +1948,9 @@ def cases():
         add_group(f"ws:{sid}", f"testWidgetState{i // 2:02d}", "widget",
                   dict({"gallery": gallery, "family": family, "marker": marker}, **extra), items,
                   extra={"tellApart": WIDGETS[gallery + ("#small" if family == "small" else "")]["identity"]})
+    for sid, method, extra, said in DOOR_STATES:
+        add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), door_cases(said),
+                  extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
     # A tap on nothing once the card's own read is overdue (#290): exactly one read, no command; a second one right after reads nothing.
     add_group("ws:lights-overdue", "testOverdueLights", "widget", {"gallery": "Lights", "family": "medium", "marker": "Kitchen", "confirmAfter": 20},
               [("W-ALL-BLANK", OVERDUE(0.5, 0.02, "states\\.light", "WidgetTimeline", "after a blank tap, the kept timeline", key="Bedroom, Off", sent="light.turn_on"), expect("noop"))],
@@ -2195,6 +2225,18 @@ final class TapMatrixTests: XCTestCase {{
         let armed: [String: Any] = ["method": "POST", "path": "/api/services/alarm_control_panel/alarm_arm_night", "t": 100.0]
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 110.5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [armed]), now: 109), "too soon after a command")
         XCTAssertNil(TapMatrix.restFault(TapMatrix.StubLog(entries: []), now: 5)); XCTAssertNotNil(TapMatrix.restFault(TapMatrix.StubLog(entries: [], readable: false), now: 5), "an unread log was quiet")
+        // LA-21-KEEP again: one request, however often it is sent, and the brain asked first.
+        func still(_ id: String, _ t: Double, _ seq: Int, kind: String = "request") -> [String: Any] {{
+            ["kind": kind, "method": "POST", "path": "/api/hearth_brain/x/phone/command", "body": ["command": "still", "requestId": id], "t": t, "seq": seq]
+        }}
+        func look(_ t: Double, _ seq: Int) -> [String: Any] {{ ["kind": "request", "method": "GET", "path": "/api/hearth_brain/x/phone/snapshot", "t": t, "seq": seq] }}
+        func twice(_ entries: [[String: Any]], _ posts: Int = 2) -> String? {{ TapMatrix.repeatFault(entries, command: "still", posts: posts, tapped: 50) }}
+        XCTAssertNil(twice([still("a", 1, 1), look(5, 2), look(51, 3), still("a", 52, 4)])); XCTAssertNil(twice([still("a", 1, 1), look(51, 2)], 1))
+        XCTAssertNotNil(twice([still("a", 1, 1), look(51, 2), still("b", 52, 3)]), "a new request id"); XCTAssertNotNil(twice([still("", 1, 1), look(51, 2), still("", 52, 3)]), "no id")
+        XCTAssertNotNil(twice([still("a", 1, 1), look(5, 2), still("a", 52, 3)]), "the brain not asked"); XCTAssertNotNil(twice([still("a", 1, 1), still("a", 51, 2), look(52, 3)]), "asked too late")
+        XCTAssertNotNil(twice([still("a", 1, 1), look(51, 2), still("a", 52, 3)], 1), "sent again though the brain had it"); XCTAssertNotNil(twice([still("a", 1, 1), look(51, 2)]), "never sent again")
+        XCTAssertNotNil(twice([still("a", 1, 1), still("a", 2, 2), look(51, 3)]), "twice by the first tap")
+        XCTAssertNotNil(twice([still("a", 1, 1), ["kind": "control", "stage": "s"], look(51, 3), still("a", 52, 4)]), "a seed between the taps")
         // A refused Disarm: sent once and answered before the tap; and what a case declares was sent, no less.
         let off = "alarm_control_panel.alarm_disarm", disarm: [String: Any] = ["method": "POST", "path": "/api/services/alarm_control_panel/alarm_disarm", "t": 100.0]
         let no: [String: Any] = ["kind": "control", "answered": off, "code": 400]

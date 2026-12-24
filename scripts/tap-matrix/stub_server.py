@@ -12,7 +12,7 @@ ask for once `-tapMatrixStub https://127.0.0.1:<port>` points them here:
 - Hearth Brain at /api/hearth_brain/<instance>/phone/…: `snapshot` answers the current stage's
   snapshot (`<data>/stages/<id>.json`, its times moved to now); `command` answers 202 with the request
   id, and its request row runs for STUB_DELAY seconds, then finishes. Every other phone route: 200 {}.
-- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost][, "after": {command: stage id}][, "ha": 401]
+- Control (the harness): POST /_stub/stage {"id": "<stage id>"[, "commandMode": ok|fail|slow|hang|lost|hidden][, "after": {command: stage id}][, "ha": 401]
   [, "haPatch": {entity_id: {"state", "attributes"}}][, "serviceMode": ok|fail|refuse|hang|late|late-fail][, "home": "big"][, "tileRecord": "locked"][, "confirmAfter": <seconds until a switched entity reads so>][, "readHold": <seconds from the next read until any read is answered>]
   [, "lateReads": {"from", "until", "for"}][, "afterService": {service: {entity_id: {"state"}}}]} or {"probe": <http code>} (the brain
   answers that code, e.g. 403 not allowed, 503 unreachable); POST /_stub/reset; GET /_stub/log
@@ -37,7 +37,7 @@ SETTINGS = {"acceptMode": "rightAway", "watchOnly": True, "historyDays": 30,
 CHARGERS = [{"deviceId": 14, "name": "HBR7-14", "level": "P1", "ports": 1, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": False, "shared": None},
             {"deviceId": 15, "name": "HBR7-15", "level": "P1", "ports": 2, "portPowerKw": 6.6, "maxPowerKw": 6.6, "twoPort": True, "shared": None}]
 STATE = {"stage": None, "snapshot": None, "exportNow": None, "probe": 200, "rows": [], "commandMode": "ok", "ha": 200,
-         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "home": None,
+         "after": {}, "haPatch": {}, "serviceMode": "ok", "confirmAfter": 0, "readHold": 0, "heldFrom": 0, "heldUntil": 0, "posts": 0, "link": None, "settings": copy.deepcopy(SETTINGS), "lost": {}, "kept": [], "home": None,
          "lateReads": None, "afterService": {}, "goodnightAt": None}
 # A linked brain account (APP-CPB-*): HaBrainLink's wire; the id is acc_ + 8 of 0-9A-Z without I L O U.
 LINK_BOUND = {"bound": True, "account": {"id": "acc_7K2M9QXZ", "nickname": "Main"}, "accounts": [], "canCreate": False}
@@ -112,7 +112,7 @@ def load_stage(stage_id):
         # every read moved the offer's startMs each time, so every read was a "changed card" and the
         # widget rightly dropped its open step). Like a real brain, an unchanged state reads the same;
         # only `now` moves, so countdowns count down.
-        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={}, settings=copy.deepcopy(SETTINGS),
+        STATE.update(stage=stage_id, snapshot=snapshot, exportNow=parse_iso(snapshot["now"]), probe=200, rows=[], lost={}, kept=[], settings=copy.deepcopy(SETTINGS),
                      commandMode="ok", ha=200, delta=time.time() - (parse_iso(snapshot["now"]) or time.time()))
     return True
 
@@ -157,14 +157,25 @@ def hold_late(path):
 
 
 def after_service(name):
-    """`afterService` {service: {entity: {"state", ...}}}: what the house reads from that call on (a garage that says it is closing)."""
+    """`afterService` {service: {entity: {"state", ..., "in": seconds}}}: what the house reads from that call on (a garage that says it is
+    closing), or from so many seconds after it (a door opened after the Arm). Never into a later stage."""
+    def change(eid, to):
+        with LOCK:
+            same = STATE["posts"] == post
+            if same:
+                STATE["haPatch"] = {**STATE["haPatch"], eid: dict(STATE["haPatch"].get(eid, {}), **to, since=now_iso())}
+        if same:
+            record({"kind": "control", "afterService": name, "now": {eid: to}})
     with LOCK:
-        change = STATE["afterService"].get(name)
-        if change:
-            stamped = {eid: dict(STATE["haPatch"].get(eid, {}), **to, since=now_iso()) for eid, to in change.items()}
-            STATE["haPatch"] = {**STATE["haPatch"], **stamped}
-    if change:
-        record({"kind": "control", "afterService": name, "now": change})
+        changes, post = STATE["afterService"].get(name) or {}, STATE["posts"]
+    for eid, to in changes.items():
+        now = {k: v for k, v in to.items() if k != "in"}
+        if to.get("in"):
+            timer = threading.Timer(to["in"], change, (eid, now))
+            timer.daemon = True
+            timer.start()
+        else:
+            change(eid, now)
 
 
 def save_settings(change):
@@ -631,8 +642,10 @@ class Handler(BaseHTTPRequestHandler):
         if endpoint == "command" and method == "POST":
             rid = (parsed or {}).get("requestId", "")
             with LOCK:
-                lost = STATE["commandMode"] == "lost"
-            if lost:
+                mode = STATE["commandMode"]
+                if mode == "hidden" and rid not in [r["id"] for r in STATE["kept"]]:
+                    STATE["kept"].append({"id": rid, "outcome": "running", "command": (parsed or {}).get("command")})
+            if mode in ("lost", "hidden"):
                 lose(rid, (parsed or {}).get("command"), urlparse(self.path).path)
                 return self.reply(202, {"requestId": rid})
             row = {"id": rid, "outcome": "running", "command": (parsed or {}).get("command")}
@@ -706,11 +719,18 @@ class Handler(BaseHTTPRequestHandler):
             fault = lock_tile_record(parsed.get("tileRecord") == "locked")
             if fault:
                 return self.reply(500, {"error": fault})
-            if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost"):
+            if parsed.get("commandMode") in ("ok", "fail", "slow", "hang", "lost", "hidden"):
                 with LOCK:
                     STATE["commandMode"] = parsed["commandMode"]
             record({"kind": "control", "stage": parsed.get("id"), "commandMode": STATE["commandMode"]})
             return self.reply(200, {"ok": True, "stage": parsed.get("id")})
+        if p == "/_stub/reveal" and method == "POST":
+            # hidden: the brain did take the request, but its answer never came and no read showed it. From now on every read does: running, for good.
+            with LOCK:
+                kept, STATE["kept"] = STATE["kept"], []
+                STATE["rows"] = STATE["rows"] + kept
+            record({"kind": "control", "revealed": [r["id"] for r in kept]})
+            return self.reply(200 if kept else 409, {"revealed": len(kept)})
         if p == "/_stub/said":
             q = parse_qs(u.query)
             said = app_said((q.get("category") or [""])[0], (q.get("words") or [""])[0], float((q.get("since") or ["0"])[0]))

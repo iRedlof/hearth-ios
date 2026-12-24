@@ -30,22 +30,37 @@ print("ok   no row goes out untapped; an exception would hold for its own row un
 told = {(g["id"].split(":")[1], c["expect"]["notice"], c["target"]["steps"][-1]["hearth"]) for g in cases.cases() if g["id"].startswith("notice:") for c in g["cases"]}
 ids = set(cases.NOTICE_IDS.values())
 assert {(i, h) for _, i, h in told} == {(i, h) for i in ids for h in ("background", "ended")} | {("safety-goodnight", "front")} and len(told) == 7, told
-for g in cases.cases():
-    if not g["id"].startswith("notice:"): continue
-    (c,) = g["cases"]; steps, e = c["target"]["steps"], c["expect"]; last = steps[-1]
-    assert c["row"] == "N-GOODNIGHT" and e["outcome"] == "opensApp" and e["screen"] == "widgetPage" and e["title"] == "Disarm & unlock" and len(e["readsAfter"]) == 5, g["id"]
-    assert last["notice"] not in last["never"] and last["never"] and last["sent"] and g["seed"]["gallery"] == "Home Alarm", g["id"]
-    assert bool(g["seed"].get("goodnight")) != bool(g["seed"].get("safetyAlerts")) and ("goodnight" in steps[0]) == bool(g["seed"].get("goodnight")), g["id"]
-    if last["hearth"] == "ended" and "goodnight" in steps[0]: assert steps[0]["goodnight"]["after"] == "cover.close_cover" and g["seed"]["serviceMode"] == "hang", g["id"]
+for group_ in cases.cases():
+    if not group_["id"].startswith("notice:"): continue
+    (c,) = group_["cases"]; steps, e = c["target"]["steps"], c["expect"]; last = steps[-1]
+    assert c["row"] == "N-GOODNIGHT" and e["outcome"] == "opensApp" and e["screen"] == "widgetPage" and e["title"] == "Disarm & unlock" and len(e["readsAfter"]) == 5, group_["id"]
+    assert last["notice"] not in last["never"] and last["never"] and last["sent"] and group_["seed"]["gallery"] == "Home Alarm", group_["id"]
+    assert bool(group_["seed"].get("goodnight")) != bool(group_["seed"].get("safetyAlerts")) and ("goodnight" in steps[0]) == bool(group_["seed"].get("goodnight")), group_["id"]
+    if last["hearth"] == "ended" and "goodnight" in steps[0]: assert steps[0]["goodnight"]["after"] == "cover.close_cover" and group_["seed"]["serviceMode"] == "hang", group_["id"]
     # A refusal's notice comes at once: only there the answered refusal stands for the 10 quiet seconds. Over another page: that page is proven.
-    assert last.get("refused") == ("alarm_control_panel.alarm_disarm" if "disarm" in g["id"] else None), g["id"]
-    if "disarm" in g["id"]: assert last["sent"] == [last["refused"]] and g["seed"]["serviceMode"] == "refuse", g["id"]
-    assert (last.get("page") == "Hidden lights") == (last["hearth"] == "front"), g["id"]
+    assert last.get("refused") == ("alarm_control_panel.alarm_disarm" if "disarm" in group_["id"] else None), group_["id"]
+    if "disarm" in group_["id"]: assert last["sent"] == [last["refused"]] and group_["seed"]["serviceMode"] == "refuse", group_["id"]
+    assert (last.get("page") == "Lights") == (last["hearth"] == "front"), group_["id"]
 kit = open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightAlert.swift").read() + open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/Goodnight/GoodnightGarageCheck.swift").read()
 assert set(re.findall(r'public static let (?:id|disarmID) = "([^"]+)"', kit)) == ids, "a notice's id isn't the app's"
 texts = "".join(open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/" + f).read() for f in ("Goodnight/GoodnightNotice.swift", "GarageStep.swift", "Goodnight/GoodnightArmCheck.swift"))
 assert all(f'"{w}"' in texts for w in (cases.LATE, cases.MAYBE, cases.OPEN_STILL, cases.UNSURE, cases.ARMED_STILL)), "a notice's words aren't the app's"
 print("ok   N-GOODNIGHT: all three notices tapped with Hearth in the background and ended, one over another page")
+# LA-21-KEEP again, and W-ALARM-DOOR: the app's own words and numbers, each case with the one thing it is there to catch.
+(lost,), (hidden,) = cases.KEEP_AGAIN["lost"], cases.KEEP_AGAIN["hidden"]
+assert (lost[2]["posts"], lost[2]["outcome"], hidden[2]["posts"], hidden[2]["outcome"]) == (2, "sends", 1, "reads") and {lost[2]["again"], hidden[2]["again"]} == {"still"}
+assert {"reveal": True} in hidden[1]["steps"] and {"reveal": True} not in lost[1]["steps"] and not any("stub" in s for x in (lost, hidden) for s in x[1]["steps"])
+app = lambda f: open(sys.argv[1] + "/../../" + f).read()
+assert "repeats the last one: looked for first" in app("Shared/CpBrainCommands.swift") and "repeats the last one: looked for first" in app("HearthTapMatrixTests/TapMatrixEngine.swift")
+wait = float(re.search(r"ackWindow[^=\n]*= ([0-9]+)", app("HearthKit/Sources/HearthKit/CpBrainCommand.swift"))[1])
+assert wait < cases.KEEP_ONCE[1]["wait"] and cases.KEEP_ONCE[1]["wait"] + cases.KEEP_ONCE[2]["within"] < 240, "Keep charging again: too early, or after the 5 minutes"
+says = {sid: said for sid, _, _, said in cases.DOOR_STATES}
+words = {"alarm-door-before": "Didn't arm, Main open", "alarm-doors-before": "Didn't arm, 2 doors open", "alarm-door-after": "Didn't arm"}
+assert {(a, b) for a in says for b in words if re.search(says[a], words[b])} == {(a, a) for a in words}, "a door case takes another one's words"
+for sid, _, seed, said in cases.DOOR_STATES:
+    late = [to.get("in") for change in seed.get("afterService", {}).values() for to in change.values()]
+    assert late == ([3] if sid == "alarm-door-after" else []) and [c[0] for c in cases.door_cases(said)] == ["W-ALARM-DOOR", "W-ALARM-RETRY"], sid
+print("ok   Keep charging twice is one request; an open door is named only when it was open before the Arm")
 # The seams: the app's own action, only against the loopback stub, and the last brain command forgotten before the cards are drawn again.
 seam = open(sys.argv[1] + "/../../Hearth/TapMatrixSeams.swift").read()
 assert seam.startswith("#if DEBUG") and seam.rstrip().endswith("#endif") and seam.count("RunGoodnightIntent().perform()") == 1, "the Goodnight seam"
@@ -54,8 +69,8 @@ assert run.index("arguments.contains(goodnightFlag)") < run.index("loopbackStub(
 seeds = seam[seam.index("static func applyLaunchArguments()"):]; seeds = seeds[:seeds.index("\n        #else")]
 assert seeds.index("loopbackStub(raw)") < seeds.index("forgetBrainCommand()") < seeds.rindex("WidgetReloads.all(.app)\n        noteScope()") < seeds.index("runGoodnight()"), "the seed's order"
 assert '"expired"' in seam and seam.count("endGoodnight(held)") == 2, "the run's background task has no end of its own"
-pages = open(sys.argv[1] + "/../../Hearth/Widgets/WidgetPage.swift").read()
-assert pages.count("title: HiddenLightsCopy.title") == 1 and pages.index("case .lights:") < pages.index("title: HiddenLightsCopy.title") < pages.index("case .quick:"), "another page has the Lights page's row"
+assert "HearthPage(displayName," in open(sys.argv[1] + "/../../Hearth/Widgets/WidgetPage.swift").read(), "a widget's page isn't titled by its widget"
+assert open(sys.argv[1] + "/../../HearthKit/Sources/HearthKit/WidgetPreviewCatalog.swift").read().count('case .lights: "Lights"') == 1, "the Lights page's title"
 print("ok   the seams: Goodnight only against the stub; a seed forgets the last ChargePoint command first")
 assert cases.lint_specific(g(("R", k("Accept"), {"outcome": "step", "all": ["Not yet"]})))
 print("ok   a step that names only Not yet fails")
@@ -302,7 +317,7 @@ judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeMoved", "judgeOverdue"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
 assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
-assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 10 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
+assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 11 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the five judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
 # method's first case, an alarm reset and the probes, which judge nothing.
@@ -352,7 +367,7 @@ def unseen(steps):
     """The taps of a word already tapped, with no step seen drawn since the tap before."""
     tapped, seen, out = set(), False, []
     for i, s in enumerate(steps):
-        if "Not yet" in s.get("expectDrawn", []): seen = True
+        if "Not yet" in s.get("expectDrawn", []) or "waitKey" in s: seen = True   # Keep charging has no step: its key is back, looked for
         if "tap" in s:
             if s["tap"] in tapped and not seen: out.append(i)
             tapped.add(s["tap"]); seen = False
@@ -366,7 +381,7 @@ for gid, g in seeds.items():
         assert unseen(steps) == ([2] if early else []), (gid, c["row"], steps)
         if early: assert steps[1] == {"wait": 0.3} and (c["expect"]["outcome"] == "early" if len(steps) == 3 else steps[3] == {"wait": 1.6} and "Tap again" in steps[4]["expectDrawn"]), c
         again += len([s for s in steps if "tap" in s]) > len({s["tap"] for s in steps if "tap" in s})
-assert again == 41, again
+assert again == 43, again   # two of them: Keep charging, twice (LA-21-KEEP)
 tap, wait, seen_ = {"tap": "Leave"}, {"wait": 1.6}, {"expectDrawn": ["Tap Leave again", "Not yet"]}
 assert unseen([tap, wait, tap]) == [2] and unseen([tap, seen_, tap, wait, tap]) == [4] and unseen([tap, wait, seen_, tap]) == []
 # Lock and Unlock swapped in the card would be seen only by what each key sends: each has a case that taps it and judges its command.
@@ -380,11 +395,13 @@ def reads(name):
     body = engine[engine.index(f"    private func {name}("):]; body = body[:body.index("\n    }\n")]
     return set(re.findall(r'step\["(\w+)"\]', body))
 lock, other = reads("runLiveActivity"), reads("perform")
-assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
+assert lock == {"tap", "wait", "mark", "expectDrawn", "tapWorking", "waitKey", "within", "reveal"} and "waitDrawn" in other and "expectDrawn" not in other, (lock, other)
 for gid, g in seeds.items():
     for c in g["cases"]:
         steps = c["target"].get("steps") or []
         for i, s in enumerate(steps):
+            if "notice" in s: assert set(s) - {"sent"} <= reads("tapNotice") | {"notice"} and s is steps[-1], ("a notice's step says something nobody reads", gid, c["row"]); s = {"notice": s["notice"]}
+            if "waitKey" in s: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
             if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
@@ -549,6 +566,13 @@ with tempfile.TemporaryDirectory() as d:
     accept("b"); assert rows() == [] and sent() == ["accept"] * 3 + ["accept (a new request id)"], sent()
     assert [e["sameRequest"] for e in stub.LOG if e.get("kind") == "lost" and "sameRequest" in e] == [True, True, False]
     call("/_stub/stage", {"id": "s", "commandMode": "lost"}); stub.LOG.clear(); accept("c"); assert sent() == ["accept"], "each case starts anew"
+    # hidden: as lost, until the harness lets the brain show it: then running for good. Nothing to show is an error; a new stage forgets it.
+    show = lambda: call("/_stub/reveal", {})
+    call("/_stub/stage", {"id": "s", "commandMode": "hidden"}); stub.LOG.clear(); accept("a"); accept("a"); assert rows() == [] and sent() == ["accept"] * 2, sent()
+    show(); assert [(r["id"], r["outcome"]) for r in stub.STATE["rows"]] == [("a", "running")], stub.STATE["rows"]
+    call("/_stub/stage", {"id": "s", "commandMode": "hidden"}); accept("a"); call("/_stub/stage", {"id": "s"})
+    try: show(); raise SystemExit("nothing hidden, and the stub said it showed something")
+    except urllib.error.HTTPError as e: assert e.code == 409 and rows() == []
     call("/_stub/stage", {"id": "s", "commandMode": "hang"}); stub.LOG.clear(); accept("a"); accept("b")
     assert rows() == [("a", "running"), ("b", "running")] and sent() == ["accept", "accept"]
     # A linked account: its settings are there, each change stays, the rest of them too, and the next stage starts anew.
@@ -646,6 +670,13 @@ with tempfile.TemporaryDirectory() as d:
     call("/api/services/light/turn_off", {"entity_id": "light.b"}); assert call("/api/states/light.a")[1]["state"] != "closing"
     call("/api/services/cover/close_cover", {"entity_id": "cover.x"}); assert call("/api/states/light.a")[1]["state"] == "closing"
     held = len(late()); call("/_stub/stage", {"id": "s"}); assert call("/api/states/light.a")[1]["state"] != "closing" and len(late()) == held and stub.STATE["goodnightAt"] is None
+    # W-ALARM-DOOR: a door that opens some seconds after the Arm, by its own time; never in a later stage.
+    opened = lambda: (lambda s: (s["state"], s.get("last_changed")))(call("/api/states/light.a")[1])
+    after = {"id": "s", "afterService": {"alarm_control_panel.alarm_arm_home": {"light.a": {"state": "on", "in": 1.2}}}}
+    call("/_stub/stage", {"id": "s"}); shut = opened()
+    call("/_stub/stage", after); armed_at = stub.now_iso(); call("/api/services/alarm_control_panel/alarm_arm_home", {}); assert opened() == shut
+    time.sleep(1.5); assert opened()[0] == "on" and opened()[1] > armed_at, (opened(), armed_at)
+    call("/_stub/stage", after); call("/api/services/alarm_control_panel/alarm_arm_home", {}); call("/_stub/stage", {"id": "s"}); time.sleep(1.5); assert opened() == shut, "it opened in a later stage"
     # slow: it runs, then goes through; "after": the brain is then in that stage, once the command it names is done, and only then.
     def now_stage(): return call(phone + "snapshot")[1].get("which")
     def until(ok):
@@ -1379,7 +1410,7 @@ import collections
 greyed = collections.Counter(g["id"] for g in groups for c in g["cases"] if c["row"] == "W-ALL-DISABLED" and any(x.get("atRest") for x in c["target"].get("steps", [])))
 assert greyed == {"ws:thermo-choices": 1, "ws:lights-unavailable": 2, "ws:thermo-greyed": 4, "ws:thermo-limit": 1, "ws:thermo-limit-low": 1, "ws:lights-page-end": 1}, greyed   # #290's and #307's
 rest = {r for r, s, how in cases.off_key_rows(groups) if how == "atRest"}
-assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED"}, rest
+assert rest == {"W-LIGHTS-UNAVAIL", "W-THERMO-FAILED", "W-THERMO-LITKEY", "W-TILE-UNAVAIL", "W-ALL-DISABLED", "W-ALARM-DOOR"}, rest
 doc = json.load(open(docs + "cases.json")); assert doc["notProvenLanded"] == left and doc["readsNotJudged"] == reads
 r = fn("runCase"); assert r.index("expectCaught(&expect,") < r.index("caseStart()") < r.index("perform(target"), "a point's count is read before its tap"
 t = p[p.index('step["tapText"] as? String'):p.index('step["tapTextNear"]')]

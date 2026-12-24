@@ -941,7 +941,7 @@ final class TapMatrix {
     /// Hearth starts its own Goodnight (`-tapMatrixGoodnight`), then goes where the case wants it: `then` "front" (it stays), "background"
     /// (the Home Screen), or "ended" as soon as the home got `after`. Nothing here is judged; the notice's step checks where Hearth is.
     private func startGoodnight(_ run: [String: Any]) -> Bool {
-        let from = stubSeq(), then = run["then"] as? String ?? ""
+        let from = caseSeq, then = run["then"] as? String ?? ""
         _ = launch(["-tapMatrixStub", config.stub.absoluteString, "-tapMatrixGoodnight"] + (run["args"] as? [String] ?? []), appearance: .dark, demoHouse: false)
         func wait(_ seconds: TimeInterval, _ done: (StubLog) -> Bool) -> Bool {
             let until = Date().addingTimeInterval(seconds)
@@ -965,7 +965,7 @@ final class TapMatrix {
 
     /// Goodnight asked for with these launch arguments never starts and sends nothing: the seam runs it against the loopback stub only.
     private func goodnightRefused(_ args: [String]) -> Bool {
-        let from = stubSeq()
+        let from = caseSeq
         _ = launch(args + ["-tapMatrixGoodnight"], appearance: .dark, demoHouse: false)
         Thread.sleep(forTimeInterval: 8)
         let log = provenLog(since: from)
@@ -1002,7 +1002,7 @@ final class TapMatrix {
         let seen = Date().timeIntervalSince(since), words = own.label
         if let why = Self.placeFault(step["hearth"] as? String ?? "", hearth.state) { lastAmbiguity = "NOT TAPPED: \(why)"; return false }
         // A banner stays about 5 s: one look, and no other page of Hearth over it.
-        if let page = step["page"] as? String, !(pageShows("widgetPage", page, wait: 0)
+        if let page = step["page"] as? String, !(pageShows("widgetPage", page, wait: 0, whole: true)
             && hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'screen.' AND identifier != 'screen.home'")).count == 1) {
             lastAmbiguity = "NOT TAPPED: Hearth doesn't draw its '\(page)' page under the notice"; return false
         }
@@ -1024,10 +1024,11 @@ final class TapMatrix {
     /// The notice a case tapped, for its verdict.
     private var noticeTitle: String?, noticeTappedAt = Date.distantPast
 
-    /// Whether Hearth's page `screen` draws `title` (its own title, or a row only it has).
-    private func pageShows(_ screen: String, _ title: String, wait: TimeInterval) -> Bool {
+    /// Whether Hearth's page `screen` draws `title`; `whole`: as all of a label.
+    private func pageShows(_ screen: String, _ title: String, wait: TimeInterval, whole: Bool = false) -> Bool {
         let sheet = hearth.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "screen.\(screen)")).firstMatch
-        let own = sheet.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title)).firstMatch
+        let named = whole ? NSPredicate(format: "label == %@", title) : NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title)
+        let own = sheet.descendants(matching: .any).matching(named).firstMatch
         return wait > 0 ? own.waitForExistence(timeout: wait) : own.exists
     }
 
@@ -3536,6 +3537,7 @@ final class TapMatrix {
             let target = c["target"] as? [String: Any] ?? [:]
             if regionHash(keyRow(card)) != baseRow { reseed() }
             var before = regionHash(keyRow(card)), seq = caseStart()
+            lockCaseSeq = seq
             let steps: [[String: Any]] = target["kind"] as? String == "flow" ? (target["steps"] as? [[String: Any]] ?? [])
                 : [["tap": target["label"] as? String ?? ""]]
             // Every key, the first and each later one, is found where the card draws its word (OCR):
@@ -3548,7 +3550,19 @@ final class TapMatrix {
                         failure = "key '\(label)' isn't drawn\(taps.isEmpty ? "" : " after \(taps)") (OCR read: \(ScreenText.describe(ScreenText.read(card))))"
                         break
                     }
+                    lockTappedAt = Date().timeIntervalSince1970
                     tap(CGPoint(x: at.midX, y: at.midY)); taps.append(label)
+                } else if let label = step["waitKey"] as? String {
+                    // Its key again after a command nobody answered: waited for, never forced.
+                    let limit = step["within"] as? Double ?? 60, asked = Date()
+                    var at = lockKey(label, in: card)
+                    while at == nil, lastAmbiguity == nil, Date().timeIntervalSince(asked) < limit { at = lockKey(label, in: card) }
+                    guard at != nil else {
+                        lastAmbiguity = lastAmbiguity ?? "NOT TAPPED: '\(label)' couldn't be tapped again within \(Int(limit)) s"
+                        failure = "the key '\(label)' didn't come back after \(taps) (OCR read: \(ScreenText.describe(ScreenText.read(card))))"; break
+                    }
+                } else if step["reveal"] as? Bool == true {
+                    guard stubPost("/_stub/reveal", [:]) else { failure = "HARNESS FAULT: the stub had no hidden request to show"; lastAmbiguity = failure; break }
                 } else if let wait = step["wait"] as? Double {
                     Thread.sleep(forTimeInterval: wait)
                 } else if let word = step["tapWorking"] as? String {
@@ -3737,18 +3751,50 @@ final class TapMatrix {
         default: pass = false
         }
         if landing.missed { pass = false }
+        var again = ""
+        if let command = expect["again"] as? String {   // LA-21-KEEP: the second tap is the first one's request, looked for at the brain first
+            let all = provenLog(since: lockCaseSeq), posts = expect["posts"] as? Int ?? 0, until = Date().addingTimeInterval(5)
+            let words = "repeats the last one: looked for first"
+            var said = appSaid(category: "CpBrainCommand", words: words, since: lockTappedAt)
+            while said?.count == 0, Date() < until { Thread.sleep(forTimeInterval: 0.5); said = appSaid(category: "CpBrainCommand", words: words, since: lockTappedAt) }
+            let fault = Self.logFault(all) ?? Self.repeatFault(all.entries, command: command, posts: posts, tapped: lockTappedAt)
+                ?? (said?.count == 1 ? nil : "NOT PROVEN: Hearth's log says '\(words)' \(said.map { "\($0.count) times" } ?? "nothing readable") after the second tap")
+            if fault != nil { pass = false }
+            again = " " + (fault ?? "one request id in \(posts) '\(command)', the brain asked before anything was sent again")
+        }
         let answered = outcome == "reads" ? " " + lateAnswer(log, front: front, seq: seq) : ""
         let last = provenLog(since: seq), sealed = verdictFault(gid: gid, row: row, target: target, outcome: outcome, expect: expect,
                                                                 front: front, judged: log, last: last, seq: seq)
         if sealed != nil { pass = false }
         let detail = "front=\(front) screen=\(screen ?? "-") sent=\(sent) opens=\(log.opens) provenOpen=\(provenOpen) "
-            + "drawn: \(ScreenText.describe(drawn))" + landing.note + answered + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
+            + "drawn: \(ScreenText.describe(drawn))" + landing.note + again + answered + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
         record(gid: gid, row: row, target: target, pass: pass, detail: detail, outcome: outcome,
                facts: facts(tapped: true, front: front, screen: screen, log: last, fault: Self.harnessFault(sealed, last)))
         if !pass {
             Render.shot("tapmatrix__\(gid)__\(row)__\(Self.slug(target))", group: "tap-matrix", reached: "\(gid) \(target)",
                         shows: detail, source: "SpringBoard")
         }
+    }
+
+    /// Where a Lock Screen case began in the stub's log, and when its last key was tapped (this Mac's clock, as the stub's).
+    private var lockCaseSeq = -1, lockTappedAt = 0.0
+
+    /// Why a command tapped twice wasn't one request (pure, self-tested), or nil: `posts` times sent, every time under the first one's id, and
+    /// after the second tap (`tapped`) the brain's requests read, before anything was sent again. No stage in between: a seed forgets the first.
+    static func repeatFault(_ entries: [[String: Any]], command: String, posts: Int, tapped: Double) -> String? {
+        if entries.contains(where: { $0["kind"] as? String == "control" && $0["stage"] != nil }) { return "SETUP: the stage was posted again between the two taps" }
+        let sent = entries.filter {
+            $0["kind"] as? String != "lost" && $0["method"] as? String == "POST" && ($0["path"] as? String)?.hasSuffix("/phone/command") == true
+                && ($0["body"] as? [String: Any])?["command"] as? String == command
+        }
+        let ids = sent.map { ($0["body"] as? [String: Any])?["requestId"] as? String ?? "" }
+        guard ids.count == posts, let first = ids.first, !first.isEmpty, Set(ids).count == 1 else { return "REPEAT: '\(command)' sent \(ids.count) times, \(Set(ids).count) request ids, not \(posts) with one" }
+        let early = sent.filter { ($0["t"] as? Double ?? 0) < tapped }.count, late = sent.last { ($0["t"] as? Double ?? 0) >= tapped }
+        guard early == 1 else { return "REPEAT: '\(command)' sent \(early) times before the second tap, not once" }
+        let look = entries.first { $0["method"] as? String == "GET" && ($0["path"] as? String)?.hasSuffix("/phone/snapshot") == true && ($0["t"] as? Double ?? 0) >= tapped }
+        guard let asked = look?["seq"] as? Int else { return "REPEAT: the brain wasn't asked after the second tap" }
+        if let late, let at = late["seq"] as? Int, at < asked { return "REPEAT: sent again before the brain was asked" }
+        return nil
     }
 
     /// A command's own word while it runs ("Accepting…"; OCR can read the "…" as dots).

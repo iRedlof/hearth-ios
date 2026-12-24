@@ -1675,6 +1675,15 @@
    "today": "same intent"
   },
   {
+   "context": "Alarm · Didn't arm, every open door was open before the Arm",
+   "expected": "nothing: a tap on the line does nothing, \"Try again\" sends the Arm once. If any open door opened after the Arm, or any door couldn't be read, there is no such line",
+   "flag": "NEW (coordinator, 2026-12-23; not yet seen by the owner)",
+   "id": "W-ALARM-DOOR",
+   "section": "6b. Widget-specific controls",
+   "target": "the line under it: the open door (\"Main open\") or their number (\"2 doors open\")",
+   "today": "`AlarmSnapshot.railDetailSpoken`, `openDoorsSince`"
+  },
+  {
    "context": "Alarm · unknown, not sent, unreachable",
    "expected": "acts in place: re-read only",
    "flag": "OK",
