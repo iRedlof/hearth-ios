@@ -312,7 +312,7 @@ struct GoodnightGarageNoticeTests {
         #expect(shared.contains("await settleGarages(context.readings, config)"))
         #expect(shared.contains("await garageAlert.settle(by: known, home: config.baseUrl, store: store) { try? await client.stateJson($0) }"))
         #expect(shared.contains("[store?.garagesReadAt(after: now)]"))
-        #expect(try source("Shared/RunGoodnightIntent.swift").contains("watch: GoodnightShared.garageAlert.watch(home: haConfig.baseUrl, store: GoodnightShared.store)"))
+        #expect(try source("Shared/RunGoodnightIntent.swift").contains("watch: GoodnightShared.garageAlert.watch(home: haConfig.baseUrl, store: GoodnightShared.store, waits: waits)"))
         let door = try source("Shared/DoorActionIntent.swift")
         let ends = try #require(door.range(of: "await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl)"))
         #expect(ends.lowerBound < (try #require(door.range(of: "result = try await runGarageStep("))).lowerBound)

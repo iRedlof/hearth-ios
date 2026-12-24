@@ -154,6 +154,32 @@ struct AlarmHouseTests {
         #expect(table.rows == [AlarmHouseRow(name: "Deck", value: "Open 1h", open: true, spoken: "Deck, open 1 hour")])
     }
 
+    @Test("A door with no signal is never hidden by a shut door of the same name (QA-265)",
+          arguments: [["off", "unavailable"], ["unavailable", "off"]])
+    func sameNameNoSignal(states: [String]) throws {
+        let decks = [Self.door("binary_sensor.deck_a", "Deck", states[0]), Self.door("binary_sensor.deck_b", "Deck", states[1])]
+        let table = try #require(alarmHouseTable(decks, garageTitle: nil, limit: 4, panelStale: false, now: Self.now))
+        #expect(table.rows.map(\.name) == ["Deck"])
+        #expect(table.rows.map(\.value) == ["No signal"])
+        #expect(table.rows.map(\.spoken) == ["Deck, no signal"])
+        #expect(table.openLine == nil)
+        // Folded into "Others" behind the open doors.
+        let opens = [Self.door(Self.main, "Main", "on"), Self.door(Self.pantry, "Pantry", "on")]
+        let folded = try #require(alarmHouseTable(opens + decks + [Self.door("binary_sensor.side", "Side", "off")],
+                                                  garageTitle: nil, limit: 3, panelStale: false, now: Self.now))
+        #expect(folded.rows.map(\.name) == ["Main", "Pantry", "Others"])
+        #expect(folded.rows.last?.value == "No signal")
+    }
+
+    @Test("Of doors with one name, open still comes before no signal, and all shut is Shut (QA-265)",
+          arguments: [(["on", "unavailable"], "Open 3m"), (["unavailable", "on"], "Open 3m"), (["off", "off"], "Shut")])
+    func sameNameOpenFirst(states: [String], value: String) throws {
+        let decks = [Self.door("binary_sensor.deck_a", "Deck", states[0], minutesAgo: 3),
+                     Self.door("binary_sensor.deck_b", "Deck", states[1], minutesAgo: 3)]
+        let table = try #require(alarmHouseTable(decks, garageTitle: nil, limit: 4, panelStale: false, now: Self.now))
+        #expect(table.rows.map(\.value) == [value])
+    }
+
     @Test("Labels drop a trailing door; a blank name reads Door")
     func labels() {
         #expect(alarmHouseLabel("Main Door") == "Main")

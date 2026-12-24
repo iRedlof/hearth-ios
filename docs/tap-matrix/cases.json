@@ -26017,6 +26017,9 @@
       "kind": "flow",
       "steps": [
        {
+        "restCard": true
+       },
+       {
         "apart": 0.4,
         "tapTwice": "Open Garage"
        },
@@ -26029,10 +26032,10 @@
         "times": 2
        },
        {
-        "appSaid": [
-         "StepTiming",
-         "STEP stop.double-tap|STEP key.double-tap stop"
-        ]
+        "after": "tap",
+        "newKey": "stop",
+        "service": "cover.stop_cover",
+        "want": "held"
        },
        {
         "waitDrawn": "Stop Garage"
@@ -26045,24 +26048,39 @@
       "count": 1,
       "entity": "cover.garage_door",
       "outcome": "sends",
-      "service": "cover.open_cover"
+      "service": "cover.stop_cover"
      },
      "id": "ws:garage-double-open#1",
-     "row": "W-GARAGE-DOUBLETAP",
+     "row": "W-GARAGE-STOP",
      "target": {
       "kind": "flow",
       "steps": [
        {
+        "restCard": true
+       },
+       {
         "tap": "Open Garage"
+       },
+       {
+        "waitDrawn": "Stop Garage"
+       },
+       {
+        "waitSinceTap": 1.2
+       },
+       {
+        "mark": true,
+        "sent": [
+         "cover.open_cover"
+        ]
        },
        {
         "tap": "Stop Garage"
        },
        {
-        "appSaid": [
-         "StepTiming",
-         "STEP stop.double-tap|STEP key.double-tap stop"
-        ]
+        "after": "tap",
+        "newKey": "stop",
+        "service": "cover.stop_cover",
+        "want": "free"
        }
       ]
      }
@@ -26128,6 +26146,9 @@
       "kind": "flow",
       "steps": [
        {
+        "restCard": true
+       },
+       {
         "apart": 0.4,
         "tapTwice": "Close Garage"
        },
@@ -26140,10 +26161,10 @@
         "times": 2
        },
        {
-        "appSaid": [
-         "StepTiming",
-         "STEP stop.double-tap|STEP key.double-tap stop"
-        ]
+        "after": "tap",
+        "newKey": "stop",
+        "service": "cover.stop_cover",
+        "want": "held"
        },
        {
         "waitDrawn": "Stop Garage"
@@ -26156,24 +26177,39 @@
       "count": 1,
       "entity": "cover.garage_door",
       "outcome": "sends",
-      "service": "cover.close_cover"
+      "service": "cover.stop_cover"
      },
      "id": "ws:garage-double-close#1",
-     "row": "W-GARAGE-DOUBLETAP",
+     "row": "W-GARAGE-STOP",
      "target": {
       "kind": "flow",
       "steps": [
        {
+        "restCard": true
+       },
+       {
         "tap": "Close Garage"
+       },
+       {
+        "waitDrawn": "Stop Garage"
+       },
+       {
+        "waitSinceTap": 1.2
+       },
+       {
+        "mark": true,
+        "sent": [
+         "cover.close_cover"
+        ]
        },
        {
         "tap": "Stop Garage"
        },
        {
-        "appSaid": [
-         "StepTiming",
-         "STEP stop.double-tap|STEP key.double-tap stop"
-        ]
+        "after": "tap",
+        "newKey": "stop",
+        "service": "cover.stop_cover",
+        "want": "free"
        }
       ]
      }
@@ -26245,6 +26281,9 @@
       "kind": "flow",
       "steps": [
        {
+        "restCard": true
+       },
+       {
         "stub": {
          "haPatch": {
           "cover.garage_door": {
@@ -26282,6 +26321,9 @@
      "target": {
       "kind": "flow",
       "steps": [
+       {
+        "restCard": true
+       },
        {
         "stub": {
          "haPatch": {
@@ -26374,6 +26416,9 @@
         ]
        },
        {
+        "restCard": true
+       },
+       {
         "stub": {
          "ha": 200,
          "haPatch": {
@@ -26390,10 +26435,10 @@
         "tapTwice": "Check again"
        },
        {
-        "appSaid": [
-         "StepTiming",
-         "STEP opposite.double-tap disarm|STEP key.double-tap disarm"
-        ]
+        "after": "tap",
+        "newKey": "disarm",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "held"
        },
        {
         "waitDrawn": "Disarm"
@@ -26435,6 +26480,9 @@
         ]
        },
        {
+        "restCard": true
+       },
+       {
         "stub": {
          "ha": 200,
          "haPatch": {
@@ -26451,10 +26499,10 @@
         "tapTwice": "Check again"
        },
        {
-        "appSaid": [
-         "StepTiming",
-         "STEP opposite.double-tap disarm|STEP key.double-tap disarm"
-        ]
+        "after": "tap",
+        "newKey": "disarm",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "held"
        },
        {
         "waitDrawn": "Disarm"
@@ -26470,6 +26518,12 @@
        },
        {
         "tap": "Disarm"
+       },
+       {
+        "after": "drawn",
+        "newKey": "disarm",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "free"
        }
       ]
      }
@@ -28327,6 +28381,681 @@
    "tellApart": [
     "^Lights( ›)?$",
     "^Check again$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "light.corner_lamp",
+      "exact": true,
+      "outcome": "sends",
+      "service": "light.turn_on"
+     },
+     "id": "ws:favourites-beside-waiting#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Corner lamp, Off"
+       },
+       {
+        "waitDrawn": "Corner lamp, Turning on…"
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "Corner lamp, Turning on…",
+         "up": 3.0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "input_boolean.guest_mode",
+      "exact": true,
+      "outcome": "sends",
+      "service": "input_boolean.turn_on"
+     },
+     "id": "ws:favourites-beside-waiting#1",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Guest mode, Off"
+       },
+       {
+        "waitDrawn": "Guest mode, Turning on…"
+       },
+       {
+        "tapSpot": {
+         "along": -0.032,
+         "over": "Guest mode, Turning on…",
+         "up": -28.0
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:favourites-beside-waiting",
+   "method": "testTileBesideWaiting",
+   "ownRead": "^/api/states/(switch|fan|input_boolean)\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Favourites",
+    "marker": "Coffee",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Favourites$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "script.all_lights_off",
+      "exact": true,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-beside-waiting#0",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "All lights off, Never run"
+       },
+       {
+        "waitDrawn": "All lights off, running"
+       },
+       {
+        "tapSpot": {
+         "along": 0.5,
+         "over": "All lights off, running",
+         "up": 3.0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "script.clean_floor",
+      "exact": true,
+      "outcome": "sends",
+      "service": "script.turn_on"
+     },
+     "id": "ws:quick-beside-waiting#1",
+     "row": "W-TILE-RUNNING",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Clean floor, Never run"
+       },
+       {
+        "waitDrawn": "Clean floor, running"
+       },
+       {
+        "tapSpot": {
+         "along": -0.032,
+         "over": "Clean floor, running",
+         "up": -28.0
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:quick-beside-waiting",
+   "method": "testTileBesideWaiting",
+   "ownRead": "^/api/states/script\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Quick",
+    "marker": "Movie",
+    "serviceMode": "hang"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Quick actions$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Unlock Front Door"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:lock-double-old#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "lock.front_door": {
+           "state": "locked"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "tapTwice": "Lock Front Door"
+       },
+       {
+        "after": "drawn",
+        "newKey": "unlock",
+        "service": "lock.unlock",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Unlock Front Door"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "count": 1,
+      "entity": "lock.front_door",
+      "outcome": "sends",
+      "service": "lock.unlock"
+     },
+     "id": "ws:lock-double-old#1",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "lock.front_door": {
+           "state": "locked"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "tap": "Lock Front Door"
+       },
+       {
+        "waitDrawn": "Unlock Front Door"
+       },
+       {
+        "wait": 1.5
+       },
+       {
+        "mark": true,
+        "sent": []
+       },
+       {
+        "tap": "Unlock Front Door"
+       },
+       {
+        "after": "drawn",
+        "newKey": "unlock",
+        "service": "lock.unlock",
+        "want": "free"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lock-double-old",
+   "method": "testDoubleTapLock",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Arm home"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:alarm-double-arm#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "ha": 200,
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "disarmed"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "nth": 1,
+        "slots": [
+         [
+          "Arm home",
+          0.5
+         ],
+         [
+          "Arm home",
+          0.5
+         ]
+        ],
+        "tapTwice": "Check again"
+       },
+       {
+        "after": "drawn",
+        "newKey": "armHome",
+        "service": "alarm_control_panel.alarm_arm_home",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Arm home"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-double-arm",
+   "method": "testDoubleTapArm",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Disarm"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:alarm-own-arm#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "restCard": true
+       },
+       {
+        "tap": "Arm home"
+       },
+       {
+        "waitDrawn": "Working…"
+       },
+       {
+        "waitSinceTap": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "waitDrawn": "Working…"
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_home"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "delay": 0.4,
+        "entity": "alarm_control_panel.home_alarm",
+        "tapWhenRead": [
+         "Arm home",
+         0.5
+        ]
+       },
+       {
+        "after": "drawn",
+        "newKey": "disarm",
+        "running": "Working…",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Disarm"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-own-arm",
+   "method": "testDoubleTapOwnArm",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_disarm"
+     },
+     "id": "ws:alarm-siren#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "restCard": true
+       },
+       {
+        "tap": "Arm home"
+       },
+       {
+        "waitDrawn": "Working…"
+       },
+       {
+        "waitSinceTap": 1.5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "alarm_control_panel.alarm_arm_home"
+        ]
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "triggered"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "delay": 0.4,
+        "entity": "alarm_control_panel.home_alarm",
+        "tapWhenRead": [
+         "Arm home",
+         0.5
+        ]
+       },
+       {
+        "after": "drawn",
+        "newKey": "disarm",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "always"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-siren",
+   "method": "testDoubleTapSiren",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "count": 1,
+      "entity": "alarm_control_panel.home_alarm",
+      "outcome": "sends",
+      "service": "alarm_control_panel.alarm_disarm"
+     },
+     "id": "ws:alarm-double-arrow#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "ha": 200,
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_home"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "nth": 0,
+        "slots": [
+         [
+          "Check again",
+          0.5
+         ],
+         [
+          "Disarm",
+          0.5
+         ]
+        ],
+        "tapTwice": "Check again"
+       },
+       {
+        "after": "drawn",
+        "newKey": "disarm",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "always"
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Disarm"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:alarm-double-arrow#1",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "stub": {
+         "ha": 500,
+         "id": "B-idle"
+        }
+       },
+       {
+        "tapNth": [
+         "Check again",
+         0
+        ]
+       },
+       {
+        "wait": 5
+       },
+       {
+        "mark": true,
+        "sent": [
+         "checkPlugs"
+        ]
+       },
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "ha": 200,
+         "haPatch": {
+          "alarm_control_panel.home_alarm": {
+           "state": "armed_home"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.4,
+        "nth": 1,
+        "slots": [
+         [
+          "Disarm",
+          0.2
+         ],
+         [
+          "Disarm",
+          0.8
+         ]
+        ],
+        "tapTwice": "Check again"
+       },
+       {
+        "after": "tap",
+        "newKey": "disarm",
+        "service": "alarm_control_panel.alarm_disarm",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Disarm"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:alarm-double-arrow",
+   "method": "testDoubleTapArrow",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "alarm_control_panel.home_alarm": {
+      "state": "armed_home"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
    ]
   },
   {

@@ -441,13 +441,30 @@ for gid, g in seeds.items():
                 assert steps[-3:] == [{"waitKey": s["waitKey"], "within": 30}, cases.SENT("accept"), {"tap": s["waitKey"]}] and s["waitKey"] in ("Leave", "Snooze") and steps[i - 2] == {"tap": "Accept now"} and c["expect"]["outcome"] == "busy", (gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "waitKey" in s and set(s) != {"waitKey"}: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
-            if "tapTwice" in s: assert set(s) - {"nth"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "tapTwice" in s: assert set(s) - {"nth", "slots"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
+            if "tapWhenRead" in s: assert set(s) == {"tapWhenRead", "entity", "delay"} and "stub" in steps[i - 1] and "newKey" in steps[i + 1], ("a blind tap follows the change it waits for, and is judged at once", gid, c["row"]); s = {"tapWhenRead": s["tapWhenRead"]}
+            if "newKey" in s: assert set(s) - {"running"} == {"newKey", "after", "want", "service"} and ("running" in s) == (gid == "ws:alarm-own-arm") and ("running" not in s or {"waitDrawn": s["running"]} == steps[i - 3]) and any(k in steps[i - 1] for k in ("tap", "tapTwice", "tapWhenRead", "times")), ("a new key is judged right after its tap", gid, c["row"]); s = {"newKey": s["newKey"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "alertSaid" in s: assert set(s) == {"alertSaid", "lookFor", "never"} and "tap" in steps[i - 1], ("a notification is looked for right after the tap it is about", gid, c["row"]); s = {"alertSaid": s["alertSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
             kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"leftOf"} if "tapWorking" in s else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
+# Keys that take another's place (QA-273): every such case starts at rest, whatever the one before it left, before its first tap or change; its
+# timing is judged by the engine's one rule, 0.1 s clear of the app's own second; no such case asks for a card's own read, which could draw a key again.
+fresh = [(gid, c, c["target"]["steps"]) for gid, g in seeds.items() for c in g["cases"] if any("newKey" in s for s in c["target"].get("steps") or [])]
+assert {gid for gid, _, _ in fresh} == {"ws:garage-double-open", "ws:garage-double-close", "ws:alarm-double-check"} | {f"ws:{d[0]}" for d in cases.DOUBLE_TAPS}, sorted({gid for gid, _, _ in fresh})
+for gid, c, steps in fresh + [(gid, c, c["target"]["steps"]) for gid in ("ws:garage-double-old",) for c in seeds[gid]["cases"]]:
+    rest = steps.index({"restCard": True})
+    assert rest == 0 or steps[:rest] == cases.OLD_READING, ("something is done before the card is at rest", gid, steps[:rest])
+    assert "due" not in json.dumps(steps), ("a card's own read may draw a key again", gid)
+window = float(re.search(r"widgetDoubleTapWindow: TimeInterval = ([\d.]+)", "".join(swift[f] for f in swift if f.startswith("HearthKit/Sources/"))).group(1))
+held, free = (float(re.search(rf"\b{n} = ([\d.]+)", engine[engine.index("static let newKeyHeld"):]).group(1)) for n in ("newKeyHeld", "newKeyFree"))
+assert window == 1.0 and (held, free) == (0.9, 1.1), (window, held, free)
+rested = engine[engine.index("    private func restCard("):]; rested = rested[:rested.index("\n    }\n")]
+assert float(re.search(r"restLook: TimeInterval = ([\d.]+)", engine).group(1)) > free and "tap(" not in rested, "the look at rest is no longer than the app's second, or taps"
+assert 'StepTiming.mark("key.double-tap", action)' in swift["Shared/AlarmLiveSnapshot.swift"], "Hearth doesn't log a refused new key in these words"
+print("ok   a key that takes another's place: from rest, under 0.9 s refused, over 1.1 s sent")
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
 # the expected page has been read: a page that comes late stays late (review of 1b0b087a). A link that never comes fails, and the log is read again at the seal.
 for name in ("judge", "judgeLock"):
@@ -1069,6 +1086,14 @@ def cannot_pass(all_groups):
 assert not cannot_pass(groups), cannot_pass(groups)
 for o in ("busy", "opensApp", "sends"): assert cannot_pass([{"id": "g", "cases": [{"row": "R", "target": {"steps": [{"tapText": "x"}]}, "expect": {"outcome": o}}]}]), o
 assert "liveTextLabels(in: frame()).contains(word)" in covered and "changed && workingText == nil" in judge
+# QA-390: beside a tile of Quick and of Favourites that waits: seen waiting, then one tap in the 6 pt between it and the tile above, or beside it. The catcher takes it; the one command is the tile's own.
+beside = [g for g in groups if g["method"] == "testTileBesideWaiting"]
+assert [(g["seed"]["gallery"], g["seed"]["serviceMode"], bool(g.get("proofOnly"))) for g in beside] == [("Favourites", "hang", False), ("Quick", "hang", False)]
+for g in beside:
+    spots_ = [c["target"]["steps"] for c in g["cases"]]
+    assert all(s[1]["waitDrawn"] == s[2]["tapSpot"]["over"] != s[0]["tap"] and s[1]["waitDrawn"].split(",")[0] == s[0]["tap"].split(",")[0] and len(s) == 3 for s in spots_), g["id"]
+    assert [(s[2]["tapSpot"]["up"], s[2]["tapSpot"]["along"]) for s in spots_] == [(3.0, 0.5), (-28.0, -0.032)] and len({c["expect"]["entity"] for c in g["cases"]}) == 2, g["id"]
+    assert all(c["row"] == "W-TILE-RUNNING" and c["expect"]["outcome"] == "sends" and c["expect"]["count"] == 1 and c["expect"]["exact"] for c in g["cases"]), g["id"]
 # What moves in each working case, and where the app draws it: its own rings, sizes and words.
 moving = {(g["id"], c["row"]): c["expect"]["moving"] for g in groups for c in g["cases"] if c["expect"].get("moving")}
 assert moving == {("ws:alarm-working", "W-ALL-WORKING"): {"ring": False, "line": []}, ("cpw:04-offer:hang", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-04-offer:RingSpots", "CPW-13-WORKING"): {"ring": True, "line": []}, ("near:ChargePoint-21-not-charging:KeepRing", "CPW-ALL-WORKING"): {"ring": True, "line": []},

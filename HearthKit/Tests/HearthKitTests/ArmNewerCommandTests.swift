@@ -153,6 +153,16 @@ struct ArmNewerCommandTests {
         #expect(try house.store.hearthArm(Self.panel) == nil)
     }
 
+    @Test("Then its alert says \"wasn't sent\", unless the first Arm had left (QA-395)", arguments: [false, true])
+    func lateIsntSent(_ first: Bool) async throws {
+        let house = House(), arm = try house.failedArm(sent: first), asked = Seen()
+        let before = try house.store.snapshot().armCheck
+        #expect(try await Self.send(arm, house, inTime: { asked.add(""); return asked.lines.count == 1 }) == 0)
+        #expect(try house.store.snapshot().armCheck == before)
+        let check = try #require(try house.store.endArmCheck(expectedScope: "home", operationID: arm.id, armed: false))
+        #expect(ArmSafetyText.alert(.notArmed, action: check.action, sent: check.sent)?.title == (first ? "Home alarm won't arm (Home)" : "Arm wasn't sent"))
+    }
+
     @Test("Too late, or another account's: it isn't sent, isn't kept, and isn't told as sent")
     func notAllowed() async throws {
         let late = House(), arm = try late.failedArm(sent: false)
@@ -301,6 +311,124 @@ struct ArmNewerCommandTests {
         }
         #expect(await !Self.notifier(kept, broken.store).begin(lost, sent: true, scope: "home", store: broken.store, now: Self.now))
         #expect(kept.lines == ["due 150, no check", "error"])
+    }
+
+    // MARK: A newer Arm whose check isn't saved yet (QA-396)
+
+    /// What iOS holds: when "Couldn't confirm" is due. `before` runs while iOS takes an alert, `after` once it has it.
+    private final class Phone: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _due: Date?
+        var due: Date? { get { lock.withLock { _due } } set { lock.withLock { _due = newValue } } }
+        func notifier(before: @escaping @Sendable () throws -> Void = {}, after: @escaping @Sendable () throws -> Void = {}) -> ArmSafetyNotifier {
+            ArmSafetyNotifier(schedule: { _, at in
+                do { try before(); self.due = at; try after() } catch { Issue.record(error) }
+            }, post: { _ in self.due = nil }, cancelScheduled: { self.due = nil }, remove: { self.due = nil }, enabled: { true },
+                              failed: { Issue.record($0) })
+        }
+    }
+
+    enum Newer: CaseIterable, Sendable { case pending, uncertain, armed, notSent, left, told }
+
+    /// How far the newer Arm has come without its check saved (`told`: it was, and its failure was told).
+    private static func bring(_ arm: AlarmOperation, to state: Newer, _ store: HaStateStore) throws {
+        func send() throws { #expect(try store.claimLockStepDispatch(expectedScope: "home", operationID: arm.id, now: now + 2) == .claimed) }
+        func fail() throws { _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check") }
+        switch state {
+        case .pending: break
+        case .uncertain: try send(); try fail()
+        case .armed: try send(); _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: nil)
+        case .notSent: _ = try store.finishAlarmNotSent(expectedScope: "home", operationID: arm.id)
+        case .left: _ = try store.finishArmLeft(expectedScope: "home", operationID: arm.id, state: "armed_home")
+        case .told:
+            #expect(try store.beginFirstArmCheck(expectedScope: "home", operationID: arm.id, now: now + 1))
+            try send(); try fail()
+            #expect(try store.endFirstArmCheck(expectedScope: "home", operationID: arm.id, .refused, now: now + 3) != nil)
+        }
+    }
+
+    @Test("An old retry ends in between: the newer Arm keeps its alert at its own time while it may owe one, else none is left", arguments: Newer.allCases, [false, true])
+    func oldRetryInTheGap(_ state: Newer, _ endsFirst: Bool) async throws {
+        let house = House(), old = try house.failedArm(), phone = Phone(), store = house.store
+        let arm = try house.tap("armAway", at: 1)
+        let owes = state == .pending || state == .uncertain
+        #expect(await phone.notifier(after: {
+            if endsFirst { phone.notifier().ended(.notArmed, old, scope: "home", store: store) }
+            try Self.bring(arm, to: state, store)
+            if !endsFirst { phone.notifier().ended(.notArmed, old, scope: "home", store: store) }
+        }).first(arm, scope: "home", store: store, now: Self.now + 1) == owes)
+        #expect(phone.due == (owes ? Self.now + 151 : nil))
+        #expect(try store.snapshot().armCheck?.noticeAt == (owes ? Self.now + 151 : nil))
+        guard owes else { return }
+        // Armed after all: it goes.
+        if state == .pending { #expect(try store.claimLockStepDispatch(expectedScope: "home", operationID: arm.id, now: Self.now + 3) == .claimed) }
+        let armed = HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"armed_away"}"#, checkedAt: Self.now + 10)
+        await phone.notifier().settle(armed, scope: "home", store: store, now: Self.now + 10)
+        #expect(phone.due == nil)
+    }
+
+    @Test("An old Arm's later time lands in between: the newer Arm's alert comes at its own time, or none is left", arguments: Newer.allCases, [false, true])
+    func oldPostponeInTheGap(_ state: Newer, _ landsFirst: Bool) async throws {
+        let house = House(), phone = Phone(), store = house.store, newer = Taps()
+        _ = try house.failedArm()
+        let owes = state == .pending || state == .uncertain
+        // A long exit delay moves the old Arm's alert to 212, and iOS takes that only after the newer tap.
+        let arming = HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"arming","attributes":{"exit_delay":180}}"#, checkedAt: Self.now + 2)
+        await phone.notifier(before: {
+            guard newer.arm == nil else { return }   // only while the old one waits for iOS
+            let arm = try house.tap("armAway", at: 2)
+            newer.arm = arm
+            phone.due = Self.now + 152
+            if !landsFirst { try Self.bring(arm, to: state, store) }
+        }).settle(arming, scope: "home", store: store, now: Self.now + 2)
+        let arm = try #require(newer.arm)
+        if landsFirst {
+            #expect(phone.due == Self.now + 152)
+            try Self.bring(arm, to: state, store)
+        } else { #expect(phone.due == (owes ? Self.now + 152 : nil)) }
+        guard owes || state != .told else { return }
+        // The newer Arm's own step goes on where it was: iOS has its alert, and now its check is saved.
+        let late = phone.due
+        let step = phone.notifier(before: { #expect(phone.due == late) })
+        #expect(await step.first(arm, scope: "home", store: store, now: Self.now + 2) == owes)
+        #expect(phone.due == (owes ? Self.now + 152 : nil))
+    }
+
+    @Test("The newer Arm reads as armed while an old alert still waits for iOS: once its step is over none is left")
+    func armedWhileTheOldOneWaits() async throws {
+        let house = House(), phone = Phone(), store = house.store, newer = Taps()
+        _ = try house.failedArm()
+        let arming = HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"arming","attributes":{"exit_delay":180}}"#, checkedAt: Self.now + 2)
+        await phone.notifier(before: {
+            guard newer.arm == nil else { return }
+            let arm = try house.tap("armAway", at: 2)
+            newer.arm = arm
+            #expect(try store.beginFirstArmCheck(expectedScope: "home", operationID: arm.id, now: Self.now + 2))
+            #expect(try store.claimLockStepDispatch(expectedScope: "home", operationID: arm.id, now: Self.now + 3) == .claimed)
+            let armed = HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"armed_away"}"#, checkedAt: Self.now + 4)
+            #expect(try store.settleArmCheck(expectedScope: "home", reading: armed, now: Self.now + 4).result == .ended(.armed))
+        }).settle(arming, scope: "home", store: store, now: Self.now + 2)
+        let arm = try #require(newer.arm)
+        _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: nil)
+        phone.notifier().firstEnded(.armed, arm, scope: "home", store: store)
+        #expect(phone.due == nil)
+    }
+
+    private final class Taps: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _arm: AlarmOperation?
+        var arm: AlarmOperation? { get { lock.withLock { _arm } } set { lock.withLock { _arm = newValue } } }
+    }
+
+    @Test("A newer Disarm or Lock, or nothing newer: the old alert still goes", arguments: ["disarm", "lock", nil] as [String?])
+    func oldAlertGoes(_ newer: String?) throws {
+        for ending in [ArmRetryEnding.notArmed, .unknown, .armed] {
+            let house = House(), old = try house.failedArm(), seen = Seen()
+            if let newer { try house.tap(newer, at: 1, newer == "lock" ? "lock.front" : Self.panel) }
+            try house.store.dropArmCheck(expectedScope: "home")
+            Self.notifier(seen, house.store).ended(ending, old, scope: "home", store: house.store)
+            #expect(seen.lines == ["cancelled"], "\(ending)")
+        }
     }
 
     @Test("Never sent, and someone else arms it another way: nothing is posted; one that was sent says it", arguments: [(false, 0), (true, 1)])

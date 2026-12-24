@@ -45,7 +45,7 @@ private final class PanelKept<Key: Hashable, Value>: @unchecked Sendable {
 }
 
 /// A text by its exact bytes: `String` also calls "é" and "e" with an accent mark equal, whose indexes differ.
-private struct PanelExactText: Hashable {
+struct PanelExactText: Hashable {
     let text: String
     init(_ text: String) { self.text = text }
     static func == (a: Self, b: Self) -> Bool { a.text.utf8.elementsEqual(b.text.utf8) }

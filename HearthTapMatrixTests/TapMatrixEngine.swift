@@ -423,6 +423,7 @@ final class TapMatrix {
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
+        touches = []; newKeyFrom = nil; seenDrawnAt = nil; seenFrom = nil; seenWord = nil; doubleTapMarks = nil
         if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
@@ -493,17 +494,29 @@ final class TapMatrix {
                     let tapping = Date()
                     guard el.tap() else { return false }
                     flowTaps.append(label); tappedAt = Date(); askedAt = tapping
+                    touches.append(Self.span(tapping, tappedAt))
                 } else if let label = step["tapTwice"] as? String {
                     // A person's double tap: the same point again `apart` s after the first tap, whatever is drawn there by then.
                     let nth = step["nth"] as? Int
                     guard let el = nth.map({ button(label, in: frame, nth: $0) }) ?? waitLiveButton(label, in: frame, timeout: 8) else { return false }
-                    let at = CGPoint(x: el.frame.midX, y: el.frame.midY)
+                    // `slots`: the two points are where these keys stood at the case's start ([key, share of its width] for each tap), for a
+                    // key that is wider than the one to come, or stands elsewhere. The first point must be on `label`.
+                    var at = CGPoint(x: el.frame.midX, y: el.frame.midY), then = at
+                    if let slots = step["slots"] as? [[Any]] {
+                        let points = slots.compactMap { slotPoint($0) }
+                        guard points.count == 2, slots.count == 2, el.frame.contains(points[0]) else {
+                            lastAmbiguity = "NOT TAPPED: the places \(slots) aren't known, or the first isn't on '\(label)'"; return false
+                        }
+                        (at, then) = (points[0], points[1])
+                    }
                     let asked = Date()
-                    guard el.tap() else { return false }
+                    if step["slots"] == nil { guard el.tap() else { return false } } else { tap(at) }
                     let one = Date()
                     Thread.sleep(forTimeInterval: step["apart"] as? Double ?? 0.4)
-                    tap(at)
+                    let second = Date()
+                    tap(then)
                     let gap = Date().timeIntervalSince(one)
+                    touches += [Self.span(asked, one), Self.span(second, Date())]
                     flowTaps.append(label); tappedAt = one; askedAt = asked
                     NSLog("TAPMATRIX double tap on '%@': %.2f s apart, the first tap made in %.2f s", label, gap, one.timeIntervalSince(asked))
                     doubleTapGap = gap
@@ -511,6 +524,26 @@ final class TapMatrix {
                         lastAmbiguity = String(format: "TIMING: the two taps were %.2f s apart, not %.1f to %.1f s", gap, Self.doubleTap.lowerBound, Self.doubleTap.upperBound)
                         return false
                     }
+                } else if step["restCard"] as? Bool == true {
+                    if let why = restCard(frame) { lastAmbiguity = why; return false }
+                } else if let slot = step["tapWhenRead"] as? [Any] {
+                    // A key that comes by itself: tapped blind at its place, `delay` after Hearth has read `entity` again. No look at the
+                    // card is quick enough for its first second. Where the tap fell is then judged by Hearth's own marks (`newKey`).
+                    guard let entity = step["entity"] as? String, let at = slotPoint(slot) else { lastAmbiguity = "NOT TAPPED: no place for \(slot)"; return false }
+                    let from = Date(), until = from.addingTimeInterval(12)
+                    while !Self.readSince(from.timeIntervalSince1970, entity, stubGet("/_stub/log?since=\(caseSeq)")?["entries"] as? [[String: Any]] ?? []) {
+                        guard Date() < until else { lastAmbiguity = "NOT TAPPED: Hearth didn't read \(entity) again in 12 s"; return false }
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    Thread.sleep(forTimeInterval: step["delay"] as? Double ?? 0.4)
+                    let asked = Date()
+                    tap(at)
+                    tappedAt = Date(); askedAt = asked; newKeyFrom = from.timeIntervalSince1970
+                    touches.append(Self.span(asked, tappedAt))
+                } else if let action = step["newKey"] as? String {
+                    guard let want = (step["want"] as? String).flatMap(NewKeyWant.init), let from = step["after"] as? String, ["tap", "drawn"].contains(from),
+                          let service = step["service"] as? String else { lastAmbiguity = "no such new key: \(step)"; return false }
+                    if let why = whyNewKeyFails(action, want, afterTap: from == "tap", service: service, running: step["running"] as? String) { lastAmbiguity = why; return false }
                 } else if let words = step["appSaid"] as? [String], words.count == 2 {
                     // Hearth's own log says what the last tap did ([category, words]), once: the tap reached it.
                     // `times`: 2 for a double tap, where each tap says so.
@@ -583,10 +616,12 @@ final class TapMatrix {
                     let until = Date().addingTimeInterval(12)
                     var drawn = false
                     repeat {
+                        seenFrom = Date().timeIntervalSince1970
                         drawn = liveCount(word, button: false, in: frame) > 0 || liveCount(word, button: true, in: frame) > 0
                         if !drawn { Thread.sleep(forTimeInterval: 0.3) }
                     } while !drawn && Date() < until
                     guard drawn else { lastAmbiguity = "'\(word)' wasn't drawn in 12 s"; return false }
+                    seenDrawnAt = Date().timeIntervalSince1970; seenWord = word   // the end of the first look that showed it
                 } else if let pattern = step["waitText"] as? String {
                     // As waitDrawn, for a text whose words name the command ("Couldn't leave · try again"): exactly one.
                     let until = Date().addingTimeInterval(12)
@@ -3007,6 +3042,158 @@ final class TapMatrix {
         return String(format: " first tap written → second tap's start: %.3f s", starts.sorted()[1] - first)
     }
 
+    // MARK: - A key that takes another's place on the Alarm card (QA-273)
+
+    private static func span(_ from: Date, _ to: Date) -> ClosedRange<Double> {
+        let a = from.timeIntervalSince1970
+        return a...max(a, to.timeIntervalSince1970)
+    }
+
+    /// [key, share of its width]: that point of the key as it stood when the case began.
+    private func slotPoint(_ slot: [Any]) -> CGPoint? {
+        guard slot.count == 2, let label = slot[0] as? String, let share = slot[1] as? Double, share > 0, share < 1 else { return nil }
+        let found = caseBaseItems.filter { $0.isButton && $0.label == label }
+        guard found.count == 1 else { return nil }
+        return CGPoint(x: found[0].frame.minX + found[0].frame.width * share, y: found[0].frame.midY)
+    }
+
+    /// Whether Hearth has asked for this entity's own state since then (pure, self-tested).
+    static func readSince(_ from: Double, _ entity: String, _ entries: [[String: Any]]) -> Bool {
+        entries.contains { $0["method"] as? String == "GET" && $0["path"] as? String == "/api/states/\(entity)" && ($0["t"] as? Double ?? 0) >= from }
+    }
+
+    /// The Alarm card at rest before a double-tap case, however the case before it ended: nothing asked of the home for 3 s, no command under
+    /// way, and the same keys in two looks `restLook` apart with no drawing between. Nothing is tapped meanwhile, so the last tap in each of
+    /// the card's places is more than 1 s ago, and so is each key's first drawing. A new launch doesn't clear what Hearth keeps of either.
+    private static let restLook: TimeInterval = 1.5
+    private func restCard(_ frame: CGRect) -> String? {
+        var fault: String?
+        for _ in 0..<3 {   // a line of the card may just have changed by itself ("1 min ago"): looked at again, never tapped meanwhile
+            guard quietLog() else { return "SETUP: the card isn't at rest: its reads didn't end in 45 s" }
+            let from = Date().timeIntervalSince1970, first = liveLabels(in: frame)
+            Thread.sleep(forTimeInterval: Self.restLook)
+            fault = Self.restFault(first, liveLabels(in: frame), marks: appSaid(category: "StepTiming", words: "STEP intent.start|STEP provider.start", since: from))
+            if fault == nil { return nil }
+        }
+        return fault
+    }
+
+    static func restFault(_ first: [String], _ then: [String], marks: [Double]?) -> String? {
+        guard let marks else { return "SETUP: the card isn't known to be at rest: Hearth's log can't be read" }
+        guard !first.isEmpty, first == then else { return "SETUP: the card isn't at rest: it changed from \(first) to \(then)" }
+        if let running = first.first(where: { $0.range(of: "^(Working|Arming|Disarming|Locking|Unlocking|Opening|Closing|Stopping)…", options: .regularExpression) != nil }) {
+            return "SETUP: the card isn't at rest: it says '\(running)'"
+        }
+        return marks.isEmpty ? nil : "SETUP: the card isn't at rest: Hearth drew it, or took a tap, during the look"
+    }
+
+    enum NewKeyWant: String {
+        case held      // tapped in its first second: refused, nothing sent
+        case free      // tapped after it: sent once
+        case always    // tapped in its first second, and sent once all the same (Disarm and Stop, when nothing says double tap)
+    }
+    /// The app's second is judged with 0.1 s to spare on both sides, as the marks are not the app's own two times.
+    static let newKeyHeld = 0.9, newKeyFree = 1.1
+
+    /// How old the key (or the tap before) was when this tap reached Hearth, at least and at most (pure, self-tested). nil: not known.
+    static func newKeyAge(from: ClosedRange<Double>?, tapped: ClosedRange<Double>?) -> ClosedRange<Double>? {
+        guard let from, let tapped, tapped.upperBound >= from.lowerBound else { return nil }
+        let least = tapped.lowerBound - from.upperBound
+        return min(least, tapped.upperBound - from.lowerBound)...(tapped.upperBound - from.lowerBound)
+    }
+
+    /// The earliest drawing that can have brought the key: begun since `from`, and ended. One begun before and not ended by then could have
+    /// brought it too: then its age isn't known (pure, self-tested).
+    static func firstDrawing(from: Double, starts: [Double], dones: [Double]) -> Double? {
+        if let before = starts.filter({ $0 < from }).max(), !dones.contains(where: { $0 >= before && $0 < from }) { return nil }
+        guard let last = dones.max() else { return nil }
+        return starts.filter { $0 >= from && $0 <= last }.min()
+    }
+
+    /// Where an age counts from. The drawing itself is never logged, so for a drawn key it is off in one direction, and blames the app only in the other.
+    enum NewKeySource: String {
+        case tap = "the tap before"             // exact enough both ways
+        case start = "its drawing's start"      // at or before the drawing: the key may be younger
+        case look = "the first look at it"      // after the drawing: the key may be older
+    }
+
+    /// The verdict on that one tap; nil: as it must be (pure, self-tested). WRONG is the app's fault. NOT PROVEN says nothing about it.
+    /// `ranBefore`: for Disarm after Hearth's own Arm, whether the drawing just before it still showed that Arm running; nil: no such case.
+    static func newKeyFault(_ want: NewKeyWant, refused: Int?, sent: Int?, age: ClosedRange<Double>?, from source: NewKeySource, ranBefore: Bool? = nil) -> String? {
+        guard let refused, let sent else { return "NOT PROVEN: Hearth's log or the stub's can't be read" }
+        if sent > 1 { return "WRONG: the new key sent \(sent) commands" }
+        if refused + sent > 1 { return "WRONG: one tap on the new key was refused \(refused) times and sent \(sent)" }
+        if want == .always, refused > 0 { return "WRONG: the new key was refused, and nothing said double tap" }
+        guard let age else { return "NOT PROVEN: how old the new key was isn't known" }
+        let old = String(format: "%.2f to %.2f s after %@", age.lowerBound, age.upperBound, source.rawValue)
+        let young = age.upperBound < newKeyHeld, grown = age.lowerBound > newKeyFree
+        if young, want != .always, sent > 0 {
+            if source == .look { return "NOT PROVEN: sent \(old), so the key may have been old enough" }
+            if ranBefore == false { return "NOT PROVEN: sent \(old), but nothing shows that the Arm still ran on the card just before: the log goes to the reviewer" }
+            return "WRONG: the tap was sent \(old)"
+        }
+        if grown, refused > 0 {
+            return source == .start ? "NOT PROVEN: refused \(old), so the key may have been younger" : "WRONG: the tap was refused \(old)"
+        }
+        guard refused + sent == 1 else { return "NOT PROVEN: Hearth neither sent nor refused the tap (\(old)), so it met another key" }
+        switch want {
+        case .held, .always: return young ? nil : "NOT PROVEN: \(old), less than \(newKeyHeld) s is meant"
+        case .free: return grown ? nil : "NOT PROVEN: \(old), more than \(newKeyFree) s is meant"
+        }
+    }
+
+    /// Whether a look that showed the word is of the last drawing before the key's own: none ended from 1 s before that look until then (pure, self-tested).
+    static func shownUntil(_ start: Double?, look: Double?, dones: [Double]) -> Bool {
+        guard let start, let look, look < start else { return false }
+        return !dones.contains { $0 >= look - 1 && $0 < start }
+    }
+
+    /// Reads what became of the last touch: refused by Hearth's own log, sent by the stub's. `afterTap`: the second counts from the tap before.
+    /// `running`: the word the card must have shown until this key took its place, seen by the last `waitDrawn`.
+    private func whyNewKeyFails(_ action: String, _ want: NewKeyWant, afterTap: Bool, service: String, running: String?) -> String? {
+        guard touches.count > 1, let touch = touches.last else { return "NOT PROVEN: no two taps to judge" }
+        let before = touches[touches.count - 2], from = touch.lowerBound, until = Date().addingTimeInterval(20)
+        let said = { (words: String, since: Double) in self.appSaid(category: "StepTiming", words: words, since: since) }
+        var refused: [Double]?, sent: [Double]?
+        repeat {
+            refused = said("STEP key.double-tap \(action)", from)
+            let log = stubLog(since: caseSeq)
+            sent = log.readable ? log.entries.filter { Self.isCall($0, service) && ($0["t"] as? Double ?? 0) >= from }.compactMap { $0["t"] as? Double } : nil
+            if (refused?.count ?? 0) + (sent?.count ?? 0) == 0 { Thread.sleep(forTimeInterval: 1) }
+        } while (refused?.count ?? 0) + (sent?.count ?? 0) == 0 && Date() < until
+        // The garage's and the door's actions say when they began; the panel's doesn't: then from the touch to what came of it.
+        let begun = said("STEP intent.start", before.lowerBound)
+        let own = begun.map { $0.filter { $0 >= from } } ?? [], earlier = begun.map { $0.filter { $0 < from } } ?? []
+        let end = max(from, refused?.first ?? sent?.first ?? touch.upperBound)
+        let tapped = own.count == 1 && !service.hasPrefix("alarm_control_panel.") ? own[0]...own[0] : from...end
+        var since: ClosedRange<Double>?, source = NewKeySource.tap, ranBefore: Bool?, starts: [Double]?, dones: [Double]?
+        if afterTap {
+            since = earlier.count == 1 ? earlier[0]...earlier[0] : before
+        } else if want == .free {
+            source = .look; since = seenDrawnAt.map { $0...$0 }
+        } else {
+            source = .start
+            let first = newKeyFrom ?? before.lowerBound
+            starts = said("STEP provider.start", first - 10); dones = said("STEP provider.done", first - 10)
+            let drawing = starts.flatMap { s in dones.flatMap { Self.firstDrawing(from: first, starts: s, dones: $0) } }
+            since = drawing.map { $0...$0 }
+            if let running { ranBefore = seenWord == running && Self.shownUntil(drawing, look: seenFrom, dones: dones ?? []) }
+        }
+        let age = Self.newKeyAge(from: since, tapped: tapped)
+        let times = { (t: [Double]?) in t.map { "[" + $0.map { String(format: "%.3f", $0) }.joined(separator: " ") + "]" } ?? "unread" }
+        doubleTapMarks = String(format: " new key '%@' (%@): refused %d, sent %d, ", action, want.rawValue, refused?.count ?? -1, sent?.count ?? -1)
+            + (age.map { String(format: "%.3f to %.3f s after %@", $0.lowerBound, $0.upperBound, source.rawValue) } ?? "age after \(source.rawValue) not known")
+            + "; from \(times(since.map { [$0.lowerBound, $0.upperBound] })), tapped \(times([tapped.lowerBound, tapped.upperBound])), refused at \(times(refused)), sent at \(times(sent)), intent.start \(times(begun))"
+            + (source == .start ? ", provider.start \(times(starts)), provider.done \(times(dones))" : "")
+            + (running.map { ", '\($0)' shown until then: \(ranBefore == true), look from \(times(seenFrom.map { [$0] }))" } ?? "")
+        NSLog("TAPMATRIX%@", doubleTapMarks ?? "")
+        return Self.newKeyFault(want, refused: refused?.count, sent: sent?.count, age: age, from: source, ranBefore: ranBefore).map { $0 + (doubleTapMarks ?? "") }
+    }
+
+    static func isCall(_ entry: [String: Any], _ service: String) -> Bool {
+        entry["method"] as? String == "POST" && entry["path"] as? String == "/api/services/" + service.replacingOccurrences(of: ".", with: "/")
+    }
+
     /// What tile_times.py lists; null: not drawn within the limit.
     static func tileFacts(_ turn: TileTurn?) -> [String: Any] {
         guard let turn else { return [:] }
@@ -5121,6 +5308,12 @@ final class TapMatrix {
     private var doubleTapGap: TimeInterval?
     /// And how that fell between Hearth's own marks (QA-252), in words.
     private var doubleTapMarks: String?
+    /// The touches of this case's flow, each from before it was asked for to after it was made (seconds since 1970).
+    private var touches: [ClosedRange<Double>] = []
+    /// From when on the new key could come, when that isn't the tap before (`tapWhenRead`).
+    private var newKeyFrom: Double?
+    /// The last look of `waitDrawn`: its start, its end, and the word it saw.
+    private var seenFrom: Double?, seenDrawnAt: Double?, seenWord: String?
     /// What `alertSaid` read of Hearth's notification after the last tap.
     private var alertNote: String?
     /// Labels the last re-host read drew on two lines (recorded: coordinator, 2026-12-22, the Snooze keys).

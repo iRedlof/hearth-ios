@@ -97,7 +97,8 @@ struct WidgetNoOpenSourceTests {
         #expect(users == ["Shared/WaitingLook.swift"])
         for (path, catcher) in [("Shared/CpCard/CpCardView.swift", ".waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }"),
                                 ("Shared/Panels/LightsTile.swift", ".waitingLook(pending) { WidgetTapCatcher(kind: LightsPageStore.widgetKind) }"),
-                                ("Shared/CpConfirmStepView.swift", ".waitingLook { CpWidgetTapCatcher() }")] {
+                                ("Shared/CpConfirmStepView.swift", ".waitingLook(!waitsAboveTitle) { CpWidgetTapCatcher() }"),
+                                ("Shared/CpConfirmStepView.swift", ".waitingLook(waitsAboveTitle) { CpWidgetTapCatcher() }")] {
             #expect(try Self.source(path).contains(catcher), "\(path)")
         }
         // A waiting tile is no key (a catcher over a key's label would take its tap), so the timeline ends its wait.

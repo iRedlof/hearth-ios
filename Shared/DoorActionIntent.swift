@@ -84,6 +84,7 @@ struct DoorCheckAgainIntent: AppIntent {
 
     private func change() async throws -> some IntentResult {
         guard !scope.isEmpty, !operation.isEmpty, let store = HaConfigStore.store else { return .result() }
+        AlarmLiveSnapshot.noteTap(in: .garage, at: .now)
         _ = try store.recheckDoorOperation(expectedScope: scope, operationID: operation)
         RefreshTurnsStore.bump(kind: DoorActionRuntime.kind)
         await MainActor.run { RefreshSignal.shared.bump() }
@@ -119,6 +120,7 @@ enum DoorActionRuntime {
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
         StepTiming.mark("intent.start")
+        let tappedAt = Date.now
         let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty,
               let store = HaConfigStore.store else { return }
@@ -126,6 +128,7 @@ enum DoorActionRuntime {
         // selection, revision and pending checks still follow; a selection change between this
         // read and theirs rotates the revision this tap carries.
         guard garageCommandTarget(HaConfigStore.context()?.config, entityID: entityID) else { return }
+        let lastTap = AlarmLiveSnapshot.noteTap(in: .garage, at: tappedAt)
         _ = try store.expireDoorOperation()
         // An owed "Garage didn't close" is posted before this tap replaces its operation (N4;
         // the store also carries it over).
@@ -136,7 +139,7 @@ enum DoorActionRuntime {
         let begun = try widgetStepPerform(begin: { () throws -> (HaConfig, DoorOperation)? in
             guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
                     entityID: entityID, action: action,
-                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation),
+                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation, tappedAt: tappedAt, lastTap: lastTap),
                   let config = started.config, let operation = started.doorOperation else { return nil }
             StepTiming.mark("pending.written", operation.id)
             return (config, operation)
@@ -150,7 +153,7 @@ enum DoorActionRuntime {
             awake.end()
             // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
             // says so ("Still moving · wait"), drawn by this intent's own completion reload.
-            if action != DoorAction.stop.rawValue {
+            if !AlarmLiveSnapshot.refusedAsNew(action, in: .garage, tapped: tappedAt, lastTap: lastTap), action != DoorAction.stop.rawValue {
                 record { try store.noteDoorDuplicateTap(expectedScope: scope, entityID: entityID) }
             }
             return
@@ -182,7 +185,8 @@ enum DoorActionRuntime {
         // ("Can't confirm the garage closed") is scheduled with the system now, so it comes even if
         // this process does not live that long; a read that finds it closed cancels it.
         await GarageCloseSafety.cancelAllUnconfirmed()
-        await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl)
+        // Goodnight's notice about this garage changes while the door is read: only the command waits for it, 2 s at most (QA-407).
+        let superseded = Task { await GoodnightShared.garageSuperseded(entityID, home: config.baseUrl) }
         if isClose { GarageCloseSafety.scheduleUnconfirmed(operation) }
         let result: GarageStepResult
         do {
@@ -199,6 +203,7 @@ enum DoorActionRuntime {
                     HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 },
                 send: { command in
+                    await superseded.value
                     guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
                     StepTiming.mark("ha.call", id)
                     do {

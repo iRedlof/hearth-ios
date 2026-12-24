@@ -112,8 +112,8 @@ private struct HouseEntry {
 
 /// The rail's table for the doors in `readings`, at most `limit` rows. A door that is the garage's
 /// own sensor (its label is the garage row's) is left out: the garage has its row. Doors that share
-/// a label are one row, open if any is. With more doors than rows, the ones that matter most stay
-/// (open longest first, then not reporting, then saved order) and the rest fold into "Others".
+/// a label are one row: open if any is, else no signal if any has none, else shut. With more doors
+/// than rows, the ones that matter most stay (open longest first, then not reporting, then saved order) and the rest fold into "Others".
 /// nil when no door is left for the table. `triggeredAt` is when a triggered alarm went off: the
 /// latest door that opened in the trigger window is named as its cause.
 public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String?, limit: Int,
@@ -209,7 +209,7 @@ func houseOpenLength(_ seconds: TimeInterval) -> (short: String, spoken: String)
 }
 
 /// Doors that share a label (any case) read as one row: open if any is, for as long as the
-/// longest; else the first that reports.
+/// longest; else "No signal" if any has none, so a shut door never hides it (QA-265); else shut.
 private func mergedByLabel(_ entries: [HouseEntry]) -> [HouseEntry] {
     var order: [String] = []
     var groups: [String: [HouseEntry]] = [:]
@@ -224,6 +224,6 @@ private func mergedByLabel(_ entries: [HouseEntry]) -> [HouseEntry] {
         if let longest = open.min(by: { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }) {
             return longest
         }
-        return group.first { !$0.silent } ?? group.first
+        return group.first(where: \.silent) ?? group.first
     }
 }
