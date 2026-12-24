@@ -79,7 +79,38 @@ import Testing
         #expect(record("why").applied(to: timed, now: now).railNotes == ["why"])
         #expect(record("why").applied(to: plain, now: now).sub == "why")
         let late = record(nil).applied(to: timed, now: Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor + 1))
-        #expect(late.statusLine == failed && late.railNotes == [CpBrainCommandText.timeout], "lost with its process")
+        #expect(late.statusLine == cpCardNoAnswerCaption && late.railNotes == [CpBrainCommandText.timeout], "lost with its process: nobody knows how it ended")
+    }
+
+    /// QA-416: "Didn't …" is only for a command known to have failed. After no answer the card says that it may still go
+    /// through, on a card with a deadline and on one without, for as long as a failure stays; then a reading settles it.
+    @Test(arguments: ["join", "accept", "snooze", "leave", "rejoin", "unsnooze", "stop", "still", "done", "auto", "autoOff"])
+    func afterNoAnswerTheCardNeverSaysItFailed(command: String) {
+        let gaveUp = Self.t0.addingTimeInterval(15)
+        func record(_ failure: String?, stillWorkingSince: Date? = nil) -> CpBrainCommandFeedback {
+            CpBrainCommandFeedback(scope: F.scope, command: command, requestId: Self.joinId, startedAt: Self.t0,
+                                   endedAt: failure == nil ? nil : gaveUp, failure: failure, done: false,
+                                   stillWorkingSince: stillWorkingSince)
+        }
+        let timed = F.iPhoneDisplay(F.offered)
+        var plain = timed
+        plain.deadline = nil
+        let shown = CpBrainCommandFeedback.failureShownFor
+        let lapsed = Self.t0.addingTimeInterval(60 + CpBrainCommandFeedback.stillWorkingShownFor)
+        for (unknown, at) in [(record(CpBrainCommandText.timeout), gaveUp), (record(nil), Self.t0.addingTimeInterval(CpBrainCommandFeedback.pendingFor)),
+                              (record(nil, stillWorkingSince: Self.t0.addingTimeInterval(60)), lapsed)] {
+            for now in [at, at.addingTimeInterval(shown - 1)] {
+                let card = unknown.applied(to: timed, now: now), bare = unknown.applied(to: plain, now: now)
+                #expect(card.statusLine == cpCardNoAnswerCaption && bare.sub == cpCardNoAnswerCaption, "\(command)")
+                #expect(!card.working && card.keys == timed.keys && bare.keys == plain.keys, "its keys stay as they are")
+            }
+            #expect(unknown.applied(to: timed, now: at.addingTimeInterval(shown)) == timed, "5 minutes, no longer")
+        }
+        let failed = record(CpBrainCommandText.notDone).applied(to: timed, now: gaveUp)
+        #expect(failed.statusLine?.hasPrefix("Didn't ") == true, "a known failure still says so")
+        let ended = record(CpBrainCommandText.timeout).settled(by: Self.rows("failed", id: Self.joinId), at: gaveUp.addingTimeInterval(9))
+        #expect(ended.applied(to: timed, now: gaveUp.addingTimeInterval(10)).statusLine?.hasPrefix("Didn't ") == true, "read as failed: now it is known")
+        #expect(record(CpBrainCommandText.timeout).settled(by: Self.rows("finished", id: Self.joinId), at: gaveUp).applied(to: timed, now: gaveUp) == timed, "read as done: nothing left to say")
     }
 
     @Test func aStillWorkingCommandShowsSoThenTheNextReadSettlesIt() throws {
