@@ -285,6 +285,71 @@ Other rules:
 Estimated time is ~60–90 min. One seed serves every no-op and text case of a stage; it is re-seeded
 only after a state-changing tap. The first run measures the real number.
 
+### 4.1 Split over GitHub's Macs, and this one (`.github/workflows/tap-matrix-sim.yml`)
+
+The same Simulator steps on GitHub-hosted `xcode-27` runners, in parallel shards, and optionally on the shared Mac for
+some surfaces, all on **one build**.
+
+**We test what we ship.** The one build comes from the Xcode that builds the release: `release-xcode.json` pins it
+(27.0, 27A266a), `ios-release.yml` must use it in every macOS job, and the gate refuses a record whose build came from
+another. The tests are *run* by the shared Mac's Xcode (27.3), on both sides. The record names both. One difference stays
+and is in every record: tested is a Debug build for the Simulator, shipped is a signed Release build for iPhone.
+So `run.sh` alone on the Mac, which builds with the Mac's Xcode, is for trying things. It says so at its start, and
+a recorded run is refused there. **No release counts on a Mac run's own record**, whatever built it: `check_record.py`
+takes one only with `--pr-proof`, as one PR's own proof, and the release workflow refuses that option. To move the release to another Xcode, change `ios-release.yml` and the pin together.
+
+**A run**
+1. Dispatch the workflow at the commit, with `record`, `shards` and `mac` (the Mac's surfaces: `cp-lock,cp-island,cp-compact`).
+   - **plan** picks run.sh's methods (`test_ci.sh` proves they are the same) and gives each to exactly one part. The
+     Mac's part also gets the self-tests: it is the same build, so they hold for every part.
+   - **build** makes the one build, bound to the commit and hashed.
+   - **shard k/N** tests it, in 6 chunks, and uploads everything it has after each. At most 4 run at once.
+2. When `build` is done: `run.sh --part <run id>` on the Mac, in a worktree at the same commit. It downloads that build and
+   never makes one. Then `publish_part.sh <run id>` hands the results over, on a branch of their own.
+3. Dispatch the workflow again at the same commit, with `join` (the first run) and `mac_part` (the commit
+   publish_part.sh printed). It joins the parts, writes the record and signs it.
+4. `fetch_ci_record.sh <the joining run>`, and the usual record-only PR.
+Without `mac`, step 1 writes the record itself and steps 2 and 3 fall away.
+
+**What counts.** `ci_assemble.py` lists the join's rules; any of them broken fails the record. In short: one commit, one
+build, one Xcode that runs it, one iOS build (27.0, named in `sim_session.sh`), one device; every part there, finished once.
+No rule there judges a tap: that stays the harness's and `record.py`'s, over all the parts together.
+
+**When something is dropped.** A shard's job says whether the shard *ran*. A red tap doesn't fail the job, it fails the
+record. So "Re-run failed jobs" repeats only what GitHub dropped or somebody stopped, and the finished shards are kept.
+A failure in a stopped attempt stays, whatever the next attempt finds: a failed tap (also in the method that was cut
+short), a method that exited with an error, a watchdog stop, a missing or broken file. Only a clean stop can be run
+again, and both attempts are kept. A finished part run again fails the record. Which attempts ran comes from GitHub's own
+list of jobs, not from what was uploaded: a chunk that ended without its upload fails the record. The one thing that
+can't be known: what a machine that died found since its last upload.
+
+**A machine that isn't usable.** Some of GitHub's Macs never settle once a Simulator is booted (actions/runner-images#15553).
+`machine_check.sh` is each shard's first step: one Simulator, the load each minute for up to 10 minutes. If the load isn't
+at 40 or under twice in a row (a first value, to be set from the samples it keeps), the shard ends as NOT RUN: no chunk
+starts, so there is nothing to judge, and "Re-run failed jobs" gives it another machine.
+
+**A new run never clears an old one.** `ci_runs.py` lists every other run of the workflow at the commit, from GitHub, and
+the record names each with its result; the gate asks GitHub again. A run that was cancelled, had no machine, or whose
+taps the harness couldn't judge is only listed, those taps by name. One with a failed tap or self-test, whose findings are lost, or that is
+still going, stops the release. For the first two a written reason can answer, in `releases/ios/<sha>.reasons.json`
+beside the signed record, in the same PR:
+`{"<run id>": {"attempt": 1, "failed": ["exactly what the gate names"], "reason": "why it isn't the app", "reviewer": "who"}}`.
+A record-only commit holds those two files and nothing else. This Mac's own runs aren't on GitHub: `run.sh` keeps each
+in a folder of its own, and a part takes that list along. A record made on GitHub alone says "local runs not listed".
+A void run (its Xcode was swapped under it) is never a pass, and what it had found before the swap is a failure like any other.
+What this can't see: a run deleted on GitHub before the record was made; the runs of another commit with the same content
+(an empty commit starts with no history); this Mac's runs from before it kept that list.
+
+**What the gate trusts.** `check_record.py` re-verifies a record's committed bytes against GitHub (`ci_provenance.py`): its
+attestation, from this workflow at that commit, for the run and attempt that signed it; that run; and the run whose shards
+it holds, with exactly the record's shard jobs (by id), each successful, each and the build on GitHub's own machines. The
+Mac's part is the Mac's own word, tied to the one build by its hashes and taken only from the head of the branch made for
+that run (`tap-matrix-part/<run>`, kept until the release). Such a record is called what it is, a Mac run on GitHub's
+build: it and the gate's summary start with how many of its cases ran where (`ranOn`, counted from the results), and `--require-attested` refuses it.
+
+**Times** (measured: trial run 50860636663, 2026-12-21, and this Mac's kept runs). A method costs about 6 min of restart and
+start-up hosted, about 1 min on the Mac, besides its taps. A full run is about 9 h of taps and waits.
+
 ## 5. The pass record, and gating `ios-release.yml`
 
 ### 5.1 The record: `releases/ios/<sha>.json`
@@ -315,11 +380,11 @@ It is written only by `run.sh`, and **never overwritten** (atomic `ln`, like the
 This mirrors the brain's `ha/releases/<version>.json` and `promotion-gate.yml` pattern.
 
 - **Delivery.** The record for commit X lands through a record-only PR, so main becomes X → Y, where Y
-  adds only `releases/ios/X.json`.
+  adds only `releases/ios/X.json`, and `releases/ios/X.reasons.json` where an earlier run needs a reason (§4.1).
 - **The gate.** A new first step in the `test` job of `.github/workflows/ios-release.yml`, named
   "Tap-matrix pass record", runs `scripts/tap-matrix/check-record.sh "$GITHUB_SHA"`. It finds the record
   R whose `sha` is either `GITHUB_SHA` itself, or an ancestor X with `git diff --name-only X
-  GITHUB_SHA` ⊆ `releases/ios/*`. Then it validates R with jq:
+  GITHUB_SHA` ⊆ those two files. Then it validates R with jq:
   - `result=passed`, `failed=0`, `unmapped=0`;
   - `table.sha256` equals the table at `GITHUB_SHA`;
   - the row count equals the table's;

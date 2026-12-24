@@ -19,13 +19,24 @@ intent table at S (a changed table needs a new run). Checked here, never taken f
   changed), and no other record in releases/ios/ may cite the same approval. Rows outside the scope
   are `outOfScope`; inside it, the same verdicts as a full run.
 
-Usage: check_record.py <sha> [--repo DIR]     Exit 0 covered, 1 refused (with the reason).
+- a record made by the hosted, sharded run (tap-matrix-sim.yml; it has a `ci` block) counts only if
+  ci_provenance.py verifies it against GitHub: its exact bytes attested by that workflow at X, in
+  the run and attempt it names, on a GitHub-hosted runner; that run concluded success, with every
+  one of its shard jobs;
+- every other run of the matrix at X is known, from GitHub's list of now, and one with a failed tap or
+  self-test has a written, reviewed reason in releases/ios/<X>.reasons.json (ci_runs.py): a new run
+  alone never clears a failure;
+- a record without that provenance (run.sh on the Mac) never counts for a release. --pr-proof accepts
+  it, for one PR's own proof, and says so; the release workflow refuses the option.
+  --require-attested (or TAPMATRIX_REQUIRE_ATTESTED=1) also refuses a record with a Mac part.
+
+Usage: check_record.py <sha> [--repo DIR] [--require-attested | --pr-proof]     Exit 0 covered, 1 refused (with the reason).
 Standard library only (the self-hosted runner needs nothing installed).
 """
 import fnmatch, hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import record, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
+import record, release_xcode, symptoms  # noqa: E402  (what a known-failing row may do: one definition)
 import scope_pins  # noqa: E402  (the pins and the approval's binding: one function for both scripts)
 
 HARNESS_VERSION = "1"
@@ -43,11 +54,42 @@ def git(repo, *args, check=True):
 def refuse(msg):
     print(f"::error::tap-matrix gate: {msg}")
     print("No TestFlight build ships without a passing tap-matrix record for its commit "
-          "(owner HARD RULE 2026-12-20; docs/tap-matrix/plan.md §5). Run scripts/tap-matrix/run.sh on this commit.")
+          "(owner HARD RULE 2026-12-20, plan.md §5). Run it on this commit: docs/tap-matrix/plan.md §4.1.")
     return 1
 
 
-def summary(sha, x, rec, overrides):
+def record_files(x):
+    """The only files a record-only commit may add: the signed record, and the reasons beside it."""
+    return {f"releases/ios/{x}.json", f"releases/ios/{x}.reasons.json"}
+
+
+def runs_said(rec, runs):
+    ci = rec.get("ci")
+    if not ci:
+        return ["PROOF FOR ONE PR ONLY: a run on the Mac, on its own word. No release counts on it."]
+    return [f"Other runs at this commit: {len(runs)}" + ("" if ci.get("mac") else " (local runs not listed)") + ("." if not runs else ":")] \
+        + [f"- {r['runId']} attempt {r['attempt']}: {r['result']}" + (f" ({'; '.join(r['failures'][:5])}), with a written reason" if r.get("failures") else "")
+           + (f"; not judged: {'; '.join(r['notJudged'])}" if r.get("notJudged") else "") for r in runs]
+
+
+def hosts(rec):
+    """Where it ran, for the log and the summary: said, never left to be found out."""
+    ci, b = rec.get("ci"), rec.get("build") or {}
+    built = f"Tested build: {b.get('configuration')}, by {b.get('xcode')}. Release build: {rec.get('releaseBuild')}."
+    if not ci:
+        return [f"Ran on the Mac ({rec.get('xcode')}, {rec.get('runtime')}).", built]
+    parts = [(s.get("job"), s) for s in ci.get("shards") or []] + ([("the Mac's part", ci["mac"])] if ci.get("mac") else [])
+    again = [f"{name}: attempt {last}" for name, s in parts if (last := max([a.get("attempt") or 0 for a in s.get("attempts") or []], default=0)) > 1]
+    mac = ci.get("mac")
+    on = {place: (rec.get("ranOn") or {}).get(place) or {} for place in ("github", "mac")}
+    said = {place: f"{v.get('cases')} of {(rec.get('cases') or {}).get('total')} cases ran on {name} ({', '.join(v.get('surfaces') or [])})"
+            for (place, v), name in zip(on.items(), ("GitHub", "the Mac"))}
+    return [(f"A Mac run on GitHub's build: {said['github']}; {said['mac']}, on its own word" if mac else f"A run on GitHub: {said['github']}")
+            + f". {ci.get('shardCount')} GitHub shard(s)"
+            + f", all on one build, with {rec.get('xcode')}, {rec.get('runtime')}.", built] + (["Stopped and run again: " + "; ".join(again) + "."] if again else [])
+
+
+def summary(sha, x, rec, overrides, runs):
     """I2: every override, by row, in the log and (on Actions) the job summary."""
     scoped = []
     if rec.get("scope"):
@@ -56,9 +98,10 @@ def summary(sha, x, rec, overrides):
                   f"Not gated: {', '.join(o.get('surfaces', []))} ({o.get('rows')} rows): {o.get('why')}. "
                   "The next release needs the full matrix.",
                   f"Out-of-scope controls on the gated cards, not tapped: {(rec.get('outOfScopeNotTapped') or {}).get('count', 0)}."]
-    lines = scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
+    where = hosts(rec)   # first: nobody should have to look for how much of it GitHub ran
+    lines = where[:1] + scoped + [f"tap-matrix gate: {sha[:12]} is covered by releases/ios/{x}.json "
              f"({rec.get('cases', {}).get('total')} cases, build {str((rec.get('build') or {}).get('app'))[:12]}, "
-             f"{rec.get('endedAt')}).",
+             f"{rec.get('endedAt')}).", *where[1:], *runs_said(rec, runs),
              f"Overrides: {len(overrides)} row(s) passed without a live pass:"]
     lines += [f"- {rid}: {kind}: {why}" for rid, kind, why in sorted(overrides)]
     print("\n".join(lines))
@@ -140,7 +183,7 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
         out.append("its run mode doesn't name the scope")
     # Once: only on the commit it ran, or that commit plus its own record file (no later commit).
     changed = [f for f in git(repo, "diff", "--no-renames", "-z", "--name-only", x, sha).stdout.split("\0") if f] if x != sha else []
-    if any(c != f"releases/ios/{x}.json" for c in changed):
+    if not set(changed) <= record_files(x):
         out.append("a scoped record covers only the commit it ran (it is not reused for a later commit)")
     # Once, by history (review I5): every record ever added under releases/ios/ in S's history, even
     # one deleted since, that cites this approval and isn't this record is an earlier use. --full-history
@@ -165,6 +208,10 @@ def scope_refusals(repo, sha, x, rec, scopes, names):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    require_attested = "--require-attested" in sys.argv or os.environ.get("TAPMATRIX_REQUIRE_ATTESTED") == "1"
+    pr_proof = "--pr-proof" in sys.argv
+    if pr_proof and "/.github/workflows/ios-release.yml@" in os.environ.get("GITHUB_WORKFLOW_REF", ""):
+        return refuse("--pr-proof is for one PR's own proof, never for a release")
     repo = sys.argv[sys.argv.index("--repo") + 1] if "--repo" in sys.argv else os.getcwd()
     if not args or len(args[0]) != 40:
         return refuse("usage: check_record.py <40-hex sha>")
@@ -189,11 +236,11 @@ def main():
         if git(repo, "merge-base", "--is-ancestor", x, sha, check=False).returncode != 0:
             continue
         changed = [f for f in git(repo, "diff", "--no-renames", "-z", "--name-only", x, sha).stdout.split("\0") if f]
-        if all(c.startswith("releases/ios/") for c in changed):
+        if set(changed) <= record_files(x):
             candidates.append(x)
     if not candidates:
         return refuse(f"no record in releases/ios/ covers {sha[:12]} (a record for an ancestor counts only "
-                      "when nothing but releases/ios/ changed since)")
+                      "when nothing but its own record and reasons changed since)")
     table_ids = json.loads(compiled.stdout)["rows"] if compiled.returncode == 0 else []
     table_ids = [r["id"] for r in table_ids]
     cases = git(repo, "show", f"{sha}:docs/tap-matrix/cases.json", check=False)
@@ -204,10 +251,35 @@ def main():
     scopes = json.loads(scopes_raw.stdout) if scopes_raw.returncode == 0 else {}
     known_raw = git(repo, "show", f"{sha}:docs/tap-matrix/known-failing.json", check=False)
     known = json.loads(known_raw.stdout).get("rows", {}) if known_raw.returncode == 0 else {}
+
+    def at_commit(path):
+        p = git(repo, "show", f"{sha}:{path}", check=False)
+        return p.stdout if p.returncode == 0 else None
+    here = release_xcode.release_here()   # in the release workflow: the Xcode about to build it
+    moved = release_xcode.why_not(here, at_commit) if here else None
+    if moved:
+        return refuse(f"this release would be {moved}" if moved.startswith("built") else moved)
     reasons = []
     for x in candidates:
-        rec = json.loads(git(repo, "show", f"{sha}:releases/ios/{x}.json").stdout)
-        why = []
+        raw = subprocess.run(["git", "-C", repo, "show", f"{sha}:releases/ios/{x}.json"], capture_output=True, check=True).stdout
+        rec = json.loads(raw)
+        why, runs = [], []
+        # A hosted run's record: from GitHub, at its exact bytes. A Mac record only as one PR's own proof.
+        if "ci" in rec or str(rec.get("runner", "")).startswith("github-actions"):
+            import ci_provenance  # noqa: E402  (here, so a copy of this script alone still runs a Mac record)
+            why += ci_provenance.refusals(x, rec, raw, os.environ.get("GITHUB_REPOSITORY", ""))
+            if not why:
+                import ci_runs  # noqa: E402
+                runs, why = ci_runs.at_gate(os.environ.get("GITHUB_REPOSITORY", ""), x, rec, at_commit(f"releases/ios/{x}.reasons.json"))
+            on = rec.get("ranOn") or {}
+            here, there = ((on.get(place) or {}).get("cases") for place in ("github", "mac"))
+            if not (isinstance(here, int) and isinstance(there, int) and here > 0 and here + there == (rec.get("cases") or {}).get("total")
+                    and (there > 0) == bool((rec.get("ci") or {}).get("mac"))):
+                why.append(f"it doesn't say how many of its cases ran where ({here} on GitHub, {there} on the Mac)")
+            if require_attested and (rec.get("ci") or {}).get("mac"):
+                why.append("part of it ran on the Mac, and attested records are required")
+        elif require_attested or not pr_proof:
+            why.append("it is a Mac run's own record: one PR's proof, never a release's (docs/tap-matrix/plan.md §4.1)")
         if rec.get("sha") != x: why.append("its sha field doesn't match its name")
         if rec.get("result") != "passed": why.append(f"result is {rec.get('result')!r}")
         if rec.get("harness") != HARNESS_VERSION: why.append(f"harness {rec.get('harness')!r} is not {HARNESS_VERSION}")
@@ -234,6 +306,9 @@ def main():
         if b.get("tree") != x_tree: why.append("its build's tree isn't the commit's tree")
         if not all(isinstance(b.get(k), str) and len(b[k]) == 64 for k in ("app", "widgets", "testBundle")):
             why.append("its build products aren't all hashed")
+        # Test what ships: the matrix's build comes from the Xcode that builds the release.
+        other = release_xcode.why_not(b.get("xcode"), at_commit)
+        if other: why.append(f"its build: {other}")
         # I1: one allowed verdict per table row, checked against the table at this commit.
         verdicts = {}
         for r in rec.get("rows") or []:
@@ -268,7 +343,7 @@ def main():
                 continue
             why.append(f"row {rid}: verdict {verdict!r} is not allowed")
         if not why:
-            summary(sha, x, rec, overrides)
+            summary(sha, x, rec, overrides, runs)
             return 0
         reasons.append(f"{x[:12]}: " + "; ".join(why[:6]))
     return refuse("no passing record: " + " | ".join(reasons))
