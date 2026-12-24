@@ -302,7 +302,7 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     switch surface {
     case .widget: CpPendingConfirmStore.reloadWidget(.ownWait)
     case .liveActivity:
-        if case .failed? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token) }
+        if case .failed(let line)? = settled { await CpLiveActivityController.drawFailed(answer: wire, token: token, line: line) }
     }
 }
 

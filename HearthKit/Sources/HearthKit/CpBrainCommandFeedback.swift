@@ -163,7 +163,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The card with the command running, or failed with `error`. Turning Auto off has its own words
     /// (QA-209): HearthCore's `cpApplyingOperation` doesn't know it, and says "Working…" and "Didn't work".
     private func drawn(on display: CpSnapshot, error: String?, now: Date) -> CpSnapshot {
-        if error == CpBrainCommandText.timeout { return unanswered(on: display) }
+        if let error, CpBrainCommandText.isUnknownEnd(error) { return unanswered(on: display, why: error) }
         var value = cpApplyingOperation(display, operation(error: error), now: now)
         guard command == CpBrainCommandRequest.autoOffName else { return value }
         if value.working {
@@ -176,11 +176,11 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     }
 
     /// Nobody knows how the command ended (QA-416): the open step's own words stay, never "Didn't …".
-    private func unanswered(on display: CpSnapshot) -> CpSnapshot {
+    private func unanswered(on display: CpSnapshot, why: String) -> CpSnapshot {
         var value = display
         if value.deadline != nil {
             value.statusLine = cpCardNoAnswerCaption
-            value.railNotes = [CpBrainCommandText.timeout]
+            value.railNotes = [why]
         } else {
             value.sub = cpCardNoAnswerCaption
         }

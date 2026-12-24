@@ -8,14 +8,14 @@ import Foundation
 // into a failed step ("Couldn't accept", Try again, Cancel). With no answer by its `stepUntil` (the
 // card's wait) the activity goes stale, and a stale working step is drawn as no answer, with Try
 // again and Cancel (`cpLiveDrawn`), even with the app suspended: the keys never come back silently.
-// Kinds: `working:<answer wire>`, `failed:<answer wire>`, `noanswer:<answer wire>` (drawn only).
+// Kinds: `working:<answer wire>`, `failed:<answer wire>`, `noanswer:<answer wire>`.
 // HearthCore and the brain only carry the step.
 
 /// The kind a working step carries: this prefix, then the choice's wire (`CpConfirmAnswer.wire`).
 public let cpLiveWorkingKindPrefix = "working:"
 /// The kind a failed step carries: this prefix, then the choice's wire.
 public let cpLiveFailedKindPrefix = "failed:"
-/// The kind a stale working step is drawn with (never sent): this prefix, then the choice's wire.
+/// The kind a stale working step is drawn with, and an unconfirmed end is sent with (QA-416): this prefix, then the choice's wire.
 public let cpLiveNoAnswerKindPrefix = "noanswer:"
 
 /// The step that says the choice `answer` (its wire) is running.
@@ -96,11 +96,15 @@ public func cpLiveFailedButtons(_ content: CpLiveContent)
 public let cpLiveNoAnswerTitle = "No answer"
 
 /// The content that shows the choice `answer` failed until `until`, over the working step it ran
-/// under (the same token and target): nil when the activity no longer shows that step.
-public func cpLiveFailedContent(shown: CpLiveContent, answer: String, token: String, until: Date) -> CpLiveContent? {
+/// under (the same token and target): nil when the activity no longer shows that step. `line`: why; an end nobody
+/// knows (`CpBrainCommandText.isUnknownEnd`) draws as no answer (QA-416).
+public func cpLiveFailedContent(shown: CpLiveContent, answer: String, token: String, until: Date,
+                                line: String? = nil) -> CpLiveContent? {
     guard shown.pendingStep?.token == token, case .choose(let step)? = CpConfirmAnswer(wire: answer),
           let command = cpLiveKeyCommand(step), cpLiveOffers(shown, command: command, now: nil) else { return nil }
-    return shown.showing(cpLiveFailedStep(answer: answer, token: token), until: until)
+    let unknown = line.map(CpBrainCommandText.isUnknownEnd) == true
+    return shown.showing(unknown ? CpLiveStep(kind: cpLiveNoAnswerKindPrefix + answer, token: token)
+                                 : cpLiveFailedStep(answer: answer, token: token), until: until)
 }
 
 /// What the activity draws (`CpLiveActivityWidget`): its content, or, once stale (a step's time ran

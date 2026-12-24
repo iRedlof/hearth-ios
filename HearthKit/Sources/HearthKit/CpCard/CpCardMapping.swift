@@ -68,6 +68,10 @@ public extension CpCardModel {
             // A command on the card ("Accepting…"): its key alone, never twice, never in the header.
             card.working = CpCardWorking(title: line, ring: nil)
             card.keys = []
+        } else if snap.statusLine == cpCardNoAnswerCaption || snap.sub == cpCardNoAnswerCaption {
+            // Nobody knows how the last command ended (QA-416): said on a card without a clock too, whose
+            // line is `sub`, and over an excluded offer's keys.
+            card.caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)
         } else if let line = snap.statusLine, snap.offerExcluded != true {
             // (An excluded offer's line is the body's warning, `cpCardBase`; the brain sends it only
             // with `offerExcluded`, brain 0.3.7.)

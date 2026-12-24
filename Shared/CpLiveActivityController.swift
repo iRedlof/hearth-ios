@@ -262,13 +262,13 @@ enum CpLiveActivityController {
     /// The run under the activity's working step failed: the row says so ("Couldn't accept") with
     /// Try again and Cancel, for the card's failure time (`cpLiveFailedContent`); never a silent
     /// return to the keys.
-    static func drawFailed(answer: String, token: String) async {
+    static func drawFailed(answer: String, token: String, line: String) async {
         guard enabledHere, !inExtension else { return }
         await CpLiveSyncGate.shared.run {
             guard let live = showing else { return }
             let shown = live.content.state
             let until = Date().addingTimeInterval(CpBrainCommandFeedback.failureShownFor)
-            guard let next = cpLiveFailedContent(shown: shown, answer: answer, token: token, until: until),
+            guard let next = cpLiveFailedContent(shown: shown, answer: answer, token: token, until: until, line: line),
                   cpLiveLocalWrite(next, over: shown, localStart: CpLiveStartTimes.time(live.id)) != .refused else {
                 // The working step stays: at its deadline it draws no answer, with Try again.
                 log.notice("Live Activity failed step not drawn; the working step stays")
