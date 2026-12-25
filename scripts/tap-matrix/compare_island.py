@@ -7,7 +7,13 @@ Inside the Island every pixel must be the same, except in the named boxes of wha
 on each side) and the time bar (over the keys, on a stage with a clock). A box is compared by its frame (place and size) and by the edges of what is
 drawn in it. Labels, but for a clock's digits, and every other element's frame must be the same too. Exit 0: nothing moved. 1: something did, or a
 picture is missing. Standard library only."""
-import json, os, struct, sys, zlib
+import collections, json, os, struct, sys, zlib
+
+# Every picture a set must have (cases.py ISLAND_PICTURES and the open step; test_cases.sh compares the two lists).
+NAMES = ["island__di-" + n + "-picture" for n in (
+    "02-in-line", "04-offer", "04-offer-check-failed", "05-offer-auto-off", "06-offer-shared-busy", "07-offer-no-snoozes", "08-offer-snoozes-unknown", "09-offer-no-level",
+    "10-offer-excluded", "18-offer-time-up", "19-snoozed", "20-on-hold", "21-not-charging", "22-unplugged", "23-charging", "27-complete", "28-overdue",
+    "x-hold-up", "x-offer-no-deadline", "x-prompt-up", "x-snooze-now", "x-snooze-up")] + ["island__di-04-offer-picture-step"]
 
 
 def png(data):
@@ -64,7 +70,8 @@ def compare(a, b):
     said, scale = [], ia["scale"]
     show = lambda i: [("a clock" if i["clock"] else i["label"]), i["key"], i["box"]]
     la, lb = [show(i) for i in ia["items"]], [show(i) for i in ib["items"]]
-    said += [f"only in the first: {i}" for i in la if i not in lb] + [f"only in the second: {i}" for i in lb if i not in la]
+    na, nb = (collections.Counter(json.dumps(i) for i in l) for l in (la, lb))   # with their number: one of two equal items gone is a move too
+    said += [f"only in the first ({n} times): {i}" for i, n in (na - nb).items()] + [f"only in the second ({n} times): {i}" for i, n in (nb - na).items()]
     named = boxes(ia)
     for box in named:
         ea, eb = drawn(pa[2], box[1:], scale), drawn(pb[2], box[1:], scale)
@@ -77,6 +84,11 @@ def compare(a, b):
     if off:
         said.append(f"{len(off)} pixels outside the named boxes, within x {min(c for c, _ in off) / scale:.1f} to {max(c for c, _ in off) / scale:.1f}, y {min(r for _, r in off) / scale:.1f} to {max(r for _, r in off) / scale:.1f} pt")
     return said
+
+
+def missing(a, b):
+    """What the two sets (names with both files) lack of the fixed list, or have beside it."""
+    return [f"MISSING in the {w} set: {n}" for w, s in (("first", a), ("second", b)) for n in NAMES if n not in s] + [f"NOT ON THE LIST: {n}" for n in sorted((a | b) - set(NAMES))]
 
 
 def load(folder, name):
@@ -97,6 +109,10 @@ def self_test():
     assert compare(same, (info("28:05"), picture())) == []
     for why, other in (("a dot moved 1 pixel", (info(), picture(dot=(31, 5)))), ("the clock grew", (info(), picture(high=7))), ("its frame moved", (info(at=6), picture())), ("the bar ends elsewhere", (info(), picture(bar=22)))):
         assert compare(same, other), why
+    twice = info(); twice["items"].append(dict(twice["items"][1]))
+    assert compare((twice, picture()), same) and compare(same, (twice, picture())), "one of two equal items is gone"
+    whole = set(NAMES); assert len(NAMES) == len(whole) == 23 and missing(whole, whole) == []
+    assert all(len(missing(whole - {n}, whole - {n})) == 2 and len(missing(whole, whole - {n})) == 1 for n in NAMES) and len(missing(set(), set())) == 46 and missing(whole | {"island__other"}, whole)
     # Every filter of a PNG, 8 and 16 bit, comes back as it was drawn.
     w, h, rows = picture()
     for deep in (1, 2):
@@ -112,19 +128,18 @@ def self_test():
             chunk = lambda k, d: struct.pack(">I4s", len(d), k) + d + b"\0\0\0\0"
             data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8 * deep, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(body))
             assert png(data) == (w, h, rows), (deep, f)
-    print("ok   compare_island.py: 4 planted moves seen, a clock's other digits are none, every PNG filter read")
+    print("ok   compare_island.py: 5 planted moves seen, a picture missing in one set or in both is a failure, a clock's other digits are none, every PNG filter read")
 
 
 def main():
     if "--self-test" in sys.argv: return self_test()
     a, b = sys.argv[1:3]
-    of = lambda d: {n[:-5] for n in os.listdir(d) if n.startswith("island__") and n.endswith(".json")}
-    bad = sorted(of(a) ^ of(b))
-    for n in bad: print(f"MISSING in one of the two: {n}")
+    of = lambda d: {n[:-5] for n in os.listdir(d) if n.startswith("island__") and n.endswith(".json") and os.path.exists(os.path.join(d, n[:-5] + ".png"))}
+    bad = missing(of(a), of(b))
+    for n in bad: print(n)
     for n in sorted(of(a) & of(b)):
         one, two = load(a, n), load(b, n); said = compare(one, two); bad += said
         print(("MOVED " if said else "same  ") + n + f" (at {one[0]['after']:.1f} and {two[0]['after']:.1f} s; boxes: {', '.join(x[0] for x in boxes(one[0])) or 'none'})" + "".join("\n      " + s for s in said))
-    if not of(a) & of(b): bad.append("no stage in both"); print("no stage in both")
     return 1 if bad else 0
 
 

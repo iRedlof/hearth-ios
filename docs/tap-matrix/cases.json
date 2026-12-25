@@ -57659,7 +57659,9 @@
        }
       ]
      }
-    },
+    }
+   ],
+   "compareOnly": [
     {
      "expect": {
       "all": [
@@ -57668,7 +57670,7 @@
       ],
       "outcome": "busy"
      },
-     "id": "near:ChargePoint-04-offer:IslandCameraEdges#3",
+     "id": "near:ChargePoint-04-offer:IslandCameraEdges#compare0",
      "row": "DI-X-ALL-BLANK",
      "target": {
       "kind": "flow",

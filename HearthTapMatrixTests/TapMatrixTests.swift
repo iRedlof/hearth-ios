@@ -4555,7 +4555,15 @@ final class TapMatrixTests: XCTestCase {
         let made = [(id: "a#0", at: t0), (id: "a#0", at: later(0.86)), (id: "a#1", at: later(60)), (id: "a#1", at: later(61.86)), (id: "a#1", at: later(65))]
         XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#0"), [0.86]); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#1"), [1.86, 3.14], "its own taps, never the case before's")
         XCTAssertEqual(TapMatrix.tapGaps([made[0]], of: "a#0"), [], "one tap has no gap"); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#2"), [], "no tap, no gap")
-        XCTAssertEqual([TapMatrix.keptCount(was: 3, now: 3), TapMatrix.keptCount(was: 3, now: 4), TapMatrix.keptCount(was: 3, now: 2), TapMatrix.keptCount(was: -1, now: -1)], [true, false, false, false], "a key's tap leaves the Island's count")
+        let around = [(3, 3), (3, 4), (3, 5), (3, 2), (-1, -1), (3, -1), (nil, nil), (3, nil), (nil, 3)].map { (a: Int?, b: Int?) in TapMatrix.countAround(was: a, now: b) }
+        XCTAssertEqual(around.map(\.fault), [false, true, true, true, true, true, false, true, true], "a key's tap leaves the Island's count")
+        XCTAssertEqual(around.map { $0.words.hasPrefix("NOT MEASURED") }, [false, false, false, false, false, false, true, false, false], "only a build without the count is not measured")
+        // The Island is gone after a tap: Hearth in front 1 s late, or its link, is the tap's own result; nothing within 3 s is not proven.
+        func opened(front: TimeInterval?, link: TimeInterval?) -> Bool {
+            var s: TimeInterval = 0
+            return TapMatrix.tapOpened(now: { t0.addingTimeInterval(s) }, pause: { s += 0.2 }, front: { front.map { s >= $0 } == true ? "hearth" : "springboard" }, opened: { link.map { s >= $0 } == true })
+        }
+        XCTAssertEqual([opened(front: 0, link: nil), opened(front: 1, link: nil), opened(front: nil, link: 1), opened(front: 2.9, link: nil), opened(front: nil, link: nil), opened(front: 4, link: 4)], [true, true, true, true, false, false], "the tap's own result can come late")
         XCTAssertEqual([TapMatrix.untilPicture(posted: t0, now: later(40)), TapMatrix.untilPicture(posted: t0, now: later(45.5)), TapMatrix.untilPicture(posted: nil, now: t0)], [5, nil, nil], "the picture's time counts from the stage's start")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's

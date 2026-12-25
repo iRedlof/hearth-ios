@@ -1387,11 +1387,12 @@ DOWN = [(201, y) for y in (20, 26, 32, 38, 44, 50, 56, 62)]
 CAMERA = [("04-offer", f"CameraAcross{i // 9 + 1}", camera_spots(OFFER, *ACROSS[i:i + 9])) for i in range(0, len(ACROSS), 9)] + [
     ("04-offer", "CameraDown", camera_spots(OFFER, *DOWN)),
     ("04-offer", "CameraPoints", camera_spots(OFFER, (144, 32), (258, 32), (169, 36), (232, 36), (201, 18), (201, 48), (201, 61), (159, 26))),
-    # Just inside the top edge, on the right side's words and value, and just above the edge: that last one has no expectation of its own (the same on
-    # both builds is what counts) and is written as the others.
-    ("04-offer", "CameraEdges", camera_spots(OFFER, {"top": [201, 1]}, {"right": 0}, {"right": 1}, {"top": [201, -2]})),
+    # Just inside the top edge, and on the right side's words and value.
+    ("04-offer", "CameraEdges", camera_spots(OFFER, {"top": [201, 1]}, {"right": 0}, {"right": 1})),
     ("X-offer-no-deadline", "CameraNoClock", camera_spots(["Check again", "Leave"], (201, 20), (201, 32), (201, 46), (144, 32), (258, 32))),
     ("10-offer-excluded", "CameraWords", camera_spots(["Snooze"], (258, 32))), ("02-in-line", "CameraWords", camera_spots(IN_LINE, (258, 32)))]
+# Just above the edge: not the Island's, so it has no expectation. It is tapped and written, and never counts as fixed, green or red.
+CAMERA_COMPARE = {"CameraEdges": camera_spots(OFFER, {"top": [201, -2]})}
 ISLAND_PICTURES = ["02-in-line", "04-offer", "05-offer-auto-off", "07-offer-no-snoozes", "10-offer-excluded", "18-offer-time-up", "19-snoozed", "20-on-hold", "21-not-charging", "23-charging",
                    "27-complete", "X-offer-no-deadline", "X-snooze-now", "04-offer-check-failed", "06-offer-shared-busy", "08-offer-snoozes-unknown", "09-offer-no-level", "22-unplugged",
                    "28-overdue", "X-hold-up", "X-prompt-up", "X-snooze-up"]
@@ -2195,7 +2196,9 @@ def cases():
     for (sid, name, mode), items in CP_SPOTS.items():
         add_group(f"near:ChargePoint-{sid}:{name}", f"testNearChargePoint{name}", "cp-widget", dict({"stage": sid}, **({"commandMode": mode} if mode else {})), items, extra={"proofOnly": True})
     for sid, name, items in CAMERA:
-        add_group(f"near:ChargePoint-{sid}:Island{name}", f"testNearChargePointIsland{name}", "cp-island", {"stage": sid}, items, extra={"proofOnly": True})
+        gid, looks = f"near:ChargePoint-{sid}:Island{name}", CAMERA_COMPARE.get(name)
+        more = {"compareOnly": [{"id": f"{gid}#compare{i}", "row": r, "target": t, "expect": e} for i, (r, t, e) in enumerate(looks)]} if looks else {}
+        add_group(gid, f"testNearChargePointIsland{name}", "cp-island", {"stage": sid}, items, extra=dict({"proofOnly": True}, **more))
     for i, (sid, step) in enumerate([(sid, "") for sid in ISLAND_PICTURES] + [("04-offer", "Accept now")]):   # six stages to a method: some take two launches
         add_group(f"di:{sid}:picture" + (":step" if step else ""), f"testIslandPictures{i // 6 + 1}", "cp-island", {"stage": sid}, [], extra={"picture": step, "proofOnly": True})
     for g in groups:
@@ -2461,7 +2464,15 @@ final class TapMatrixTests: XCTestCase {{
         let made = [(id: "a#0", at: t0), (id: "a#0", at: later(0.86)), (id: "a#1", at: later(60)), (id: "a#1", at: later(61.86)), (id: "a#1", at: later(65))]
         XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#0"), [0.86]); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#1"), [1.86, 3.14], "its own taps, never the case before's")
         XCTAssertEqual(TapMatrix.tapGaps([made[0]], of: "a#0"), [], "one tap has no gap"); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#2"), [], "no tap, no gap")
-        XCTAssertEqual([TapMatrix.keptCount(was: 3, now: 3), TapMatrix.keptCount(was: 3, now: 4), TapMatrix.keptCount(was: 3, now: 2), TapMatrix.keptCount(was: -1, now: -1)], [true, false, false, false], "a key's tap leaves the Island's count")
+        let around = [(3, 3), (3, 4), (3, 5), (3, 2), (-1, -1), (3, -1), (nil, nil), (3, nil), (nil, 3)].map {{ (a: Int?, b: Int?) in TapMatrix.countAround(was: a, now: b) }}
+        XCTAssertEqual(around.map(\\.fault), [false, true, true, true, true, true, false, true, true], "a key's tap leaves the Island's count")
+        XCTAssertEqual(around.map {{ $0.words.hasPrefix("NOT MEASURED") }}, [false, false, false, false, false, false, true, false, false], "only a build without the count is not measured")
+        // The Island is gone after a tap: Hearth in front 1 s late, or its link, is the tap's own result; nothing within 3 s is not proven.
+        func opened(front: TimeInterval?, link: TimeInterval?) -> Bool {{
+            var s: TimeInterval = 0
+            return TapMatrix.tapOpened(now: {{ t0.addingTimeInterval(s) }}, pause: {{ s += 0.2 }}, front: {{ front.map {{ s >= $0 }} == true ? "hearth" : "springboard" }}, opened: {{ link.map {{ s >= $0 }} == true }})
+        }}
+        XCTAssertEqual([opened(front: 0, link: nil), opened(front: 1, link: nil), opened(front: nil, link: 1), opened(front: 2.9, link: nil), opened(front: nil, link: nil), opened(front: 4, link: 4)], [true, true, true, true, false, false], "the tap's own result can come late")
         XCTAssertEqual([TapMatrix.untilPicture(posted: t0, now: later(40)), TapMatrix.untilPicture(posted: t0, now: later(45.5)), TapMatrix.untilPicture(posted: nil, now: t0)], [5, nil, nil], "the picture's time counts from the stage's start")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's

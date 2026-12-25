@@ -1506,7 +1506,8 @@ final class TapMatrix {
     private var flowBlankTaps: Int?
     /// The open Island's catcher has a count too (`cp.live.blankTaps`, QA-426): asked only by a spot that names it, and around a key's case.
     private var liveCounted = false
-    private func liveTaps() -> Int { liveCounted = true; defer { liveCounted = false }; return blankTaps() ?? -1 }
+    /// nil: this build's Island has no count; -1: it has, and it can't be read.
+    private func liveTaps() -> Int? { liveCounted = true; defer { liveCounted = false }; return blankTaps() }
     /// The same just before a flow's tap on an element that waits (`tapWaiting`): that tap is the catcher's, and nothing more is sent.
     private var waitingBlankTaps: Int?
     private var waitingTaps = 1
@@ -3282,7 +3283,7 @@ final class TapMatrix {
     private func judge(gid: String, row: String, target: String, expect: [String: Any], seq: Int,
                        before: String, byLink: Bool = true, frame: () -> CGRect) {
         let outcome = expect["outcome"] as? String ?? "noop"
-        islandStaysOpen(outcome)
+        islandStaysOpen(outcome, seq: seq)
         titleMiss = nil
         var stepDetail = ""
         defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; doubleTapMarks = nil; alertNote = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
@@ -4541,13 +4542,21 @@ final class TapMatrix {
                 record(gid: gid, row: c["row"] as? String ?? "?", target: "seed", pass: false, detail: "SETUP: the stage wasn't seeded again after the last case's command"); continue
             }
             used = Self.sendsCommand(c)
-            let id = currentCase ?? "?", counted = c["keysOnly"] as? Bool == true, was = counted ? liveTaps() : 0
+            let id = currentCase ?? "?", counted = c["keysOnly"] as? Bool == true, was = counted ? liveTaps() : nil
             _ = expand()
             runCase(c, gid: gid, frame: { frame }, base: "", reseed: reseed)
             if counted {   // a key's tap is the key's: the catcher around it took none
-                let now = liveTaps()
-                write(gid: gid, row: "DI-X-ALL-BLANK", target: "count around \(id)", result: Self.keptCount(was: was, now: now) ? "passed" : "failed", detail: "the Island's catcher took \(was) → \(now)")
+                // No case's result, so it takes no case's id; a read ("PROBE", no verdict) when nothing is wrong, else a fault of the whole run ("*").
+                let around = Self.countAround(was: was, now: liveTaps()), open = currentCase
+                currentCase = nil
+                write(gid: gid, row: around.fault ? "*" : "PROBE", target: "count around \(id)", result: around.fault ? "failed" : "passed", detail: around.words)
+                currentCase = open
             }
+        }
+        for c in group["compareOnly"] as? [[String: Any]] ?? [] {   // tapped and written like a case, but it has no verdict: only two builds are compared by it
+            comparing = true; defer { comparing = false }
+            _ = expand()
+            runCase(c, gid: gid, frame: { frame }, base: "", reseed: reseed)
         }
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
             guard stageShown else { return record(gid: gid, row: "DISCOVERY", target: "keys", pass: false, detail: Self.notShown) }
@@ -4557,8 +4566,15 @@ final class TapMatrix {
         home()
     }
 
-    /// The Island's catcher took nothing (pure, self-tested); an unread count proves nothing.
-    static func keptCount(was: Int, now: Int) -> Bool { was >= 0 && now == was }
+    /// What the Island's own count says around a key's case (pure, self-tested): the catcher must have taken nothing. An unread count is a fault;
+    /// a build without the count is said to be not measured, and is no fault.
+    static func countAround(was: Int?, now: Int?) -> (fault: Bool, words: String) {
+        if was == nil, now == nil { return (false, "NOT MEASURED: this build's Island has no count") }
+        let said = { (n: Int?) in n.map { $0 < 0 ? "unread" : "\($0)" } ?? "no count" }
+        return (!((was ?? -1) >= 0 && now == was), "the Island's catcher took \(said(was)) → \(said(now))")
+    }
+    /// The case now running is one for comparing only: `write` gives it no verdict.
+    private var comparing = false
 
     /// How long until the picture is due (pure, self-tested), counted from the stage's own start, so its clock says the same each time; nil: too late.
     static func untilPicture(posted: Date?, now: Date) -> TimeInterval? {
@@ -5687,12 +5703,24 @@ final class TapMatrix {
     }
 
     /// A tap beside the keys has no counter on the Island: it proves nothing unless the Island is still open right after it.
-    private func islandStaysOpen(_ outcome: String) {
+    private func islandStaysOpen(_ outcome: String, seq: Int) {
         guard onIsland, islandFault == nil, !islandShots.isEmpty, ["noop", "busy", "drawn"].contains(outcome) else { return }
         guard islandPicture().flatMap(IslandPicture.shape(in:)) == nil else { return }
-        // Hearth in front is the tap's own result, and the verdict says it: nothing is unproven then.
-        if frontmost() == "springboard" { islandFault = "NOT PROVEN: the Island isn't open right after the tap" }
+        // Hearth in front, or a link it opened, is the tap's own result, and the verdict says it: nothing is unproven then. It can come late.
+        if !Self.tapOpened(pause: { Thread.sleep(forTimeInterval: 0.2) }, front: frontmost, opened: { self.stubLog(since: seq).opens.contains { $0.hasPrefix("hearth://") } }) {
+            islandFault = "NOT PROVEN: the Island isn't open right after the tap"
+        }
     }
+    /// Whether another app came to the front, or Hearth opened a link, within `openedLimit` s (pure but for what it is given, self-tested).
+    static func tapOpened(now: () -> Date = { Date() }, pause: () -> Void, front: () -> String, opened: () -> Bool) -> Bool {
+        let end = now().addingTimeInterval(openedLimit)
+        while true {
+            if front() != "springboard" || opened() { return true }
+            if now() >= end { return false }
+            pause()
+        }
+    }
+    static let openedLimit: TimeInterval = 3
 
     /// Notes what XCUITest says of the key `label`, before its tap's picture is taken.
     private func noteIslandHittable(_ label: String) {
@@ -7600,6 +7628,10 @@ final class TapMatrix {
 
     private func write(gid: String, row: String, target: String, result: String, detail: String, outcome: String = "",
                        facts: [String: Any]? = nil) {
+        if comparing, row != "*", row != "RESET", row != "PROBE" {   // no case, no verdict: never green, never red; what it sent or opened is still in the facts
+            currentCase = nil; tapsMade = []
+            return write(gid: gid, row: "PROBE", target: target, result: "passed", detail: "COMPARE ONLY, no verdict (its checks said \(result)): \(detail)", outcome: outcome, facts: facts)
+        }
         var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": result,
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
         if let id = currentCase, row != "*", row != "RESET" {

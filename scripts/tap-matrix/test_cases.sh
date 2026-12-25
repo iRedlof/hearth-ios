@@ -1446,6 +1446,15 @@ assert {("04-offer", 201 + 6 * n, 32) for n in range(-13, 14)} | {("04-offer", *
 pictures = [g for g in groups if "picture" in g]
 assert len(pictures) == 23 and len({g["seed"]["stage"] for g in pictures}) == 22 and [g["seed"]["stage"] for g in pictures if g["picture"]] == ["04-offer"] and all(g["cases"] == [] and g["proofOnly"] for g in pictures)
 assert all(sum(2 if "cardFrom" in g["seed"] else 1 for g in pictures if g["method"] == m) <= 12 for m in {g["method"] for g in pictures}), "a picture method needs more than its 12 launches"
+# The point above the edge is no case: no verdict, not in any list of what a run must answer, and still nothing it may send.
+looks = [(g["id"], c) for g in groups for c in g.get("compareOnly", [])]
+assert [(i, c["target"]["steps"][-1]["tapSpot"]) for i, c in looks] == [("near:ChargePoint-04-offer:IslandCameraEdges", {"live": True, "top": [201, -2]})] and "command" not in looks[0][1]["expect"], looks
+assert not [c["id"] for g in groups for c in g["cases"] if any(s.get("tapSpot", {}).get("top", [0, 0])[1] < 0 for s in c["target"].get("steps", []))], "a point above the Island is a case"
+sys.path.insert(0, "scripts/tap-matrix"); import compare_island, symptoms
+assert sorted(compare_island.NAMES) == sorted("island__" + re.sub("[^a-z0-9]", "-", g["id"].lower())[:40] for g in pictures), "compare_island.py's list isn't the pictures the cases take"
+# A count around a key's case is a read: record.py takes a passed one without a case, and would refuse it as a pass of a table row.
+assert symptoms.pass_problem(groups, {"row": "PROBE", "result": "passed"}) is None and symptoms.pass_problem(groups, {"row": "DI-X-ALL-BLANK", "group": "di:04-offer", "target": "count around x", "result": "passed"})
+around = eng[eng.index("let around = Self.countAround("):]; assert around.index("currentCase = nil") < around.index('row: around.fault ? "*" : "PROBE"') < around.index("currentCase = open"), "a count takes a case's id"
 counted = [c for g in groups for c in g["cases"] if c.get("keysOnly")]
 assert counted and all(not re.search("tapText|early|tapPoint|tapSpot|working", json.dumps(c["target"]), re.I) for c in counted), "a tap that the catcher may take is counted as a key's"
 assert '("live", "cp.live.blankTaps")' in open("scripts/tap-matrix/stub_server.py", encoding="utf-8").read() and 'liveCountKey = "cp.live.blankTaps"' in swift["Shared/CpWidgetTapCatcher.swift"], "the Island's count has another name"
