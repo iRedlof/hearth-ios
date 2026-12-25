@@ -28,6 +28,39 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
+  LoadingRender:
+    type: application
+    platform: iOS
+    sources:
+      - path: LoadingRender
+      - path: Shared
+    dependencies:
+      - package: HearthKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.loadingrender
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        HEARTH_BRAIN_INSTANCE: sandbox
+  LoadingRenderMain:
+    type: application
+    platform: iOS
+    sources:
+      - path: LoadingRender/LoadingRenderApp.swift
+      - path: LoadingRenderMain
+      - path: Shared
+    dependencies:
+      - package: HearthKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohit.hearth.loadingrendermain
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        HEARTH_BRAIN_INSTANCE: sandbox
   Hearth:
     type: application
     platform: iOS
@@ -193,10 +226,18 @@ targets:
 # declared too. The release workflows archive `Hearth`; it builds the app (and, through its
 # dependencies, the widget extension and HearthKit) and nothing from the render harness.
 schemes:
+  LoadingRender:
+    build:
+      targets:
+        LoadingRender: all
+    run:
+      config: Debug
   CpCardRender:
     build:
       targets:
         CpCardRender: all
+        LoadingRender: all
+        LoadingRenderMain: all
     run:
       config: Debug
   Hearth:
