@@ -324,12 +324,30 @@ for f in ("judge", "judgeLock", "judgeApp", "judgeOverdue"):   # every verdict t
 b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "?? Self.crashFault(", "?? Self.sealFault(", "?? Self.undeclared(", "judgedTap = JudgedTap("))
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeMoved", "judgeOverdue"], judges
-passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"'] * 4 + ['"PROBE"'], passes   # no other result can pass without a judge
-# The fourth is the open Island's picture (QA-426): a read that belongs to no case. It is written only once the Island is seen open, its list is read and both files are saved.
-b = fun("pictureOfIsland"); saved = [m.start() for m in re.finditer(r"options: \.withoutOverwriting\)", b)]
-assert len(saved) == 2 and b.index("IslandPicture.shape(in: picture)") < b.index("lastReadFault == nil") < saved[0] < saved[1] < b.index('return fail("the picture wasn\'t saved') < b.index('row: "DISCOVERY", target: "picture", pass: true'), "a picture passes unread or unsaved"
-assert b.count("pass: true") == 1 and "currentCase" not in b, "the picture's row answers for a case"
+def unjudged_pass(eng):
+    """Why something can store a pass without a judge; None: nothing can but the reads named here."""
+    if re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng) != ['"DISCOVERY"'] * 4 + ['"PROBE"']: return "record() passes another row outright"
+    # Every write(), with its row and its result: only a read ("PROBE") passes there by itself; record()'s own two only say what it was given.
+    calls = re.findall(r"(?<!func )\bwrite\(gid: gid, row: (.+?), target: .+?, result: (.+?),\s+detail:", eng, re.S)
+    if len(calls) != len(re.findall(r"(?<!func )\bwrite\(gid:", eng)): return "a write() that can't be read"
+    if calls != [("row", '"outOfScope"'), ('"RESET"', 'fine ? "reset" : "failed"'), ('around.fault ? "*" : "PROBE"', 'around.fault ? "failed" : "passed"'), ("row", 'pass ? "passed" : "failed"'),
+                 ("row", 'pass && tap.fault == nil ? "passed" : "failed"'), ('"PROBE"', '"passed"')]: return "write() stores another result, or under another row"
+    # The open Island's picture (QA-426): a read that belongs to no case, written only once the Island is seen open, its list is read and both files are saved.
+    b = eng[eng.index("func pictureOfIsland("):]; b = b[:b.index("\n    }\n")]
+    steps = ["let island = IslandPicture.shape(in: picture)", 'return fail("the Island isn\'t open in the picture")', "guard !items.isEmpty, lastReadFault == nil else { return fail(", 'name + ".png"), options: .withoutOverwriting)',
+             'name + ".json"), options: .withoutOverwriting)', "} catch { return fail(", 'row: "DISCOVERY", target: "picture", pass: true']
+    at = [b.find(x) for x in steps]
+    if -1 in at or at != sorted(at): return "a picture passes unseen, unread or unsaved"
+    if b.count("pass: true") != 1: return "a second pass in the picture's function"
+    if "currentCase" in b: return "the picture's row answers for a case"
+assert unjudged_pass(eng) is None, unjudged_pass(eng)
+picked = 'record(gid: gid, row: "DISCOVERY", target: "picture", pass: true'
+for name, old, new in (("unsaved picture", "} catch { return fail(\"the picture wasn't saved: \\(error)\") }", "} catch {}"), ("unread list", "guard !items.isEmpty, lastReadFault == nil else", "guard !items.isEmpty else"),
+                       ("Island not seen open", "let island = IslandPicture.shape(in: picture), ", ""), ("second pass in the picture's function", picked, 'record(gid: gid, row: "*", target: "picture", pass: true, detail: ""); ' + picked),
+                       ("picture under a case's id", picked, 'currentCase = "di:04-offer#0"; ' + picked), ("fifth DISCOVERY pass", picked, 'record(gid: gid, row: "DISCOVERY", target: "more", pass: true, detail: "")\n        ' + picked),
+                       ("another write() that passes", picked, 'write(gid: gid, row: "DI-X-KEYS", target: "x", result: "passed", detail: "")\n        ' + picked),
+                       ("count around passes under a case's row", 'row: around.fault ? "*" : "PROBE"', 'row: around.fault ? "*" : "DI-X-KEYS"'), ("compare-only under a case's row", 'write(gid: gid, row: "PROBE", target: target, result: "passed"', 'write(gid: gid, row: row, target: target, result: "passed"')):
+    assert eng.count(old) == 1, (name, eng.count(old)); why = unjudged_pass(eng.replace(old, new)); assert why, f"planted, not seen: {name}"; print(f"ok   planted, red: {name}: {why}")
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 11 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the five judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
@@ -1467,6 +1485,8 @@ assert '("live", "cp.live.blankTaps")' in open("scripts/tap-matrix/stub_server.p
 # command that fails or is lost is its method's only case. Every other card is a new offer: made anew after each case that sends.
 for m in {g["method"] for g in groups if g["surface"] in ("cp-lock", "cp-island") and g["seed"].get("stage") in cases.NO_LIMIT}:
     mine = [(g, c) for g in groups if g["method"] == m for c in g["cases"]]
+    if all("picture" in g for g in groups if g["method"] == m): continue   # only the open Island's pictures (QA-426): they answer nothing and send nothing
+    assert mine, ("a method without a case", m)
     if mine[0][0]["seed"].get("commandMode") in ("fail", "lost"): assert len(mine) == 1, ("the card would still say how the case before ended", m)
     sent = [i for i, (_, c) in enumerate(mine) if c["expect"].get("command") in ("leave", "accept", "snooze")]
     after = [c["id"] for _, c in mine[sent[0] + 1:] if re.search('"(Leave|Snooze)"', json.dumps(c["target"]))] if sent else []
