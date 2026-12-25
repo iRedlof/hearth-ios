@@ -184,6 +184,14 @@ public enum GarageSafetyText {
     public static let unconfirmedPrefix = "safety-garage-close-unconfirmed-"
 }
 
+/// Tells that a card's Close didn't close the garage. `show` hands "Garage didn't close" to iOS and runs what it is given once iOS has it,
+/// never if it refused. `takeBack` cancels that Close's "Can't confirm" still to come. With Safety alerts off nothing is shown.
+public func tellGarageDidntClose(safetyOn: Bool, takeBack: @escaping @Sendable () -> Void, show: (_ taken: @escaping @Sendable () -> Void) -> Void) {
+    takeBack()
+    guard safetyOn else { return }
+    show {}
+}
+
 /// The held ending a garage step reaches at its window's end from the newest reading kept for it
 /// (see `lockWindowOutcome`): a Close whose door reads open is Garage didn't close; else no answer.
 /// Only a reading taken after the send decides (#222 review I1); with none, or after a send of

@@ -127,6 +127,66 @@ struct NoticeHandoverTests {
         #expect(phone.taken == 1 && phone.asked == 2)
     }
 
+    // MARK: - The card's garage (QA-479)
+
+    /// iOS's notification centre with the card's garage notices, each with an id of its own. It answers only when the test says so.
+    private final class Centre: @unchecked Sendable {
+        private let lock = NSLock()
+        private var (_waiting, _showing, _steps): (Set<String>, [String], [String])
+        private var asked: (id: String, taken: @Sendable () -> Void)?
+        init(waiting: Set<String>) { (_waiting, _showing, _steps) = (waiting, [], []) }
+        /// Still to come.
+        var waiting: Set<String> { lock.withLock { _waiting } }
+        var showing: [String] { lock.withLock { _showing } }
+        /// What Hearth asked of it, in order.
+        var steps: [String] { lock.withLock { _steps } }
+        func add(_ id: String, taken: @escaping @Sendable () -> Void) { lock.withLock { _steps.append("add"); asked = (id, taken) } }
+        func cancel(_ id: String) { lock.withLock { _steps.append("cancel"); _waiting.remove(id) } }
+        func answers(refuses: Bool) {
+            let taken = lock.withLock { () -> (@Sendable () -> Void)? in
+                defer { asked = nil }
+                guard let asked, !refuses else { return nil }
+                _showing.append(asked.id)
+                return asked.taken
+            }
+            taken?()
+        }
+        func tells(_ close: String, safetyOn: Bool = true) {
+            tellGarageDidntClose(safetyOn: safetyOn, takeBack: { self.cancel(close) }) { self.add(GarageSafetyText.didntCloseID, taken: $0) }
+        }
+    }
+    private static let mine = GarageSafetyText.unconfirmedPrefix + "a", newer = GarageSafetyText.unconfirmedPrefix + "b"
+
+    @Test("The card's garage: \"Garage didn't close\" goes to iOS first, and only once iOS has it is that Close's \"Can't confirm\" cancelled", arguments: [false, true])
+    func cardsGarage(refuses: Bool) {
+        let centre = Centre(waiting: [Self.mine, Self.newer])
+        centre.tells(Self.mine)
+        #expect(centre.waiting == [Self.mine, Self.newer], "iOS hasn't answered yet, and may end Hearth now")
+        centre.answers(refuses: refuses)
+        #expect(centre.steps == (refuses ? ["add"] : ["add", "cancel"]))
+        #expect(centre.showing == (refuses ? [] : [GarageSafetyText.didntCloseID]))
+        #expect(centre.waiting == (refuses ? [Self.mine, Self.newer] : [Self.newer]), "refused, it still comes; a newer Close's always does")
+    }
+
+    @Test("The card's garage with Safety alerts off: nothing is shown, and its \"Can't confirm\" goes")
+    func cardsGarageAlertsOff() {
+        let centre = Centre(waiting: [Self.mine, Self.newer])
+        centre.tells(Self.mine, safetyOn: false)
+        #expect(centre.steps == ["cancel"] && centre.showing.isEmpty && centre.waiting == [Self.newer])
+    }
+
+    /// This part compiles only with the app.
+    @Test("The card's garage: the app tells it this way, with these two notices")
+    func cardsGarageWired() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Shared/DoorActionIntent.swift"), encoding: .utf8)
+        let owed = try #require(source.components(separatedBy: "static func postOwedAlert(").last?.components(separatedBy: "\n    }\n").first)
+        #expect(owed.contains("tellGarageDidntClose(safetyOn: HouseFeaturesStore.safetyEnabled, takeBack: { cancelUnconfirmed(owing) }) {\n            HouseNotify.postImmediate(id: GarageSafetyText.didntCloseID,"))
+        #expect(owed.contains("body: GarageSafetyText.didntCloseBody, taken: $0)"))
+        #expect(owed.components(separatedBy: "cancelUnconfirmed(").count == 2 && owed.components(separatedBy: "HouseNotify.").count == 2, "nowhere else")
+    }
+
     @Test("Every notice of a command goes this way, and only a clear no skips one")
     func wired() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

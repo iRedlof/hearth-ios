@@ -328,10 +328,10 @@ enum GarageCloseSafety {
         }
         guard let owing else { return }
         // Only the owing Close's scheduled "Can't confirm", never a newer Close's (R2).
-        cancelUnconfirmed(owing)
-        guard HouseFeaturesStore.safetyEnabled else { return }
-        HouseNotify.postImmediate(id: GarageSafetyText.didntCloseID, title: GarageSafetyText.didntClose,
-                                  body: GarageSafetyText.didntCloseBody)
+        tellGarageDidntClose(safetyOn: HouseFeaturesStore.safetyEnabled, takeBack: { cancelUnconfirmed(owing) }) {
+            HouseNotify.postImmediate(id: GarageSafetyText.didntCloseID, title: GarageSafetyText.didntClose,
+                                      body: GarageSafetyText.didntCloseBody, taken: $0)
+        }
     }
 
     /// Applies a follow-up `result` once (the store decides who applied it), then its alert: a
