@@ -238,11 +238,12 @@ jobs:
           xcrun simctl list runtimes | grep -i ios
       # Before anything is tapped. A machine that doesn't settle ends the shard here: not run, never a result.
       - name: This machine can run a Simulator (its load, each minute)
-        # 40 looks: one settled at the 11th and 12th (run 51231582305), one after 17 min, still at 302 after 12 (run 51334868839). Longer, never a higher load.
+        # One settled at the 11th and 12th look (run 51231582305); one was at 57 and falling fast when its 40 looks ended, after 84 minutes (run 51807737001).
+        # So up to 120 minutes by the clock (ci_plan.py has the sum); a look takes a minute or more, so its 120 looks never end it first. Longer, never a higher load.
         # Spotlight's indexing goes off here, on GitHub's machine only, never in the script: that one also runs in tests on a Mac.
         run: |
           sudo -n mdutil -a -i off || echo "::warning::Spotlight's indexing is still on"
-          bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine" 40
+          bash scripts/tap-matrix/machine_check.sh "$RUNNER_TEMP/machine" 120 40 120
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

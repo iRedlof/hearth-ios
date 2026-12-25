@@ -181,12 +181,15 @@ echo "$*" >> "$SEEN"; w="$TAPMATRIX_WORK"
 case "$1" in
 setup) echo "iOS 27.0 (24A434)" > "$w/runtime-build"; [ "$(grep -c '^setup' "$SEEN")" -gt "${NO_SETUP:-0}" ] || exit 1 ;;
 method) [ -n "${3:-}" ] || { echo "no settle record asked for" >&2; exit 9; }
+  echo "$2" >> "$w/../evidence-1/stub-log.jsonl"   # the one log the stub writes all along
+  [ "$2" != "${NOTHING:-}" ] || exit 1   # it leaves no exit status
   if [ "$2" = "${RESTLESS:-}" ]; then echo "{\"method\": \"$2\", \"settled\": false, \"looks\": 25, \"seconds\": 1500}" >> "$3"; exit 75; fi
   echo "{\"method\": \"$2\", \"settled\": true, \"looks\": 12, \"seconds\": 0}" >> "$3"
   [ "$2" != "${DROP:-}" ] || kill -TERM "$PPID"; [ "$2" != "${DROP:-}" ] || exit 1
   if [ "$2" = "${WRONG:-}" ]; then echo "{\"method\": \"$2\", \"rc\": 86, \"watchdog\": false, \"stored\": 1, \"faults\": 0}" >> "$w/methods.jsonl"; echo "$2: x" > "$TAPMATRIX_EVIDENCE/STOPPED"; exit 86; fi
   rc=0; [ "$2" != mB ] || rc=65; [ "$2" != "${ODD:-}" ] || rc=75
   echo "{\"method\": \"$2\", \"rc\": $rc, \"watchdog\": false, \"stored\": 1, \"faults\": 0}" >> "$w/methods.jsonl"; [ "$rc" != 75 ] || exit 75; exit $((rc > 0)) ;;
+stub) echo stub > "$w/../evidence-1/stub-log.jsonl" ;;
 late) [ "$(grep -c '^late' "$SEEN")" = "${LATE:-0}" ] || exit 0
   perl -pi -e 's/"rc": -?\d+/"rc": 86/ if eof' "$w/methods.jsonl"; echo "late: x" > "$TAPMATRIX_EVIDENCE/STOPPED"; exit 86 ;;
 esac
@@ -302,6 +305,19 @@ for at in 1 3; do   # after a chunk's last method, and after the very last one
   [ "$rc" != 0 ] && [ "$(tail -1 "$SEEN")" = late ] && [ "$(grep -c '^late' "$SEEN")" = "$at" ] && [ "$(tail -1 "$t/s1/methods.jsonl" | grep -c '"rc": 86')" = 1 ] && [ -n "$(find "$t/s1" -name STOPPED)" ] \
     && ok "... nor after one that came late, after chunk $at: it's in the results before the upload" || fail "a late command, chunk $at: exit $rc, $(tail -2 "$t/s1/methods.jsonl")"
 done
+# The stub's log is uploaded with the chunk it belongs to, however that chunk ends, and the chunk's own exit stays (a stop's proof is in that log).
+later="$(python3 -I scripts/tap-matrix/ci_part.py methods --plan "$t/plan.json" --part 1 | tr ' ' '\n' | awk 'NF { n++; if ((n - 1) % 3 > 0 && $1 !~ /^testSelf/ && $1 != "mB") { print $1; exit } }')"
+[ -n "$later" ] || fail "no method outside the first chunk"
+ends_() { local c; code=0; for c in 1 2 3; do last=$c; bash scripts/tap-matrix/ci_shard.sh chunk $c 3 "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1" > "$t/chunk.txt" 2>&1 || { code=$?; return 0; }; done; }
+for one in "0 NONE=x" "1 NOTHING=$later" "3 RESTLESS=$later" "86 WRONG=$later" "86 LATE=3" "143 DROP=$later"; do
+  rm -rf "$t/s1"; : > "$SEEN"; want="${one%% *}"; export "${one#* }"; ends_; unset "$(cut -d= -f1 <<<"${one#* }")"
+  [ "$code" = "$want" ] && [ "$last" -gt 1 ] && [ "$(wc -l < "$t/s1/evidence-1/stub-log.jsonl")" -gt 1 ] && cmp -s "$t/s1/evidence-1/stub-log.jsonl" "$t/s1/evidence-$last/stub-log.jsonl" \
+    && ok "the stub's log goes up with chunk $last, which ended with $want (${one#* })" || fail "the stub's log after ${one#* }: exit $code, chunk $last, $(ls "$t/s1/evidence-$last")"
+done
+# A folder stands where the copy goes: removing the log isn't enough, chunk 3's own methods write it again.
+rm -rf "$t/s1"; : > "$SEEN"; ends_; rm -rf "$t/s1/evidence-3"; mkdir -p "$t/s1/evidence-3/stub-log.jsonl"; code=0
+bash scripts/tap-matrix/ci_shard.sh chunk 3 3 "$t/plan.json" 1 "$t/dd" "$t/identity" "$t/s1" > "$t/chunk.txt" 2>&1 || code=$?
+grep -q "the stub's log wasn't copied for chunk 3" "$t/chunk.txt" && [ "$code" = 0 ] && ok "a log that can't be copied is said, and changes no exit" || fail "a stub log that can't be copied: exit $code, $(cat "$t/chunk.txt")"
 rm -rf "$t/s1"; echo other > "$d/Hearth.app/Hearth"; : > "$SEEN"
 if chunks_; then fail "a shard tested products that aren't the build's"; fi
 [ ! -s "$SEEN" ] && grep -q "aren't the build job's" "$t/chunk.txt" && ok "other products than the build's are refused before any Simulator step" || fail "other products"
@@ -1068,7 +1084,12 @@ grep -q "GITHUB_REPOSITORY" "$t/gate.txt" && ok "a hosted record is refused when
 
 # 6. The machine check, a shard's first step: a stand-in Mac whose load each minute is given.
 m="$t/machine"; mkdir -p "$m/bin"
-printf '#!/bin/bash\nexit 0\n' > "$m/bin/sleep"
+cat > "$m/bin/sleep" <<'SH'
+#!/bin/bash
+n=$(($(cat "$M/naps" 2>/dev/null || echo 0) + 1)); echo $n > "$M/naps"
+[ "$n" != "${SLOW_LOOK:-}" ] || exec /bin/sleep 20
+exit 0
+SH
 cat > "$m/bin/sysctl" <<'SH'
 #!/bin/bash
 case "$2" in
@@ -1083,27 +1104,39 @@ echo "$*" >> "$M/seen"
 case "$2" in
 create) [ -z "${NO_SIM:-}" ] || exit 1; echo UDID-1 ;;
 bootstatus) [ "${BOOT:-0}" != never ] || exec tail -f /dev/null; exit "${BOOT:-0}" ;;
+delete) [ -z "${STAYS:-}" ] || exit 1 ;;
 esac
+SH
+cat > "$m/bin/ps" <<'SH'
+#!/bin/bash
+[ "$*" = "-Acro pcpu=,comm=" ] || { echo "99.0 asked for more than names: $*"; exit 0; }
+[ -z "${NO_PS:-}" ] || exit 7
+printf '%s\n' "188.5 launchd_sim" " 40.1 Web Content" "9.0 mds_stores" "3.2 a" "1.1 b" "0.5 sixth"
 SH
 chmod +x "$m/bin/"*
 machine() {   # machine <want exit> <label> <words> <loads, from before the boot> [VAR=value]
-  rm -rf "$m/n" "$m/seen" "$m/out"
-  if env PATH="$m/bin:$PATH" M="$m" LOADS="$4" ImageVersion=20261216.0451 GITHUB_STEP_SUMMARY= ${5:-A=1} bash "$here/machine_check.sh" "$m/out" 5 40 > "$m/log" 2>&1; then got=0; else got=$?; fi
+  rm -rf "$m/n" "$m/naps" "$m/seen" "$m/out"
+  if env PATH="$m/bin:$PATH" M="$m" LOADS="$4" ImageVersion=20261216.0451 GITHUB_STEP_SUMMARY= ${5:-A=1} bash "$here/machine_check.sh" "$m/out" 5 40 ${CLOCK:-120} > "$m/log" 2>&1; then got=0; else got=$?; fi
   [ "$got" = "$1" ] && grep -q -- "$3" "$m/log" || { cat "$m/log"; fail "machine: $2 (exit $got)"; }
   ok "machine: $2"
 }
 # The stand-in's sleep takes no time, so the loads stay high until the boot has surely been seen.
 machine 0 "one whose load settles is usable" "usable: at 40 or under twice" "5 5 200 90 40 31.5"
-grep -q "simctl delete UDID-1" "$m/seen" && ok "machine: ... and its Simulator is deleted" || fail "machine: its Simulator stays"
+grep -q "simctl delete UDID-1" "$m/seen" && ! grep -q "may still be there" "$m/log" && ok "machine: ... and its Simulator is deleted" || fail "machine: its Simulator stays"
 [ "$(wc -l < "$m/out/load.jsonl" | tr -d ' ')" = 6 ] && grep -q '"minute":4,"load":"31.5","booted":true,"image":"20261216.0451"' "$m/out/load.jsonl" && ok "machine: every sample is kept, with the image" || fail "machine: samples"
-machine 3 "one that never settles is NOT RUN" "NOT RUN: the load didn't settle at 40 in 5 minutes (by the minute: 266 400 596 300 280" "5 5 266 400 596 300 280"
+machine 3 "one that never settles is NOT RUN" "NOT RUN: the load didn't settle at 40 in 5 looks, [0-9.]* min (by the look: 266 400 596 300 280" "5 5 266 400 596 300 280"
 grep -q "simctl delete UDID-1" "$m/seen" && ok "machine: ... and its Simulator is deleted" || fail "machine: its Simulator stays"
+[ "$(grep -c "busiest: launchd_sim 188.5%, Web Content 40.1%, mds_stores 9.0%, a 3.2%, b 1.1%$" "$m/log")" = 6 ] && ! grep -q sixth "$m/log" && ok "machine: each look names the five busiest programs, by name and percent only" || { cat "$m/log"; fail "machine: the busiest programs"; }
+machine 0 "a ps that fails changes nothing for one that settles" "usable: at 40 or under twice" "5 5 200 90 40 31.5" NO_PS=1
+[ "$(grep -c "busiest: not read" "$m/log")" = 5 ] && ok "machine: ... and its log says so" || { cat "$m/log"; fail "machine: a failing ps isn't said"; }
+machine 3 "... nor for one that never settles" "NOT RUN: the load didn't settle at 40 in 5 looks" "5 5 266 400 596 300 280" NO_PS=1
+machine 0 "a check's Simulator that can't be deleted is said, and the machine stays usable" "the check's Simulator may still be there (failed or cut after 120 s: delete)" "5 5 200 90 40 31.5" STAYS=1
 machine 3 "one low sample alone isn't settled" "didn't settle" "5 5 200 200 30 200 30"
 machine 3 "a load that can't be read isn't a low one" "didn't settle" "5 5 ? ? ? ? ?"
 machine 3 "a Simulator that doesn't boot" "didn't boot (exit 7" "5 5 20 20 20 20 20" BOOT=7
 machine 3 "a Simulator that never finishes booting, at any load" "never finished booting" "5 5 20 20 20 20 20" BOOT=never
 machine 3 "no Simulator can be made" "no Simulator could be made" "5 5" NO_SIM=1
-machine 0 "its Simulator waits until the machine itself is calm" "usable: at 40 or under twice in a row, after 3 min" "94 58 36 41 21 13 200 30 20"
+machine 0 "its Simulator waits until the machine itself is calm" "usable: at 40 or under twice in a row, after 3 looks" "94 58 36 41 21 13 200 30 20"
 [ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 6 ] && [ "$(grep -c "before the boot: load" "$m/log")" = 5 ] && grep -q "calm before the boot (load 13)" "$m/log" && ! grep -q "NOT CALM" "$m/log" && ok "machine: ... twice in a row, every look kept" || fail "machine: the wait before the boot"
 machine 0 "one that isn't calm before the boot is tried after 10 more looks" "usable: at 40" "90 90 90 90 90 90 90 90 90 90 90 200 30 20"
 [ "$(grep -c '"minute":0' "$m/out/load.jsonl")" = 11 ] && grep -q "NOT CALM before the boot, after 10 more looks (load 90): started anyway" "$m/log" && ok "machine: ... and no later, and its log says so" || fail "machine: the longest wait before the boot"
@@ -1115,26 +1148,43 @@ shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", open(sys.argv[1]).read(),
 steps = shard.split("\n      - ")
 at = [i for i, s in enumerate(steps) if "machine_check.sh" in s]; first = [i for i, s in enumerate(steps) if s.startswith("name: Chunk 1\n")]
 chunks = [s for s in steps if "tap-matrix-chunk" in s]
-step = steps[at[0]] + "\n" if at else ""   # 40 looks, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
-if 'machine_check.sh "$RUNNER_TEMP/machine" 40\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
+step = steps[at[0]] + "\n" if at else ""   # up to 120 minutes, the limit left at the script's own 40; Spotlight off here, never in the script (it runs on a Mac in these tests)
+if 'machine_check.sh "$RUNNER_TEMP/machine" 120 40 120\n' not in step or "mdutil -a -i off" not in step or "mdutil" in open(sys.argv[2]).read() or 'limit="${3:-40}"' not in open(sys.argv[2]).read(): sys.exit(1)
 sys.exit(not (len(at) == len(first) == 1 and at < first and "continue-on-error" not in shard and len(chunks) == 6 and not any("if:" in s for s in chunks)))
 PY
+# The clock ends a look that is still going on. A second here stands for a minute there: the limit is 5, the first look with the
+# Simulator takes 20. It has to be over within a few seconds of the limit, not after the look.
+t0=$(date +%s); CLOCK=0.0834; machine 3 "a look of 20 minutes doesn't outlast the clock: never calm" "NOT RUN: the load didn't settle at 40 in 0.0834 minutes by the clock, over in the middle of a look" "5 5 300" SLOW_LOOK=2; took=$(( $(date +%s) - t0 )); CLOCK=""
+[ "$took" -ge 5 ] && [ "$took" -le 12 ] && grep -q "simctl delete UDID-1" "$m/seen" && ok "machine: ... well before the look's end, and its Simulator is deleted" || fail "machine: the clock's end took $took s"
+machine 0 "a slow look within the clock changes nothing" "usable: at 40 or under twice" "5 5 200 90 40 31.5" SLOW_LOOK=3
+grep -q '"minute":4,.*"seconds":[0-9]*}' "$m/out/load.jsonl" && grep -q "look 4, [0-9.]* min: load 31.5" "$m/log" && ok "machine: each look says its minute by the clock" || fail "machine: the clock isn't said"
 # settle.sh: the same rule before each method, on the same stand-ins.
 settle() {   # settle <want exit> <label> <words> <loads>
-  rm -f "$m/n" "$m/s.jsonl"
-  if env PATH="$m/bin:$PATH" M="$m" LOADS="$4" bash "$here/settle.sh" testX "$m/s.jsonl" 5 > "$m/log" 2>&1; then got=0; else got=$?; fi
+  rm -f "$m/n" "$m/naps" "$m/s.jsonl"
+  if env PATH="$m/bin:$PATH" M="$m" LOADS="$4" ${5:-A=1} bash "$here/settle.sh" testX "$m/s.jsonl" 5 40 ${CLOCK:-30} > "$m/log" 2>&1; then got=0; else got=$?; fi
   [ "$got" = "$1" ] && grep -q -- "$3" "$m/log" || { cat "$m/log"; fail "settle: $2 (exit $got)"; }
   ok "settle: $2"
 }
 settle 0 "calm at the limit or under twice in a row" "calm after 4 looks: 500 90 40 31.5" "500 90 40 31.5"
 [ "$(wc -l < "$m/s.jsonl" | tr -d ' ')" = 5 ] && grep -q '"look":4,"load":"31.5","limit":"40"' "$m/s.jsonl" && tail -1 "$m/s.jsonl" | grep -q '"method":"testX","settled":true,"looks":4' && ok "settle: every look and how it ended are kept" || fail "settle: record"
 settle 3 "never calm" "NOT calm after 5 looks: 500 400 300 200 40.01" "500 400 300 200 40.01"
+[ "$(grep -c "look [1-5]: load [0-9.]*; busiest: launchd_sim 188.5%, Web Content 40.1%, mds_stores 9.0%, a 3.2%, b 1.1%$" "$m/log")" = 5 ] && ! grep -q "launchd_sim" "$m/s.jsonl" && ok "settle: each look names the five busiest programs, in the log only" || { cat "$m/log"; fail "settle: the busiest programs"; }
+settle 3 "a ps that fails changes nothing" "NOT calm after 5 looks: 500 400 300 200 40.01" "500 400 300 200 40.01" NO_PS=1
+settle 0 "... nor for a calm one" "calm after 4 looks: 500 90 40 31.5" "500 90 40 31.5" NO_PS=1
+settle 3 "never calm, for its record" "NOT calm" "500 400 300 200 40.01"
 tail -1 "$m/s.jsonl" | grep -q '"settled":false,"looks":5' && ok "settle: ... and says so in its record" || fail "settle: record of a restless one"
 settle 3 "one calm look alone" "NOT calm" "500 30 500 30 500"
+t0=$(date +%s); CLOCK=0.0834; settle 3 "a look of 20 minutes doesn't outlast the clock: busy between tests" "NOT calm after 1 looks: 500 (0.0834 minutes by the clock were over in the middle of a look" "500 500" SLOW_LOOK=2; took=$(( $(date +%s) - t0 )); CLOCK=""
+[ "$took" -ge 5 ] && [ "$took" -le 12 ] && ok "settle: ... well before the look's end" || fail "settle: the clock's end took $took s"
+python3 -I - "$m/s.jsonl" <<'PY' && ok "settle: ... and its record has start, end, looks, time and each look's load" || fail "settle: the clock's record: $(cat "$m/s.jsonl")"
+import json, sys
+look, end = map(json.loads, open(sys.argv[1]))
+sys.exit(not (look["look"] == 1 and look["load"] == "500" and "seconds" in look and end["settled"] is False and end["looks"] == 1 and end["to"] - end["from"] == end["seconds"] >= 5))
+PY
 if env PATH="$m/bin:$PATH" M="$m" LOADS="5 5 5 5 5 5" bash "$here/settle.sh" testX "$m/no-folder/s.jsonl" 5 > "$m/log" 2>&1; then got=0; else got=$?; fi
 [ "$got" = 3 ] && grep -q "record can't be written" "$m/log" && ok "settle: a calm machine whose wait can't be recorded doesn't start the method" || fail "settle: no record (exit $got)"
 settle 3 "a load that can't be read isn't calm" "NOT calm" "? ? ? ? ?"
-python3 -I - "$real" <<'PY' && ok "settle: 40 looks at the machine check's own limit, on GitHub's Macs only, and the plan leaves room for them in the job's time" || fail "settle: its numbers"
+python3 -I - "$real" <<'PY' && ok "settle: 40 looks or 30 minutes at the machine check's own limit, on GitHub's Macs only, and the plan leaves room for them in the job's time" || fail "settle: its numbers"
 import re, sys
 at = sys.argv[1] + "/scripts/tap-matrix/"; read = lambda f: open(f, encoding="utf-8").read()
 sys.path.insert(0, at); sys.dont_write_bytecode = True
@@ -1143,11 +1193,12 @@ settle, flow = read(at + "settle.sh"), read(sys.argv[1] + "/.github/workflows/ta
 shard = re.search(r"\n  shard:\n(.*?)\n  assemble:\n", flow, re.S).group(1)
 limit = lambda text: re.search(r'limit="\$\{\d:-(\d+)\}"', text)[1]
 assert limit(settle) == limit(read(at + "machine_check.sh")) == "40" and "sudo" not in settle
-assert int(re.search(r'looks="\$\{3:-(\d+)\}"', settle)[1]) == ci_plan.SETTLE_MINUTES == int(re.search(r'machine_check.sh "\$RUNNER_TEMP/machine" (\d+)', shard)[1])
+assert re.search(r'looks="\$\{3:-(\d+)\}"', settle)[1] == "40" and int(re.search(r'clock="\$\{5:-(\d+)\}"', settle)[1]) == ci_plan.SETTLE_MINUTES == 30
+assert [int(x) for x in re.search(r'machine_check.sh "\$RUNNER_TEMP/machine" (\d+) (\d+) (\d+)\n', shard).groups()] == [ci_plan.CHECK_LOOKS, 40, ci_plan.CHECK_MINUTES] == [120, 40, 120]
 assert int(re.search(r"timeout-minutes: (\d+)", shard)[1]) == ci_plan.JOB_MINUTES
 names = ["testApp", "testAppScreens02", "testAppScreens07", "testWidgetState15"]   # GitHub's part beside the Mac's
-assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 10 + 10 + 40 * 5 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
-assert int(re.search(r"for look in \$\(seq 0 (\d+)\)", read(at + "machine_check.sh"))[1]) == ci_plan.BEFORE_BOOT_MINUTES
+assert ci_plan.longest_minutes(names, 4 * ci_plan.DEFAULT_SECONDS) == 120 + 10 + 10 + 30 * 4 + 40 < ci_plan.JOB_MINUTES < ci_plan.longest_minutes(names * 3, 12 * 600)
+assert ci_plan.longest_minutes(["t"] * 5, 46 * 60) == 336   # the trial's longest of three parts: every wait at its longest, and it fits
 assert not any('settle' in line for f in ("run.sh", "mac_parts.sh") for line in read(at + f).splitlines())
 PY
 echo "ci: all tests passed"

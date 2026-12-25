@@ -79,6 +79,12 @@ if [ "$chunk" = 1 ] && [ ! -e "$out/setup.ok" ]; then
   note; : > "$out/setup.ok"
 fi
 [ "$mode" = chunk ] || { log "setup done"; exit 0; }
+# The stub writes one log, all along, into the first chunk's folder. A later chunk takes its copy however it ends: after a stop (86) that log is the
+# proof, and only this chunk's folder is uploaded then. The chunk's own exit stays.
+keep_stub_log() {
+  [ "$chunk" = 1 ] || cp "$out/evidence-1/stub-log.jsonl" "$TAPMATRIX_EVIDENCE/" || echo "::warning title=Stub log::the stub's log wasn't copied for chunk $chunk" || true
+}
+trap keep_stub_log EXIT
 # What still came after the last method, or before one that didn't start: stored before the last note and the upload (stop_rule.py).
 late() {
   bash "$here/sim_session.sh" late && return 0
@@ -109,5 +115,4 @@ print(ends[-1]["settled"], ends[-1]["seconds"]) if ends else print("unknown 0")'
   [ "$rc" != 86 ] || { echo "::error title=Undeclared command::$m sent a command no case declares; nothing more is tapped"; log "STOPPED after $m (evidence: STOPPED)"; exit 86; }
 done
 [ ! -s "$out/methods.jsonl" ] || late
-[ "$chunk" = 1 ] || cp "$out/evidence-1/stub-log.jsonl" "$TAPMATRIX_EVIDENCE/" 2>/dev/null || true   # the stub writes one log, all along
 log "done: $run methods"
