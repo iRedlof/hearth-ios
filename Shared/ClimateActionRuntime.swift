@@ -93,7 +93,8 @@ enum ClimateActionRuntime {
         await MainActor.run { RefreshSignal.shared.bump() }
     }
     static func perform(scope: String, entityID: String, revision: String, resumeID: String,
-                        action: String, option: String? = nil, selectionRevision: String = "", expectedMode: String? = nil,
+                        action: String, option: String? = nil, retryOf: String? = nil,
+                        selectionRevision: String = "", expectedMode: String? = nil,
                         actionID: UUID = UUID(), isAuthorized: @escaping @Sendable () -> Bool = { true },
                         onLocalIssue: @escaping @Sendable (ClimateOperationPersistenceFailure) -> Void = { _ in },
                         dependencies: ClimateActionDependencies? = nil) async throws {
@@ -110,7 +111,7 @@ enum ClimateActionRuntime {
         let started: HaStoreSnapshot?
         do {
             started = try store.beginClimateOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action, resumeID: boundResume, now: dependencies.clock(),
+                entityID: entityID, action: action, resumeID: boundResume, retryOf: retryOf, now: dependencies.clock(),
                 expectedThermostatSelectionRevision: selection.selectionRevision)
         } catch let failure as ClimateOperationPersistenceFailure {
             if isAuthorized(), (try? store.snapshot()).map(selection.matches) == true { onLocalIssue(failure) }
@@ -134,8 +135,12 @@ enum ClimateActionRuntime {
         var executionError: (any Error)?
         do {
             _ = try await executeClimateAction(entityID: entityID, action: action, resumeID: resumeID, option: option,
-                expectedMode: expectedMode, isCurrent: pendingAuthorized,
+                expectedMode: expectedMode, retrying: retryOf == nil ? nil : operation.request, isCurrent: pendingAuthorized,
                 read: { try await dependencies.read(config, pendingAuthorized) },
+                willSend: { request in
+                    do { return try store.climateOperationWillSend(expectedScope: scope, operationID: operation.id, request: request) }
+                    catch { throw HaError(climateLocalIssueMessage(.beginSave)) }
+                },
                 send: { try await dependencies.send(config, $0, pendingAuthorized) })
         } catch { executionError = error }
         // A replaced selection/owner cannot settle into today's journal or publish a callback; the widget
@@ -150,6 +155,7 @@ enum ClimateActionRuntime {
         do {
             settled = try store.finishClimateOperation(expectedScope: scope, operationID: operation.id,
                 error: message, failureKind: executionError is CancellationError ? .interrupted : .generic,
+                refused: executionError.map(climateWasRefused) == true,
                 expectedThermostatSelectionRevision: selection.selectionRevision)
         } catch let failure as ClimateOperationPersistenceFailure {
             if isAuthorized(), (try? store.snapshot()).map(selection.matches) == true { onLocalIssue(failure) }

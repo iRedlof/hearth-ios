@@ -71,7 +71,8 @@ enum ThermostatParityInputs {
             let action = state == "pending_mode" ? "mode" : state == "pending_fan" ? "fan"
                 : state == "pending_resume" ? "resume" : "heatUp"
             operation = ClimateOperation(entityID: entityID, action: action, startedAt: now,
-                error: state == "failed_target" ? "Inert update failure" : nil)
+                error: state == "failed_target" ? "Inert update failure" : nil,
+                request: state == "failed_target" ? failedRequest : nil)
         } else { operation = nil }
         let config = state == "setup" ? nil : HaConfig(baseUrl: "https://example.invalid",
             token: state == "auth_retained" ? "" : "inert",
@@ -83,6 +84,10 @@ enum ThermostatParityInputs {
             readings: readings, climateOperation: operation, failures: failures), now: now, recovery: recovery)
         return ThermostatEntryPayload(date: now, envelope: envelope, destination: .inert)
     }
+
+    /// The failed example's change, one degree up from what its reading shows, so the card draws Try again.
+    private static let failedRequest = ClimateSetpointRequest(mode: "heat_cool",
+        from: ["target_temp_low": 64, "target_temp_high": 69], temperatures: ["target_temp_low": 65, "target_temp_high": 69])
 
     static func snapshot(_ state: String) -> ThermostatSnapshot {
         if state == "setup" { return ThermostatFetchResult(setup: true).snapshot(now: now) }
@@ -110,7 +115,8 @@ enum ThermostatParityInputs {
             let action = state == "pending_mode" ? "mode" : state == "pending_fan" ? "fan"
                 : state == "pending_resume" ? "resume" : "heatUp"
             return climateApplyingOperation(snapshot, ClimateOperation(entityID: entityID, action: action,
-                startedAt: now, error: state == "failed_target" ? "Can't reach Home Assistant" : nil))
+                startedAt: now, error: state == "failed_target" ? "Can't reach Home Assistant" : nil,
+                request: state == "failed_target" ? failedRequest : nil))
         }
         return snapshot
     }

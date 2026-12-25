@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// QA-469: what Try again sends after a failed temperature change, and when it sends nothing.
+@Suite("Thermostat Try again sends the failed temperature once, or nothing (QA-469)")
+struct ClimateRetryTests {
+    static let id = "climate.room"
+    static let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    static func json(_ mode: String = "heat", target: Double? = 70, low: Double? = nil, high: Double? = nil) -> String {
+        let set = [target.map { "\"temperature\":\($0)" }, low.map { "\"target_temp_low\":\($0)" },
+                   high.map { "\"target_temp_high\":\($0)" }].compactMap { $0 }.map { $0 + "," }.joined()
+        return "{\"entity_id\":\"\(id)\",\"state\":\"\(mode)\",\"attributes\":{\(set)\"min_temp\":50,\"max_temp\":90,\"target_temp_step\":1,\"hvac_modes\":[\"off\",\"heat\",\"cool\",\"heat_cool\"]}}"
+    }
+
+    /// One home and one card: the store, what the home shows, and what was sent.
+    final class Home: @unchecked Sendable {
+        let store: HaStateStore
+        var live: String
+        var sent: [[String: Double]] = []
+        var now = ClimateRetryTests.start
+
+        init(_ live: String = ClimateRetryTests.json()) throws {
+            self.live = live
+            store = HaStateStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                initialConfig: HaConfig(baseUrl: "https://fixture.invalid", token: "inert", entityId: "",
+                                        climateId: ClimateRetryTests.id, sensorsJson: "[]"))
+            try read()
+        }
+
+        func read() throws {
+            now += 1
+            _ = try store.merge([ClimateRetryTests.id: HaStateReading(entityID: ClimateRetryTests.id, json: live, checkedAt: now)],
+                                expectedScope: store.snapshot().scope, checkedAt: now)
+        }
+
+        /// The runtime's order: begin, live read, note, send, finish. False when the tap was refused.
+        @discardableResult
+        func tap(_ action: String, retryOf: String? = nil, revision: String? = nil,
+                 readFails: Bool = false, sendFails: (any Error)? = nil) async throws -> Bool {
+            now += 1
+            let before = try store.snapshot()
+            guard let begun = try store.beginClimateOperation(expectedScope: before.scope,
+                    expectedRevision: revision ?? before.climateRevision, entityID: ClimateRetryTests.id, action: action,
+                    retryOf: retryOf, now: now)?.climateOperation else { return false }
+            var failure: (any Error)?
+            do {
+                try await executeClimateAction(entityID: ClimateRetryTests.id, action: action,
+                    retrying: retryOf == nil ? nil : begun.request, isCurrent: { true },
+                    read: {
+                        if readFails { throw URLError(.notConnectedToInternet) }
+                        return ClimateState.fromJson(self.live)
+                    },
+                    willSend: { try self.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, request: $0) },
+                    send: { self.sent.append($0.temperatures); if let sendFails { throw sendFails } })
+            } catch { failure = error }
+            _ = try store.finishClimateOperation(expectedScope: before.scope, operationID: begun.id,
+                error: failure.map(friendlyError), refused: failure.map(climateWasRefused) == true)
+            return true
+        }
+
+        var card: ThermostatSnapshot { get throws { thermostatEnvelope(try store.snapshot(), now: now).snapshot } }
+        var failedID: String { get throws { try #require(try store.snapshot().climateOperation).id } }
+    }
+
+    static let refusal = HaError("Home Assistant replied 400", code: 400)
+
+    @Test("A refused change offers it by its temperature, and Try again sends that same one, once per tap")
+    func sendsTheSameOnce() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        try home.read()
+        let card = try home.card, failed = try home.failedID, drawn = try home.store.snapshot().climateRevision
+        #expect(card.commandFeedback == "Didn't change")
+        #expect(card.commandKey == .tryAgain(operationID: failed, action: "heatUp", spoken: "Try again, set heat to 71°"))
+        #expect(card.commandFailureSpoken == "Didn't change. Home Assistant replied 400")
+        #expect(try await home.tap("heatUp", retryOf: failed, revision: drawn))
+        #expect(home.sent == [["temperature": 71], ["temperature": 71]])
+        // The second tap of a double tap comes from the same drawing.
+        #expect(try await home.tap("heatUp", retryOf: failed, revision: drawn) == false)
+        #expect(home.sent.count == 2)
+        #expect(try home.store.snapshot().climateOperation == nil)
+    }
+
+    @Test("Try again refused once more is offered again, never sent by itself")
+    func refusedTwice() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        try await home.tap("heatUp", retryOf: home.failedID, sendFails: Self.refusal)
+        try home.read()
+        #expect(home.sent.count == 2)
+        guard case .tryAgain(_, _, "Try again, set heat to 71°")? = try home.card.commandKey else {
+            Issue.record("no Try again: \(String(describing: try home.card.commandKey))"); return
+        }
+    }
+
+    @Test("Nothing is sent when the home already has it, or it was changed since; the card shows the new reading",
+          arguments: [json(target: 71), json(target: 65), json("cool", target: 70), json("off", target: nil)])
+    func nothingLeftToSend(live: String) async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        home.live = live
+        #expect(try await home.tap("heatUp", retryOf: home.failedID))
+        #expect(home.sent.count == 1)
+        try home.read()
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+    }
+
+    @Test("A later reading that shows another temperature ends the failure by itself")
+    func aLaterReadingEndsIt() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        home.live = Self.json(target: 66)
+        try home.read()
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+    }
+
+    @Test("The first reading is live, so the change that failed is the one that was sent, not the one on the old card")
+    func theLiveChangeIsKept() async throws {
+        let home = try Home()
+        home.live = Self.json(target: 74)
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        // The card still has its older reading of 70: that is no change since.
+        #expect(try home.card.commandKey == .tryAgain(operationID: home.failedID, action: "heatUp", spoken: "Try again, set heat to 75°"))
+        try await home.tap("heatUp", retryOf: home.failedID)
+        #expect(home.sent == [["temperature": 75], ["temperature": 75]])
+    }
+
+    @Test("Home Assistant couldn't be read: nothing was sent, so what the card showed is offered")
+    func readFailed() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", readFails: true)
+        #expect(home.sent.isEmpty)
+        #expect(try home.card.commandKey == .tryAgain(operationID: home.failedID, action: "heatUp", spoken: "Try again, set heat to 71°"))
+        try await home.tap("heatUp", retryOf: home.failedID)
+        #expect(home.sent == [["temperature": 71]])
+    }
+
+    @Test("Auto sends both ends again, and one end changed since stops it")
+    func auto() async throws {
+        let home = try Home(Self.json("heat_cool", target: nil, low: 68, high: 74))
+        try await home.tap("rangeUp", sendFails: Self.refusal)
+        #expect(try home.card.commandKey == .tryAgain(operationID: home.failedID, action: "rangeUp", spoken: "Try again, set Auto to 69° to 75°"))
+        home.live = Self.json("heat_cool", target: nil, low: 68, high: 76)
+        try await home.tap("rangeUp", retryOf: home.failedID)
+        #expect(home.sent == [["target_temp_low": 69, "target_temp_high": 75]])
+    }
+
+    @Test("It may have been sent: only Check again, and a Try again is refused",
+          arguments: [HaError("Home Assistant unavailable", code: 500), HaError("Not sent", code: 401), URLError(.timedOut),
+                      URLError(.networkConnectionLost)] as [any Error])
+    func mayHaveArrived(error: any Error) async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: error)
+        try home.read()
+        #expect(try home.card.commandKey == .checkAgain)
+        #expect(try home.card.commandFeedback == "No answer from the thermostat")
+        #expect(try await home.tap("heatUp", retryOf: home.failedID) == false)
+        #expect(home.sent.count == 1)
+        // It arrived late: the next reading shows it.
+        home.live = Self.json(target: 71)
+        try home.read()
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+    }
+
+    @Test("Home Assistant's own 4xx is a definite no; 429 too", arguments: [400, 403, 404, 429])
+    func refused(code: Int) { #expect(climateWasRefused(HaError("no", code: code))) }
+
+    @Test("Stopped by iOS: after the send it may have arrived, before it it was never sent", arguments: [true, false])
+    func interrupted(sent: Bool) throws {
+        let home = try Home(), before = try home.store.snapshot()
+        let begun = try #require(try home.store.beginClimateOperation(expectedScope: before.scope,
+            expectedRevision: before.climateRevision, entityID: Self.id, action: "heatUp", now: home.now)?.climateOperation)
+        if sent {
+            #expect(try home.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, request: begun.request))
+        }
+        let expired = try #require(try home.store.expireClimateOperation(now: home.now + 91).climateOperation)
+        #expect((expired.key == .checkAgain) == sent)
+    }
+
+    @Test("A failure saved by an older Hearth is never sent again; a mode has no temperature to send")
+    func withoutARequest() throws {
+        let old = Data(#"{"id":"a","entityID":"climate.room","action":"heatUp","startedAt":0,"error":"no"}"#.utf8)
+        #expect(try JSONDecoder().decode(ClimateOperation.self, from: old).key == .checkAgain)
+        #expect(ClimateOperation(entityID: Self.id, action: "mode", startedAt: Self.start, error: "no").key == nil)
+    }
+
+    @Test("At the largest text sizes the card says which of the two it was")
+    func focusedCard() async throws {
+        for (error, title) in [(Self.refusal, "Didn't change"), (HaError("Home Assistant unavailable", code: 500), "No answer")] {
+            let home = try Home()
+            try await home.tap("heatUp", sendFails: error)
+            #expect(thermostatFocusedContent(thermostatPresentation(try home.store.snapshot()), accessibility: true).recoveryTitle == title)
+        }
+    }
+}

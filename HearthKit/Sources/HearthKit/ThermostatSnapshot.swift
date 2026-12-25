@@ -51,6 +51,13 @@ public struct ThermostatSnapshot: Sendable, Equatable {
     public var commandPending: Bool = false
     public var commandFeedback: String?
     public var commandError: String?
+    /// The key after a temperature change that wasn't confirmed; nil otherwise.
+    public var commandKey: ClimateCommandKey?
+    /// VoiceOver's words for it: that it failed, then why.
+    public var commandFailureSpoken: String? {
+        guard commandKey != nil, let commandFeedback else { return nil }
+        return [commandFeedback, commandError].compactMap { $0 }.joined(separator: ". ")
+    }
     /// Raw opening evidence survives snapshot-only publication without reconstructing its origin.
     public var evidence: ThermostatRawEvidence?
     // Raw climate fields for the compact widget (`compactThermostatModel`), as Home Assistant reported them.

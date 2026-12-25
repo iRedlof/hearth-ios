@@ -20,7 +20,7 @@ public func thermostatStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .no
     snapshot.evidence = thermostatEnvelope(context, now: now).evidence
     snapshot.requestScope = context.scope
     snapshot.climateRevision = context.climateRevision
-    return climateApplyingOperation(snapshot, context.climateOperation)
+    return climateApplyingOperation(snapshot, context.shownClimateOperation)
 }
 
 /// Reconcile at the display sink after another process may have updated shared state.

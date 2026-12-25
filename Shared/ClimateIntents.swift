@@ -39,6 +39,40 @@ struct ClimateSetpointIntent: AppIntent {
     }
 }
 
+/// Try again after a temperature change that wasn't done (QA-469): the same temperature once more, and nothing when
+/// the thermostat already has it or was changed since. The drawn revision makes a second tap on the same card send nothing.
+struct ClimateRetryIntent: AppIntent {
+    static var title: LocalizedStringResource { "Try the temperature again" }
+    static var isDiscoverable: Bool { false }
+    static var openAppWhenRun: Bool { false }
+    @Parameter(title: "Failed change") var operationID: String
+    @Parameter(title: "Action") var action: String
+    @Parameter(title: "Thermostat") var entityID: String
+    @Parameter(title: "Account scope") var scope: String
+    @Parameter(title: "Control revision") var revision: String
+    @Parameter(title: "Selection revision") var selectionRevision: String
+    @Parameter(title: "Observed mode") var expectedMode: String
+    init() { operationID = ""; action = ""; entityID = ""; scope = ""; revision = ""; selectionRevision = ""; expectedMode = "" }
+    init(operationID: String, action: String, snapshot: ThermostatSnapshot) {
+        self.operationID = operationID; self.action = action
+        entityID = snapshot.entityID; scope = snapshot.requestScope; revision = snapshot.climateRevision
+        selectionRevision = snapshot.intentSelectionRevision; expectedMode = snapshot.intentObservedMode
+    }
+    func perform() async throws -> some IntentResult {
+        try await WidgetChange.perform(kind: "com.rohit.hearth.thermostat") { try await change() }
+    }
+
+    private func change() async throws -> some IntentResult {
+        guard !operationID.isEmpty else { return .result() }
+        try await CpPhoneLog.timed("thermostat retry \(action)", surface: CpPhoneLog.here) {
+            try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
+                resumeID: "", action: action, retryOf: operationID, selectionRevision: selectionRevision,
+                expectedMode: expectedMode.isEmpty ? nil : expectedMode)
+        }
+        return .result()
+    }
+}
+
 /// A compact widget mode key: one tap sets that `hvac_mode` directly, through the same journal,
 /// live read and capability check as the picker. No optimistic flip; the widget redraws from HA.
 struct ClimateModeIntent: AppIntent {

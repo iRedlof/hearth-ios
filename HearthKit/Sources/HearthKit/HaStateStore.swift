@@ -725,8 +725,9 @@ public struct HaStateStore: Sendable {
     }
 
     /// A single transaction rejects duplicate taps and actions from a previously rendered card.
+    /// `retryOf`: the failed temperature change this tap sends once more, itself or not at all.
     public func beginClimateOperation(expectedScope: String, expectedRevision: String, entityID: String,
-                                      action: String, resumeID: String? = nil, now: Date = .now,
+                                      action: String, resumeID: String? = nil, retryOf: String? = nil, now: Date = .now,
                                       expectedThermostatSelectionRevision: String? = nil) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
@@ -738,7 +739,18 @@ public struct HaStateStore: Sendable {
                   // The intents' own list, so a new action (Auto's rangeUp / rangeDown) cannot be left out.
                   CLIMATE_ACTIONS.contains(action),
                   action != "resume" || (resumeID?.hasPrefix("button.") == true && config.resumeId == resumeID) else { return nil }
-            stored.climateOperation = ClimateOperation(entityID: entityID, action: action, startedAt: now)
+            let request: ClimateSetpointRequest?
+            if let retryOf {
+                guard let failed = stored.climateOperation, failed.id == retryOf, failed.action == action,
+                      failed.entityID == entityID, case .tryAgain? = failed.key else { return nil }
+                request = failed.request
+            } else {
+                // What the card showed: the live read before the send replaces it, and may fail.
+                request = stored.readings[entityID].flatMap { ClimateState.fromJson($0.json) }.flatMap { state in
+                    climateCommand(state, entityID: entityID, action: action).flatMap { ClimateSetpointRequest($0, from: state) }
+                }
+            }
+            stored.climateOperation = ClimateOperation(entityID: entityID, action: action, startedAt: now, request: request)
             stored.climateRevision = UUID().uuidString
             do { try write(stored, climatePhase: .beginSave) }
             catch { throw ClimateOperationPersistenceFailure(phase: .beginSave, underlying: error) }
@@ -746,8 +758,24 @@ public struct HaStateStore: Sendable {
         }
     }
 
+    /// Noted before the command leaves, so one that may have been sent is never offered again. False: no longer
+    /// this card's command, so it must not be sent.
+    public func climateOperationWillSend(expectedScope: String, operationID: String,
+                                         request: ClimateSetpointRequest?) throws -> Bool {
+        try locked {
+            var stored = try read()
+            guard stored.scope == expectedScope, var operation = stored.climateOperation,
+                  operation.id == operationID, operation.pending else { return false }
+            operation.request = request; operation.mayHaveArrived = true
+            stored.climateOperation = operation
+            try write(stored)
+            return true
+        }
+    }
+
+    /// `refused`: Home Assistant answered that it didn't do it (`climateWasRefused`).
     public func finishClimateOperation(expectedScope: String, operationID: String,
-                                       error: String?, failureKind: ClimateOperationFailureKind = .generic,
+                                       error: String?, failureKind: ClimateOperationFailureKind = .generic, refused: Bool = false,
                                        expectedThermostatSelectionRevision: String? = nil) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
@@ -759,6 +787,7 @@ public struct HaStateStore: Sendable {
             if let error {
                 operation.error = error.isEmpty ? "Couldn't update thermostat" : error
                 operation.failureKind = failureKind
+                if refused { operation.mayHaveArrived = false }
                 stored.climateOperation = operation
             } else { stored.climateOperation = nil }
             stored.climateRevision = UUID().uuidString

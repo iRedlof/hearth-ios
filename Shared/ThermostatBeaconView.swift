@@ -79,8 +79,9 @@ public struct ThermostatBeaconView: View {
             BeaconRailHero(value: snap.roomTemp, icon: BeaconRailGlyph.thermometer, ink: ink)
             BeaconRailLine(text: snap.roomSub, names: true, ink: ink)
             if let humidity = snap.humidity { BeaconRailLine(text: humidity, ink: ink) }
-            BeaconRailLine(text: snap.commandFeedback ?? snap.status, ink: ink)
-                .accessibilityLabel(snap.commandError ?? snap.error ?? snap.commandFeedback ?? snap.status)
+            // The rail is narrow: "No answer" stands for the whole line, which VoiceOver says.
+            BeaconRailLine(text: snap.commandKey == .checkAgain ? widgetNoAnswer : snap.commandFeedback ?? snap.status, ink: ink)
+                .accessibilityLabel(snap.commandFailureSpoken ?? snap.commandError ?? snap.error ?? snap.commandFeedback ?? snap.status)
             BeaconRailRule(ink: ink, compact: compact)
             ForEach(snap.sensors.prefix(Self.sensorLimit), id: \.id) { sensor in
                 BeaconRailReading(name: sensor.name, value: sensor.value, lastKnown: sensor.stale,
@@ -168,7 +169,9 @@ public struct ThermostatBeaconView: View {
                     chip("Fan", snap.fan ?? "—", enabled: false)
                 }
             }
-            if snap.hasResumeControl {
+            if let key = snap.commandKey {
+                failureKey(key)
+            } else if snap.hasResumeControl {
                 if snap.canResume {
                     Button(intent: ClimateSetpointIntent("resume", entityID: snap.entityID,
                         scope: snap.requestScope, revision: snap.climateRevision, resumeID: snap.resumeID,
@@ -179,6 +182,23 @@ public struct ThermostatBeaconView: View {
                     chip(nil, "Resume", enabled: false)
                 }
             }
+        }
+    }
+
+    /// After a temperature change that wasn't confirmed: Try again sends it once more, Check again only reads. It
+    /// takes Resume's place, so Mode, Fan and − / + stay usable (QA-469).
+    @ViewBuilder private func failureKey(_ key: ClimateCommandKey) -> some View {
+        switch key {
+        case .tryAgain(let operationID, let action, let spoken):
+            GrownKey(intent: ClimateRetryIntent(operationID: operationID, action: action, snapshot: snap)) {
+                chip(nil, widgetTryAgain, enabled: true, tint: Color(argb: look.heat))
+            }
+            .accessibilityLabel(spoken)
+        case .checkAgain:
+            GrownKey(intent: WidgetRefreshIntent(Self.kind, thermostatOrigin: thermostatOriginBinding(snap.evidence?.origin))) {
+                chip(nil, widgetCheckAgain, enabled: true, tint: Color(argb: look.heat))
+            }
+            .accessibilityLabel("\(widgetCheckAgain), \(snap.name)")
         }
     }
 
@@ -289,14 +309,14 @@ public struct ThermostatBeaconView: View {
             : (up ? snap.canAdjustCoolUp : snap.canAdjustCoolDown)
     }
 
-    private func chip(_ label: String?, _ value: String, enabled: Bool) -> some View {
+    private func chip(_ label: String?, _ value: String, enabled: Bool, tint: Color? = nil) -> some View {
         VStack(spacing: Self.captionGap) {
             if let label {
                 Text(label).font(HearthFont.caption.font(scale: textScale * Self.captionScale))
                     .foregroundStyle(surfaceInk.opacity(PanelMetrics.secondaryOpacity))
             }
             Text(value).font(HearthFont.groupLabel.font(scale: textScale).weight(PanelMetrics.keyLabelWeight))
-                .foregroundStyle(surfaceInk.opacity(enabled || stale ? 1 : PanelMetrics.railDetailOpacity))
+                .foregroundStyle(tint ?? surfaceInk.opacity(enabled || stale ? 1 : PanelMetrics.railDetailOpacity))
                 .lineLimit(1).minimumScaleFactor(PanelMetrics.promptMessageShrink)
         }
         // Unavailable (offline): caption and value dim together to a plainly disabled level.

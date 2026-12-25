@@ -146,6 +146,8 @@ public func thermostatFocusedContent(_ presentation: ThermostatPresentation,
     case .none:
         switch presentation.operation {
         case .pending: recoveryTitle = "Updating"
+        case .failed(let operation) where operation.request != nil:
+            recoveryTitle = operation.key == .checkAgain ? widgetNoAnswer : climateDidntChange
         case .failed: recoveryTitle = "Update failed"
         case .none: recoveryTitle = nil
         }
@@ -251,6 +253,8 @@ public struct ThermostatLiveEnvelope: Equatable, Sendable {
             value.canAdjustCoolUp = false; value.canAdjustCoolDown = false
             value.canPickMode = false; value.canPickFan = false; value.canResume = false
         }
+        // A failed reading keeps the key: it reads again before it sends.
+        if evidence.origin == nil || ![.none, .readFailed].contains(presentation.recovery) { value.commandKey = nil }
         value.evidence = evidence
         snapshot = value
     }
@@ -271,7 +275,7 @@ public func thermostatEnvelope(_ context: HaStoreSnapshot, now: Date = .now,
     else { configuration = .ready }
     var evidence = ThermostatRawEvidence(origin: ThermostatSelectionOrigin(context), configuration: configuration,
         commandRevision: context.climateRevision, readings: [:], failures: [:],
-        operation: context.climateOperation, recovery: recovery)
+        operation: context.shownClimateOperation, recovery: recovery)
     evidence.entityID = config?.climateId ?? ""; evidence.resumeID = config?.resumeId ?? ""
     evidence.selectedSensorIDs = config?.sensorIds ?? []
     evidence.haConnected = config?.carReady == true

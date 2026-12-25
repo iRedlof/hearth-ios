@@ -44,23 +44,26 @@ public func climateCommand(_ state: ClimateState, entityID: String, action: Stri
 }
 
 /// A scope change during the live read invalidates a command before dispatch.
+/// `retrying`: this is Try again. It sends that same change, or nothing when the live read says it is no longer wanted.
+/// `willSend` runs last before the send, with the temperature change being sent; false or an error sends nothing.
 @discardableResult
 public func executeClimateAction(entityID: String, action: String, resumeID: String = "", option: String? = nil,
-                                 expectedMode: String? = nil,
+                                 expectedMode: String? = nil, retrying: ClimateSetpointRequest? = nil,
                                  isCurrent: @Sendable () -> Bool,
                                  read: @Sendable () async throws -> ClimateState?,
+                                 willSend: @Sendable (ClimateSetpointRequest?) throws -> Bool = { _ in true },
                                  send: @Sendable (ClimateCommand) async throws -> Void) async throws -> Bool {
     guard CLIMATE_ACTIONS.contains(action), isCurrent() else { return false }
     try Task.checkCancellation()
     guard let state = try await read(), isCurrent() else { return false }
     if CLIMATE_DIRECTIONAL_ACTIONS.contains(action),
        let expectedMode, state.mode != expectedMode { return false }
-    guard
-          let command = climateCommand(state, entityID: entityID, action: action, resumeID: resumeID, option: option) else {
-        return false
-    }
+    let wanted = retrying == nil
+        ? climateCommand(state, entityID: entityID, action: action, resumeID: resumeID, option: option)
+        : retrying?.command(for: state, entityID: entityID)
+    guard let command = wanted else { return false }
     try Task.checkCancellation()
-    guard isCurrent() else { return false }
+    guard isCurrent(), try willSend(ClimateSetpointRequest(command, from: state)) else { return false }
     try await send(command)
     return true
 }
