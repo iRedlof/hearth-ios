@@ -4,8 +4,8 @@ import Foundation
 public struct LockSafetyNotifier: Sendable {
     /// Hands an alert to the system, for later, and returns once the system has it.
     let schedule: @Sendable (LockSafetyAlert, Date) async -> Void
-    /// Shows one now, in place of any other.
-    let post: @Sendable (LockSafetyAlert) -> Void
+    /// Shows one now, in place of one showing, and runs `taken` once iOS has it, never if it refused. One still to come waits on (QA-478).
+    let post: @Sendable (_ alert: LockSafetyAlert, _ taken: @escaping @Sendable () -> Void) -> Void
     /// Takes away one still to come, never one already showing.
     let cancelScheduled: @Sendable () -> Void
     /// Takes it away, still to come or showing.
@@ -13,7 +13,7 @@ public struct LockSafetyNotifier: Sendable {
     let enabled: @Sendable () -> Bool
     let failed: @Sendable (any Error) -> Void
 
-    public init(schedule: @escaping @Sendable (LockSafetyAlert, Date) async -> Void, post: @escaping @Sendable (LockSafetyAlert) -> Void,
+    public init(schedule: @escaping @Sendable (LockSafetyAlert, Date) async -> Void, post: @escaping @Sendable (_ alert: LockSafetyAlert, _ taken: @escaping @Sendable () -> Void) -> Void,
                 cancelScheduled: @escaping @Sendable () -> Void, remove: @escaping @Sendable () -> Void,
                 enabled: @escaping @Sendable () -> Bool, failed: @escaping @Sendable (any Error) -> Void) {
         self.schedule = schedule; self.post = post; self.cancelScheduled = cancelScheduled; self.remove = remove
@@ -54,7 +54,7 @@ public struct LockSafetyNotifier: Sendable {
     /// The step or its repeat ended. Without an answer the alert stays due, for a later reading to settle.
     public func ended(_ ending: LockSafetyEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore) {
         do {
-            if let check = try store.endLockCheck(expectedScope: scope, operationID: operation.id, ending) { tell(ending, check) }
+            if let check = try store.endLockCheck(expectedScope: scope, operationID: operation.id, ending) { tell(ending, check, store) }
         } catch { failed(error) }   // the scheduled alert still comes
     }
 
@@ -67,7 +67,7 @@ public struct LockSafetyNotifier: Sendable {
             if kept.toldFailures[reading.entityID] != nil, try store.correctToldFailure(expectedScope: scope, reading: reading, now: now) { remove() }
             guard kept.lockCheck != nil,
                   let (ending, check) = try store.settleLockCheck(expectedScope: scope, reading: reading, now: now) else { return }
-            tell(ending, check)
+            tell(ending, check, store)
         } catch { failed(error) }
     }
 
@@ -93,9 +93,12 @@ public struct LockSafetyNotifier: Sendable {
         if (before.lockCheck != nil && after.lockCheck == nil) || (before.toldFailures[lock] != nil && after.toldFailures[lock] == nil) { remove() }
     }
 
-    private func tell(_ ending: LockSafetyEnding, _ check: LockSafetyCheck) {
-        // It takes the other's place by itself: no moment without one.
-        if enabled(), let alert = LockSafetyText.alert(ending, check.name) { post(alert) } else { remove() }
+    private func tell(_ ending: LockSafetyEnding, _ check: LockSafetyCheck, _ store: HaStateStore) {
+        guard enabled(), let alert = LockSafetyText.alert(ending, check.name) else { return remove() }
+        // "Couldn't confirm" goes only once iOS has this one: no moment without one (QA-478).
+        post(alert) {
+            do { try store.ifNoLockAlertIsDue(besides: check.operationID, cancelScheduled) } catch { failed(error) }
+        }
     }
 
     /// After scheduling: the check may have gone meanwhile, and its alert with it. Another Lock's gets its own time back.

@@ -8,7 +8,7 @@ enum LockSafety {
 
     static let notifier = LockSafetyNotifier(
         schedule: { await HouseNotify.replace(id: LockSafetyText.alertID, title: $0.title, body: $0.body, after: $1.timeIntervalSinceNow) },
-        post: { HouseNotify.postImmediate(id: LockSafetyText.alertID, title: $0.title, body: $0.body) },
+        post: { HouseNotify.postImmediate(id: LockSafetyText.alertID, title: $0.title, body: $0.body, taken: $1) },
         cancelScheduled: { HouseNotify.cancel(ids: [LockSafetyText.alertID]) },
         remove: { HouseNotify.remove(id: LockSafetyText.alertID) },
         enabled: { HouseFeaturesStore.safetyEnabled },

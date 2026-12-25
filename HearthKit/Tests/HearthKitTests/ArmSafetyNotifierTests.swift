@@ -13,6 +13,10 @@ struct ArmSafetyNotifierTests {
         private let lock = NSLock()
         private var _due: Date?, _showing: String?, _posts = 0
         var enabled = true
+        /// A newer command's alert gets to iOS.
+        func gets(_ date: Date) { lock.withLock { _due = date } }
+        /// What iOS does with one to show at once, before Hearth hears of it. By default it has it.
+        var takes: (_ taken: @escaping @Sendable () -> Void) -> Void = { $0() }
         var due: Date? { lock.withLock { _due } }
         var showing: String? { lock.withLock { _showing } }
         var posts: Int { lock.withLock { _posts } }
@@ -21,7 +25,7 @@ struct ArmSafetyNotifierTests {
 
         var notifier: ArmSafetyNotifier {
             ArmSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date } },
-                              post: { alert in self.lock.withLock { self._showing = alert.title; self._posts += 1 } },     // one still to come stays (QA-478)
+                              post: { alert, taken in self.lock.withLock { self._showing = alert.title; self._posts += 1 }; self.takes(taken) },     // one still to come stays (QA-478)
                               cancelScheduled: { self.lock.withLock { self._due = nil } },
                               remove: { self.lock.withLock { self._due = nil; self._showing = nil } },
                               enabled: { self.enabled }, failed: { Issue.record($0) })
@@ -169,6 +173,28 @@ struct ArmSafetyNotifierTests {
         #expect(house.phone.showing == "Home alarm won't arm (Home)" && house.phone.posts == 1)
         house.end(.notArmed, arm)
         #expect(house.phone.showing == "Home alarm won't arm (Home)" && house.phone.posts == 1)
+    }
+
+    @Test("The failure is shown: \"Couldn't confirm\" goes only once iOS has it, and stays if iOS refuses or a newer Arm put up its own (QA-478)",
+          arguments: ["has it", "refuses", "newer"])
+    func oneLeft(_ ios: String) async throws {
+        let house = House(), arm = try await house.failedArm(), store = house.store, phone = house.phone
+        phone.takes = { taken in
+            #expect(phone.due == Self.now + 150, "not before iOS has the new one")
+            if ios == "newer" {
+                do {
+                    let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
+                                                              entityID: Self.panel, action: "armAway", now: Self.now + 30)
+                    #expect(begun != nil)
+                } catch { Issue.record(error) }
+                phone.gets(Self.now + 180)
+            }
+            if ios != "refuses" { taken() }
+        }
+        house.end(.notArmed, arm)
+        #expect(phone.posts == 1)
+        let left: Date? = switch ios { case "refuses": Self.now + 150; case "newer": Self.now + 180; default: nil }
+        #expect(phone.due == left)
     }
 
     @Test("No answer keeps it scheduled; armed later takes it away, also once it shows; Safety alerts off posts nothing")

@@ -13,6 +13,10 @@ struct LockSafetyTests {
         private let lock = NSLock()
         private var _due: Date?, _showing: String?, _posts = 0, _removes = 0, _schedules = 0
         var enabled = true
+        /// A newer command's alert gets to iOS.
+        func gets(_ date: Date) { lock.withLock { _due = date } }
+        /// What iOS does with one to show at once, before Hearth hears of it. By default it has it.
+        var takes: (_ taken: @escaping @Sendable () -> Void) -> Void = { $0() }
         var due: Date? { lock.withLock { _due } }
         var showing: String? { lock.withLock { _showing } }
         var posts: Int { lock.withLock { _posts } }
@@ -22,7 +26,7 @@ struct LockSafetyTests {
 
         var notifier: LockSafetyNotifier {
             LockSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date; self._schedules += 1 } },
-                               post: { alert in self.lock.withLock { self._showing = alert.title; self._posts += 1 } },     // one still to come stays (QA-478)
+                               post: { alert, taken in self.lock.withLock { self._showing = alert.title; self._posts += 1 }; self.takes(taken) },     // one still to come stays (QA-478)
                                cancelScheduled: { self.lock.withLock { self._due = nil } },
                                remove: { self.lock.withLock { self._due = nil; self._showing = nil; self._removes += 1 } },
                                enabled: { self.enabled }, failed: { Issue.record($0) })
@@ -260,6 +264,30 @@ struct LockSafetyTests {
         try house.hold(lock, .wrongEnd)
         house.end(.wontLock, lock)
         #expect(house.phone.posts == 1 && house.phone.removes == before)
+    }
+
+    @Test("The failure is shown: \"Couldn't confirm\" goes only once iOS has it, and stays if iOS refuses or a newer Lock put up its own (QA-478)",
+          arguments: ["has it", "refuses", "newer"])
+    func oneLeft(_ ios: String) async throws {
+        let house = House(), lock = try await house.tap(), store = house.store, phone = house.phone
+        try house.send(lock)
+        try house.hold(lock, .wrongEnd)
+        phone.takes = { taken in
+            #expect(phone.due == Self.now + 150, "not before iOS has the new one")
+            if ios == "newer" {
+                do {
+                    let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
+                                                              entityID: Self.door, action: "lock", now: Self.now + 40)
+                    #expect(begun != nil)
+                } catch { Issue.record(error) }
+                phone.gets(Self.now + 190)
+            }
+            if ios != "refuses" { taken() }
+        }
+        house.end(.wontLock, lock)
+        #expect(phone.posts == 1)
+        let left: Date? = switch ios { case "refuses": Self.now + 150; case "newer": Self.now + 190; default: nil }
+        #expect(phone.due == left)
     }
 
     @Test("An older Lock's late alert doesn't cancel the one a newer Lock is just scheduling")

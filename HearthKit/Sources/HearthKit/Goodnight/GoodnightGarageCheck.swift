@@ -22,10 +22,15 @@ struct GoodnightGarageCheck: Codable, Sendable, Equatable {
     /// The Home Assistant address, as for the alarm.
     let home: String
     var doors: [Door] = []
+    /// iOS has "Garage didn't close" for one that is open. nil: nothing says so, as in a record from before QA-478.
+    var told: Bool?
+    /// Nothing says yet how one of them ended.
+    var hasUnread: Bool { doors.contains { !$0.isOpen } }
+    var hasOpen: Bool { doors.contains(where: \.isOpen) }
 
     /// nil: nothing left to tell. `at` nil: now.
     var notice: (notice: GoodnightNotice, at: Date?)? {
-        if doors.contains(where: \.isOpen) { return (.init(title: GarageSafetyText.didntClose, body: GarageSafetyText.didntCloseBody), nil) }
+        if hasOpen { return (.init(title: GarageSafetyText.didntClose, body: GarageSafetyText.didntCloseBody), nil) }
         return doors.map(\.since).max().map {
             (.init(title: GarageSafetyText.unconfirmed, body: GarageSafetyText.unconfirmedBody), $0.addingTimeInterval(Self.noticeAfter))
         }
@@ -77,6 +82,7 @@ extension GoodnightRunStore {
             var check = stored.garages.flatMap { $0.home == home ? $0 : nil } ?? GoodnightGarageCheck(home: home)
             let before = stored.garages?.notice
             body(&check)
+            if !check.hasOpen { check.told = nil }
             if check.doors.isEmpty, let kept = stored.garages, kept.home != home { return false }     // that home's own
             stored.garages = check.doors.isEmpty ? nil : check
             let after = stored.garages?.notice
@@ -92,14 +98,16 @@ public struct GoodnightGarageAlert: Sendable {
 
     let show: @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void
     let remove: @Sendable () async -> Void
+    /// Shows one at once, and takes back one still to come. nil: `show` does the first, and nothing the second.
+    let later: GoodnightAlert.Later?
     /// How long a command waits for iOS to take the notice.
     var limit = Duration.seconds(2)
     /// How long a widget waits for Home Assistant's answers about them.
     var readLimit = Duration.seconds(5)
 
     public init(show: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void,
-                remove: @escaping @Sendable () async -> Void) {
-        self.show = show; self.remove = remove
+                remove: @escaping @Sendable () async -> Void, later: GoodnightAlert.Later? = nil) {
+        self.show = show; self.remove = remove; self.later = later
     }
 
     /// For a run in `home`. nil `store`: nothing is watched, and Goodnight's own notice names the garages.
@@ -155,7 +163,13 @@ public struct GoodnightGarageAlert: Sendable {
     private func change(_ home: String, _ store: GoodnightRunStore, _ now: Date, _ waits: NoticeWaits? = nil,
                         _ body: (inout GoodnightGarageCheck) -> Void) async -> Bool {
         do {
-            if try store.changeGarages(home: home, body) { await put(store, now, waits ?? NoticeWaits(limit)) }
+            var lastRead = false
+            let changed = try store.changeGarages(home: home) { check in
+                let unread = check.hasUnread
+                body(&check)
+                lastRead = unread && !check.hasUnread
+            }
+            if try changed || (lastRead && !takeBackLater(store)) { await put(store, now, waits ?? NoticeWaits(limit)) }
             return true
         } catch { GoodnightAlert.log(error); return false }
     }
@@ -167,13 +181,41 @@ public struct GoodnightGarageAlert: Sendable {
             do {
                 var (up, first) = ((notice: GoodnightNotice, at: Date?)?.none, true)
                 while true {
-                    let kept = try store.garages()?.notice
+                    let check = try store.garages(), kept = check?.notice
                     guard first || kept?.notice != up?.notice || kept?.at != up?.at else { return }
                     let waited = first ? 0 : Date().timeIntervalSince(began)
                     (up, first) = (kept, false)
-                    if let kept { await show(kept.notice, kept.at.map { max(1, $0.timeIntervalSince(now) - waited) }) } else { await remove() }
+                    guard let kept else { await remove(); continue }
+                    guard let at = kept.at else { try await tell(kept.notice, of: check, store); continue }
+                    await show(kept.notice, max(1, at.timeIntervalSince(now) - waited))
                 }
             } catch { GoodnightAlert.log(error) }
+        }
+    }
+}
+
+extension GoodnightGarageAlert {
+    /// Shows it at once. "Can't confirm" goes only after iOS has it (QA-478).
+    private func tell(_ notice: GoodnightNotice, of check: GoodnightGarageCheck?, _ store: GoodnightRunStore) async throws {
+        guard let now = later?.now else { return await show(notice, nil) }
+        guard await now(notice) else { return }
+        _ = try takeBackLater(store, told: check)
+    }
+
+    /// Takes "Can't confirm" back once every garage was read. Until then it is the only word about the others, also about a newer
+    /// Close's: that one's has the same id. `told`: iOS has just taken the notice about its open ones.
+    /// false: one is open and nothing says that iOS has its notice, as it refused it, is still taking it, or ended Hearth first. It is
+    /// to be put up again, and "Can't confirm" stays until then.
+    private func takeBackLater(_ store: GoodnightRunStore, told: GoodnightGarageCheck? = nil) throws -> Bool {
+        guard let later, later.now != nil else { return true }
+        return try store.change(known: true) { stored in
+            if let told, stored.garages?.doors.contains(where: { $0.isOpen && told.doors.contains($0) }) == true { stored.garages?.told = true }
+            if let check = stored.garages {
+                if check.hasUnread { return true }
+                if check.hasOpen, check.told != true { return false }
+            }
+            later.cancel()
+            return true
         }
     }
 }

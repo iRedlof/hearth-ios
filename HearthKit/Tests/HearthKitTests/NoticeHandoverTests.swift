@@ -33,11 +33,11 @@ struct NoticeHandoverTests {
             }
         }
         var arm: ArmSafetyNotifier {
-            ArmSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { _ in }, cancelScheduled: {}, remove: {},
+            ArmSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { $1() }, cancelScheduled: {}, remove: {},
                               enabled: { true }, failed: { Issue.record($0) })
         }
         var door: LockSafetyNotifier {
-            LockSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { _ in }, cancelScheduled: {}, remove: {},
+            LockSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { $1() }, cancelScheduled: {}, remove: {},
                                enabled: { true }, failed: { Issue.record($0) })
         }
     }
@@ -142,7 +142,19 @@ struct NoticeHandoverTests {
         #expect(later.contains("clearShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) }"))
         #expect(later.contains("cancel: { cancel(ids: [id]) }"))
         #expect(later.contains("add: { if wanted() { await add(id: id, title: $0.title, body: $0.body, after: $1) } }"))
+        // The last word: whether iOS took it, so that the one still to come goes only then (QA-478).
+        #expect(later.contains("guard wanted() else { return false }\n                return await replace(id: id, title: notice.title, body: notice.body, after: nil)"))
+        #expect(replace.contains("taken = await add(") && replace.contains("return taken"))
+        let now = try #require(source.components(separatedBy: "static func postImmediate(").last)
+        #expect(now.contains("let awake = CpProcessAwake(") && now.contains("{ error in\n            defer { awake.end() }"), "not paused before iOS has answered")
+        #expect(now.contains("} else { taken() }"))
         #expect(source.components(separatedBy: "await add(id:").count == 3, "nothing else hands one over")
+        for (file, id) in [("ArmSafety", "ArmSafetyText.alertID"), ("LockSafety", "LockSafetyText.alertID")] {
+            let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
+            #expect(code.contains("HouseNotify.postImmediate(id: \(id), title: $0.title, body: $0.body, taken: $1)"), "\(file)")
+        }
+        let goodnight = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
+        #expect(goodnight.contains("later: HouseNotify.later(id: GoodnightGarageAlert.id))"))
         for (file, notices) in [("ArmSafety", 1), ("LockSafety", 1), ("GoodnightShared", 3)] {
             let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
             #expect(code.components(separatedBy: "await HouseNotify.replace(id:").count == notices + 1, "\(file)")

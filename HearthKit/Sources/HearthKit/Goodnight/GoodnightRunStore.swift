@@ -100,6 +100,17 @@ public struct GoodnightRunStore: Sendable {
     /// start over elsewhere: it says nothing about the notice.
     func whileUp<T>(now: Date, _ body: (Up) -> T) throws -> T { try change(known: true) { body(Self.up($0, now: now)) } }
 
+    /// Runs `body` under the lock if nothing of the record's is still to come, so nothing newer has put its notice up (QA-478).
+    func ifNoneIsDue(now: Date, _ body: () -> Void) throws {
+        try whileUp(now: now) { up in
+            switch up {
+            case .left, .nothing: body()
+            case .waits(_, let at): if at <= now { body() }
+            case .run, .begun: break
+            }
+        }
+    }
+
     private static func up(_ stored: Stored, now: Date) -> Up {
         if let run = stored.run {
             if let open = run.open, let dueAt = run.dueAt { return .run(open: open, dueAt: dueAt) }

@@ -24,8 +24,10 @@ public enum NoticeHandover {
 
     /// Puts a notice in place of the one with its id, shown or still to come. `seconds`: when it is due; nil: at once.
     /// `removeShown` takes away one that is showing, `cancel` one still to come. false: it wasn't handed over.
-    /// One due at once takes the other's place by itself (Apple, `UNNotificationRequest.init`), so the old one stays until iOS has
-    /// it: iOS may refuse it, or end Hearth first (QA-421). One for later leaves a shown one alone, so that goes here.
+    /// One due at once takes the place of the one showing by itself, so the old one stays until iOS has it: iOS may refuse it, or end
+    /// Hearth first (QA-421). One still to come it leaves waiting, whatever Apple says (`UNNotificationRequest.init`; QA-478): the caller
+    /// takes that back once iOS has the new one, as only its record knows whether a newer one has the id by then.
+    /// One for later leaves a shown one alone, so that goes here.
     public static func replace(after seconds: TimeInterval?, denied: @escaping @Sendable () async -> Bool, limit: Duration = askLimit,
                                removeShown: () -> Void, cancel: () -> Void, add: () async -> Void) async -> Bool {
         if seconds != nil { removeShown() }

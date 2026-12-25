@@ -275,7 +275,7 @@ struct ArmNewerCommandTests {
     private static func notifier(_ seen: Seen, _ store: HaStateStore) -> ArmSafetyNotifier {
         ArmSafetyNotifier(schedule: { _, at in
             seen.add("due \(Int(at.timeIntervalSince(now))), \((try? store.snapshot())?.armCheck == nil ? "no check" : "check")")
-        }, post: { seen.add($0.title) }, cancelScheduled: { seen.add("cancelled") }, remove: { seen.add("removed") },
+        }, post: { seen.add($0.title); $1() }, cancelScheduled: { seen.add("cancelled") }, remove: { seen.add("removed") },
                           enabled: { true }, failed: { _ in seen.add("error") })
     }
 
@@ -323,7 +323,7 @@ struct ArmNewerCommandTests {
         func notifier(before: @escaping @Sendable () throws -> Void = {}, after: @escaping @Sendable () throws -> Void = {}) -> ArmSafetyNotifier {
             ArmSafetyNotifier(schedule: { _, at in
                 do { try before(); self.due = at; try after() } catch { Issue.record(error) }
-            }, post: { _ in }, cancelScheduled: { self.due = nil }, remove: { self.due = nil }, enabled: { true },
+            }, post: { $1() }, cancelScheduled: { self.due = nil }, remove: { self.due = nil }, enabled: { true },
                               failed: { Issue.record($0) })
         }
     }
@@ -435,7 +435,7 @@ struct ArmNewerCommandTests {
     func someoneElsesMode(_ sent: Bool, _ posts: Int) async throws {
         let house = House(), arm = try house.failedArm(sent: sent), seen = Seen()
         Self.notifier(seen, house.store).ended(.otherMode("armed_away"), arm, scope: "home", store: house.store)
-        // Told, the new alert takes the other's place by itself: never a moment without one.
-        #expect(seen.lines == (posts == 0 ? ["removed"] : Array(repeating: "Armed away instead", count: posts)))
+        // Told, the one still to come goes only once iOS has the new one: never a moment without one (QA-478).
+        #expect(seen.lines == (posts == 0 ? ["removed"] : ["Armed away instead", "cancelled"]))
     }
 }

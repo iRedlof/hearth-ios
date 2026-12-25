@@ -52,7 +52,8 @@ struct NoticeStaysTests {
         var cancels: Int { lock.withLock { _cancels } }
         /// The one still to come has its time.
         func comesDue() { lock.withLock { if let coming { showing = coming; _shown.append(coming) }; coming = nil } }
-        func add(_ words: String, _ after: TimeInterval?) async {
+        /// false: it refused.
+        @discardableResult func add(_ words: String, _ after: TimeInterval?) async -> Bool {
             let number = lock.withLock { _handed += 1; return _handed }
             if number == 1, slow == .takesLate { await held() }
             lock.withLock {
@@ -61,7 +62,7 @@ struct NoticeStaysTests {
             }
             if number == 1, slow == .answersLate { await held() }
             if after == nil, let shows = lock.withLock({ _onShown }) { await shows() }
-            lock.withLock { _done += 1 }
+            return lock.withLock { _done += 1; return number < refusesFrom }
         }
         private func held() async { for _ in 0..<12_000 where lock.withLock({ holds }) { try? await Task.sleep(for: .milliseconds(5)) } }
 
@@ -71,7 +72,8 @@ struct NoticeStaysTests {
                 _ = await NoticeHandover.replace(after: after, denied: { false }, limit: .seconds(600), removeShown: { self.removeShown() },
                                                  cancel: { self.cancel() }) { await self.add(notice.title, after) }
             }, remove: { self.cancel(); self.removeShown() },
-                                       later: .init(denied: { false }, clearShown: { self.removeShown() }, cancel: { self.cancel() }, add: { await self.add($0.title, $1) }))
+                                       later: .init(denied: { false }, clearShown: { self.removeShown() }, cancel: { self.cancel() }, add: { await self.add($0.title, $1) },
+                                                    now: { await self.add($0.title, nil) }))
             alert.scheduleLimit = .seconds(600)
             return alert
         }
@@ -80,7 +82,9 @@ struct NoticeStaysTests {
             var alert = GoodnightGarageAlert(show: { notice, after in
                 _ = await NoticeHandover.replace(after: after, denied: { false }, limit: .seconds(600), removeShown: { self.removeShown() },
                                                  cancel: { self.cancel() }) { await self.add(notice.title, after) }
-            }, remove: { self.cancel(); self.removeShown() })
+            }, remove: { self.cancel(); self.removeShown() },
+                                             later: .init(denied: { false }, clearShown: { self.removeShown() }, cancel: { self.cancel() },
+                                                          add: { await self.add($0.title, $1) }, now: { await self.add($0.title, nil) }))
             alert.limit = .seconds(600)
             return alert
         }
@@ -333,5 +337,68 @@ struct NoticeStaysTests {
             #expect(ios.pending == nil)
             #expect(ios.alerts == [GarageSafetyText.didntClose] && ios.shown == GarageSafetyText.didntClose)
         }
+    }
+
+    /// How "Garage didn't close" about the first garage got lost: iOS refused it, it ended Hearth between the record and the notice, or it
+    /// is still taking it as the second garage is read.
+    enum Lost: String, CaseIterable { case refused, ended, stillTaking }
+
+    private static func reading(_ id: String, _ state: String, at seconds: TimeInterval) -> [String: HaStateReading] {
+        [id: HaStateReading(entityID: id, json: #"{"entity_id":"\#(id)","state":"\#(state)"}"#, checkedAt: House.tap.addingTimeInterval(seconds))]
+    }
+
+    /// The record says that the first garage is open, and iOS doesn't have that notice. With the last garage read, it is told after all, or
+    /// "Can't confirm" still waits if iOS refuses again (`refuses`): one too many is fine, none isn't.
+    @Test(arguments: Lost.allCases, [Second.closed, .open]) func anOpenGarageIsNeverLeftUntold(lost: Lost, second: Second) async throws {
+        for refuses in [false, true] {
+            let ios = Ios(), folder = Folder(), runs = GoodnightRunStore(directory: folder.url), alert = ios.garages, other = "cover.test_other"
+            ios.folder = folder
+            for id in [House.garage, other] { #expect(await alert.watch(home: "home", store: runs).began(id, House.tap)) }
+            #expect(ios.handed == 1 && ios.pending == GarageSafetyText.unconfirmed)
+            let first = Self.reading(House.garage, "open", at: 70), last = Self.reading(other, second.rawValue, at: 100)
+            let (early, late) = (House.tap.addingTimeInterval(70), House.tap.addingTimeInterval(100))
+            if refuses || lost == .refused { ios.refuses(from: 2) }
+            switch lost {
+            case .refused:
+                await alert.settle(by: first, home: "home", store: runs, now: early)
+                #expect(ios.handed == 2 && ios.alerts.isEmpty && ios.pending == GarageSafetyText.unconfirmed)
+                if !refuses { ios.refuses(from: .max) }
+                await alert.settle(by: last, home: "home", store: runs, now: late)
+            case .ended:
+                #expect(try runs.changeGarages(home: "home") { $0 = $0.settled(by: first, now: early) })
+                await alert.settle(by: last, home: "home", store: runs, now: late)
+            case .stillTaking:
+                ios.onShown {
+                    ios.onShown {}      // once
+                    await alert.settle(by: last, home: "home", store: runs, now: late)
+                }
+                await alert.settle(by: first, home: "home", store: runs, now: early)
+            }
+            if refuses {
+                #expect(ios.alerts.isEmpty && ios.pending == GarageSafetyText.unconfirmed)
+                ios.comesDue()
+                #expect(ios.alerts == [GarageSafetyText.unconfirmed])
+            } else {
+                #expect(ios.alerts == Array(repeating: GarageSafetyText.didntClose, count: lost == .stillTaking ? 2 : 1))
+                #expect(ios.shown == GarageSafetyText.didntClose && ios.pending == nil)
+            }
+        }
+    }
+
+    /// A record from before says nothing about iOS, and once no garage is open the next one is told anew.
+    @Test func whatIosHasIsKeptOnlyWhileAGarageIsOpen() async throws {
+        let old = #"{"home":"home","doors":[{"id":"cover.test","since":0,"isOpen":true}]}"#
+        let check = try JSONDecoder().decode(GoodnightGarageCheck.self, from: Data(old.utf8))
+        #expect(check.hasOpen && check.told == nil)
+
+        let ios = Ios(), folder = Folder(), runs = GoodnightRunStore(directory: folder.url), alert = ios.garages
+        ios.folder = folder
+        for round in [0.0, 200] {
+            #expect(await alert.watch(home: "home", store: runs).began(House.garage, House.tap.addingTimeInterval(round)))
+            #expect(try runs.garages()?.told == nil)
+            await alert.settle(by: Self.reading(House.garage, "open", at: round + 70), home: "home", store: runs, now: House.tap.addingTimeInterval(round + 70))
+            #expect(try runs.garages()?.told == true)
+        }
+        #expect(ios.alerts == [GarageSafetyText.didntClose, GarageSafetyText.didntClose] && ios.pending == nil)
     }
 }

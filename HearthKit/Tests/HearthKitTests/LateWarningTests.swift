@@ -244,7 +244,8 @@ struct LateWarningTests {
         #expect(await alert.disarmEnded(.on("armed_night", before: "armed_night", at: now), after: nil, store: runs, now: now) == .told)
         #expect(newer.turns == 1, "the older one's warning was taken back, once")
         await Self.until { newer.isUp }
-        #expect(ios.shown == Self.failed && ios.pending == Self.asked, "the newer Disarm's warning stays")
+        // The newer one may be on record before the failure asks again: it then takes the shown failure away, as its own Disarm is going.
+        #expect(ios.alerts == [Self.failed] && ios.pending == Self.asked, "the newer Disarm's warning stays")
     }
 
     /// iOS paused Hearth until after the warning's time: it is showing by then, so it goes all the same, and what nobody was told stays.
