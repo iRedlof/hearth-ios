@@ -15,7 +15,8 @@ struct LateWarningTests {
     /// What puts the warning up.
     enum Step: String, CaseIterable { case began, follows, followsAlone, waits }
 
-    /// iOS and its notices with one identifier. One for later leaves a shown one alone; one due at once takes the place of both.
+    /// iOS and its notices with one identifier. One for later leaves a shown one alone, and one due at once leaves one still to come
+    /// waiting (QA-478).
     private final class Ios: @unchecked Sendable {
         private let lock = NSLock()
         private var (coming, showing): (String?, String?) = (nil, nil)
@@ -53,7 +54,7 @@ struct LateWarningTests {
         }
         private func show(_ words: String, _ after: TimeInterval?) {
             lock.withLock {
-                if after == nil { (coming, showing) = (nil, words); _alerts.append(words) } else { (coming, showing) = (words, nil) }
+                if after == nil { showing = words; _alerts.append(words) } else { (coming, showing) = (words, nil) }
             }
         }
         var alert: GoodnightAlert {
@@ -212,6 +213,38 @@ struct LateWarningTests {
         await Self.until { newer.isUp }
         #expect(newer.isUp && ios.pending == Self.asked, "the newer Disarm's warning stays")
         #expect(try runs.check() != nil)
+    }
+
+    /// The same as the failure is told: the warning is taken back under the record's lock, so a newer Disarm's comes after that (QA-478).
+    @Test func theOneTakenBackAfterAFailureIsNeverANewerDisarms() async throws {
+        final class Newer: @unchecked Sendable {
+            private let lock = NSLock()
+            private var (stored, asked) = (false, 0)
+            var isUp: Bool { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
+            /// 1 for the first who asks.
+            var turn: Int { lock.withLock { asked += 1; return asked } }
+            var turns: Int { lock.withLock { asked } }
+        }
+        let ios = Ios(), folder = Folder(), runs = GoodnightRunStore(directory: folder.url), newer = Newer(), t = Self.t, alert = ios.alert
+        let check = try #require(alert.recordDisarm(Self.panel, home: "home", store: runs, now: t))
+        await alert.schedule(check, runs, now: t)
+        alert.disarmSent(before: "armed_night", store: runs, now: t.addingTimeInterval(1))
+        #expect(ios.pending == Self.asked)
+        ios.onCancel {
+            guard newer.turn == 1 else { return }
+            DispatchQueue.global().async {
+                _ = try? runs.disarmAlone(Self.panel, home: "home", now: t.addingTimeInterval(40))     // on record first, then to iOS
+                ios.takes(Self.asked)
+                newer.isUp = true
+            }
+            for _ in 0..<200 where !newer.isUp { usleep(5_000) }
+            #expect(!newer.isUp, "the record is still locked")
+        }
+        let now = t.addingTimeInterval(20)
+        #expect(await alert.disarmEnded(.on("armed_night", before: "armed_night", at: now), after: nil, store: runs, now: now) == .told)
+        #expect(newer.turns == 1, "the older one's warning was taken back, once")
+        await Self.until { newer.isUp }
+        #expect(ios.shown == Self.failed && ios.pending == Self.asked, "the newer Disarm's warning stays")
     }
 
     /// iOS paused Hearth until after the warning's time: it is showing by then, so it goes all the same, and what nobody was told stays.

@@ -21,7 +21,7 @@ struct ArmSafetyNotifierTests {
 
         var notifier: ArmSafetyNotifier {
             ArmSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date } },
-                              post: { alert in self.lock.withLock { self._due = nil; self._showing = alert.title; self._posts += 1 } },
+                              post: { alert in self.lock.withLock { self._showing = alert.title; self._posts += 1 } },     // one still to come stays (QA-478)
                               cancelScheduled: { self.lock.withLock { self._due = nil } },
                               remove: { self.lock.withLock { self._due = nil; self._showing = nil } },
                               enabled: { self.enabled }, failed: { Issue.record($0) })

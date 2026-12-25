@@ -323,7 +323,7 @@ struct ArmNewerCommandTests {
         func notifier(before: @escaping @Sendable () throws -> Void = {}, after: @escaping @Sendable () throws -> Void = {}) -> ArmSafetyNotifier {
             ArmSafetyNotifier(schedule: { _, at in
                 do { try before(); self.due = at; try after() } catch { Issue.record(error) }
-            }, post: { _ in self.due = nil }, cancelScheduled: { self.due = nil }, remove: { self.due = nil }, enabled: { true },
+            }, post: { _ in }, cancelScheduled: { self.due = nil }, remove: { self.due = nil }, enabled: { true },
                               failed: { Issue.record($0) })
         }
     }

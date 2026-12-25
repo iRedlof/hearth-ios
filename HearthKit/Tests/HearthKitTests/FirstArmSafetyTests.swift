@@ -19,7 +19,7 @@ struct FirstArmSafetyTests {
         func pass() { lock.withLock { if _due != nil { _due = nil; _showing = ArmSafetyText.cantConfirm.title } } }
         var notifier: ArmSafetyNotifier {
             ArmSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date; self._schedules += 1 } },
-                              post: { alert in self.lock.withLock { self._due = nil; self._showing = alert.title; self._posts += 1 } },
+                              post: { alert in self.lock.withLock { self._showing = alert.title; self._posts += 1 } },     // one still to come stays (QA-478)
                               cancelScheduled: { self.lock.withLock { self._due = nil } },
                               remove: { self.lock.withLock { self._due = nil; self._showing = nil } },
                               enabled: { self.enabled }, failed: { Issue.record($0) })

@@ -16,11 +16,12 @@ struct NoticeStaysTests {
     /// Whose notice tells the Disarm: its own, or Goodnight's, after an Arm of Hearth's own or with Goodnight's check waiting already.
     enum Told: String, CaseIterable { case byItsOwn, afterAnArm, byAWaitingCheck }
 
-    /// iOS and its notices with one identifier. As Apple describes it: a new one takes the place of one still to come and of one showing.
+    /// iOS and its notices with one identifier. One due at once takes the place of the one showing and leaves one still to come waiting: Apple
+    /// says that goes too, but a real one (Simulator, 12-25) kept it (QA-478).
     private final class Ios: @unchecked Sendable {
         private let lock = NSLock()
         private var (coming, showing): (String?, String?) = (nil, nil)
-        private var (_handed, _done, _gaps, _shown) = (0, 0, 0, [String]())
+        private var (_handed, _done, _gaps, _cancels, _shown) = (0, 0, 0, 0, [String]())
         private var (holds, refusesFrom) = (false, Int.max)
         private let slow: Slow?
         /// As long as iOS is there, the records are.
@@ -39,11 +40,16 @@ struct NoticeStaysTests {
         /// How often one that was showing was taken away.
         var gaps: Int { lock.withLock { _gaps } }
         func answers() { lock.withLock { holds = false } }
+        /// Once one is showing, before Hearth hears of it.
+        private var _onShown: (@Sendable () async -> Void)?
+        func onShown(_ body: @escaping @Sendable () async -> Void) { lock.withLock { _onShown = body } }
         /// It refuses each one from the `number`th on.
         func refuses(from number: Int) { lock.withLock { refusesFrom = number } }
 
         func removeShown() { lock.withLock { if showing != nil { _gaps += 1 }; showing = nil } }
-        func cancel() { lock.withLock { coming = nil } }
+        func cancel() { lock.withLock { coming = nil; _cancels += 1 } }
+        /// How often Hearth took back one still to come.
+        var cancels: Int { lock.withLock { _cancels } }
         /// The one still to come has its time.
         func comesDue() { lock.withLock { if let coming { showing = coming; _shown.append(coming) }; coming = nil } }
         func add(_ words: String, _ after: TimeInterval?) async {
@@ -51,9 +57,10 @@ struct NoticeStaysTests {
             if number == 1, slow == .takesLate { await held() }
             lock.withLock {
                 guard number < refusesFrom else { return }
-                if after == nil { (showing, coming) = (words, nil); _shown.append(words) } else { coming = words }
+                if after == nil { showing = words; _shown.append(words) } else { coming = words }
             }
             if number == 1, slow == .answersLate { await held() }
+            if after == nil, let shows = lock.withLock({ _onShown }) { await shows() }
             lock.withLock { _done += 1 }
         }
         private func held() async { for _ in 0..<12_000 where lock.withLock({ holds }) { try? await Task.sleep(for: .milliseconds(5)) } }
@@ -66,6 +73,15 @@ struct NoticeStaysTests {
             }, remove: { self.cancel(); self.removeShown() },
                                        later: .init(denied: { false }, clearShown: { self.removeShown() }, cancel: { self.cancel() }, add: { await self.add($0.title, $1) }))
             alert.scheduleLimit = .seconds(600)
+            return alert
+        }
+        /// The garages' notice, handed over the same way.
+        var garages: GoodnightGarageAlert {
+            var alert = GoodnightGarageAlert(show: { notice, after in
+                _ = await NoticeHandover.replace(after: after, denied: { false }, limit: .seconds(600), removeShown: { self.removeShown() },
+                                                 cancel: { self.cancel() }) { await self.add(notice.title, after) }
+            }, remove: { self.cancel(); self.removeShown() })
+            alert.limit = .seconds(600)
             return alert
         }
     }
@@ -207,5 +223,115 @@ struct NoticeStaysTests {
         let handed = await NoticeHandover.replace(after: denied ? nil : 120, denied: { denied }, limit: .seconds(600), removeShown: { ios.removeShown() },
                                                   cancel: { ios.cancel() }) { await ios.add("new", 120) }
         #expect(handed != denied && ios.shown == nil && ios.pending == (denied ? nil : "new"))
+    }
+
+    // MARK: - The one still to come goes once the last word is showing (QA-478)
+
+    /// The failure is the last word: "Couldn't confirm" never comes two minutes later in its place.
+    @Test(arguments: Told.allCases) func theBackupNeverFollowsTheFailure(told: Told) async throws {
+        let ios = try await Self.disarmed(nil, told, works: false).ios
+        ios.comesDue()
+        #expect(ios.alerts == [Self.failed] && ios.shown == Self.failed)
+    }
+
+    /// A Disarm of its own on record, its warning with iOS.
+    private static func warned(_ ios: Ios) async throws -> GoodnightRunStore {
+        let folder = Folder()
+        ios.folder = folder
+        let runs = GoodnightRunStore(directory: folder.url), alert = ios.alert
+        let check = try #require(alert.recordDisarm(House.panel, home: "home", store: runs, now: House.tap))
+        await alert.schedule(check, runs, now: House.tap)
+        alert.disarmSent(before: "armed_night", store: runs, now: House.tap.addingTimeInterval(1))
+        #expect(ios.pending == asked)
+        return runs
+    }
+    private static func fails(_ ios: Ios, _ runs: GoodnightRunStore) async {
+        let now = House.tap.addingTimeInterval(20)
+        #expect(await ios.alert.disarmEnded(.on("armed_night", before: "armed_night", at: now), after: nil, store: runs, now: now) == .told)
+    }
+
+    /// iOS refuses the failure: the warning is all the person will get, so it stays.
+    @Test func theBackupStaysWhenTheFailureIsRefused() async throws {
+        let ios = Ios(), runs = try await Self.warned(ios)
+        ios.refuses(from: 2)
+        await Self.fails(ios, runs)
+        #expect(ios.alerts.isEmpty && ios.pending == Self.asked)
+        ios.comesDue()
+        #expect(ios.alerts == [Self.asked])
+    }
+
+    /// A newer Disarm puts up its own warning, with the same id, while iOS takes the older one's failure: that warning stays.
+    @Test func aNewerDisarmsBackupStays() async throws {
+        let ios = Ios(), runs = try await Self.warned(ios)
+        ios.onShown {
+            _ = try? runs.disarmAlone(House.panel, home: "home", now: House.tap.addingTimeInterval(21))
+            await ios.add(Self.asked, 120)
+        }
+        await Self.fails(ios, runs)
+        #expect(ios.alerts == [Self.failed] && ios.pending == Self.asked)
+        #expect(ios.cancels == 0, "never taken away, not even for a moment")
+    }
+
+    /// Nobody saw how Goodnight ended: its notice says it, and "may not have finished" doesn't come after it.
+    @Test func goodnightsBackupNeverFollowsItsResult() async throws {
+        let ios = Ios(), folder = Folder(), house = House(), clock = house.clock(), ha = house.haConfig(), runs = GoodnightRunStore(directory: folder.url)
+        ios.folder = folder
+        house.ignored = [House.door]
+        house.before = { if $0 == 0 { house.pass(40) } }
+        _ = await ios.alert.covering(clock, home: "home", store: runs, steps: GoodnightRuntime.steps(config: GoodnightConfig(enabled: true), haConfig: ha)) { ours, open in
+            await house.run(ha: ha, clock: clock, ours: ours, open: open)
+        }
+        #expect(ios.shown == GoodnightNotice.didntFinish && ios.pending == nil, "still to come: \(ios.pending ?? "-")")
+        ios.comesDue()
+        #expect(ios.alerts == [GoodnightNotice.didntFinish])
+    }
+
+    /// Goodnight's garage read open after its minute: "Can't confirm the garage closed" doesn't follow. Closed again meanwhile, the
+    /// newer Close's own stays.
+    @Test(arguments: [false, true]) func theGaragesBackupNeverFollowsTheirResult(again: Bool) async throws {
+        let ios = Ios(), folder = Folder(), runs = GoodnightRunStore(directory: folder.url), alert = ios.garages, later = House.tap.addingTimeInterval(70)
+        ios.folder = folder
+        #expect(await alert.watch(home: "home", store: runs).began(House.garage, House.tap))
+        #expect(ios.pending == GarageSafetyText.unconfirmed)
+        if again {
+            ios.onShown {
+                _ = try? runs.changeGarages(home: "home") { $0.doors = [.init(id: House.garage, since: later)] }
+                await ios.add(GarageSafetyText.unconfirmed, 180)
+            }
+        }
+        let open = HaStateReading(entityID: House.garage, json: #"{"entity_id":"\#(House.garage)","state":"open"}"#, checkedAt: later)
+        await alert.settle(by: [House.garage: open], home: "home", store: runs, now: later)
+        #expect(ios.alerts == [GarageSafetyText.didntClose])
+        #expect(ios.pending == (again ? GarageSafetyText.unconfirmed : nil))
+        if again { #expect(ios.cancels == 0) }
+    }
+
+    /// What becomes of the second garage once the first was read open.
+    enum Second: String, CaseIterable { case neverRead, closed, open }
+
+    /// Two garages, and only one is read: "Garage didn't close" is told, and "Can't confirm" still waits, as it is the only word about the
+    /// other. It goes once that one is read too, whatever it says, and the first isn't told again.
+    @Test(arguments: Second.allCases) func theBackupWaitsForEveryGarage(second: Second) async throws {
+        let ios = Ios(), folder = Folder(), runs = GoodnightRunStore(directory: folder.url), alert = ios.garages, other = "cover.test_other"
+        ios.folder = folder
+        for id in [House.garage, other] { #expect(await alert.watch(home: "home", store: runs).began(id, House.tap)) }
+        func read(_ id: String, _ state: String, at seconds: TimeInterval) async {
+            let now = House.tap.addingTimeInterval(seconds)
+            let reading = HaStateReading(entityID: id, json: #"{"entity_id":"\#(id)","state":"\#(state)"}"#, checkedAt: now)
+            await alert.settle(by: [id: reading], home: "home", store: runs, now: now)
+        }
+        await read(House.garage, "open", at: 70)
+        #expect(ios.alerts == [GarageSafetyText.didntClose] && ios.pending == GarageSafetyText.unconfirmed)
+        await read(House.garage, "open", at: 80)
+        #expect(ios.pending == GarageSafetyText.unconfirmed, "the same one again says nothing about the other")
+        switch second {
+        case .neverRead:
+            ios.comesDue()
+            #expect(ios.alerts == [GarageSafetyText.didntClose, GarageSafetyText.unconfirmed])
+        case .closed, .open:
+            await read(other, second.rawValue, at: 100)
+            #expect(ios.pending == nil)
+            #expect(ios.alerts == [GarageSafetyText.didntClose] && ios.shown == GarageSafetyText.didntClose)
+        }
     }
 }
