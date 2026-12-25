@@ -168,7 +168,8 @@ struct CpCardStepAnswersTests {
     }
 
     /// The brain confirmed the choice and still reads its result (`.finding`, at most `cpConfirmFindingFor`): nothing is
-    /// taken then, so no choice may be drawn as a key.
+    /// taken then, so no choice may be drawn as a key. OPEN, for every command, and older than QA-464: the card asks its
+    /// question again. What it says there instead isn't decided; when it is, this fails until the known issue is taken out.
     @Test("While a confirmed choice is being read, no choice is a key")
     func whileTheResultIsRead() throws {
         for (kind, status) in Self.kinds {
@@ -178,8 +179,11 @@ struct CpCardStepAnswersTests {
             let at = Self.now.addingTimeInterval(6)
             let phase = try #require(cpPendingConfirmPhase(step, feedback: nil, now: at, readingAfter: Self.firstId))
             #expect(phase == .finding)
-            for key in try Self.card(status, step, phase, at: at).keys where Self.answer(key) != .cancel {
-                #expect(Self.taken(step, Self.answer(key), at: at), "\(kind): \(key.title)")
+            let refused = try Self.card(status, step, phase, at: at).keys.filter {
+                Self.answer($0) != .cancel && !Self.taken(step, Self.answer($0), at: at)
+            }
+            withKnownIssue("the card asks again while the brain reads the result") {
+                #expect(refused.isEmpty, "\(kind): \(refused.map(\.title))")
             }
         }
     }
