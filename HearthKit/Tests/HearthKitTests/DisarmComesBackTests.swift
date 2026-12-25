@@ -231,6 +231,64 @@ struct DisarmComesBackTests {
         }
     }
 
+    // MARK: (b) A card already stuck by TestFlight 101
+
+    /// Written by 101's own code (a4756484), see `Fixtures/README.txt`: the Disarm began at 0 and got no answer, or never left.
+    private func from101(_ way: Way) throws -> AlarmKeyHome {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/ha-state-101-\(way == .late ? "not-sent" : "no-answer").json")
+        let record = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let home = AlarmKeyHome()
+        _ = try home.store.snapshot()
+        try home.draw(at: -900)
+        try home.editFile { $0 = record }
+        let kept = try #require(try operation(home))
+        #expect(kept.action == "disarm" && !kept.pending && kept.endedAt == nil)
+        #expect(kept.startedAt == AlarmKeyHome.at(0) && (way == .late ? kept.notSent : kept.sendUncertain) == true)
+        return home
+    }
+
+    @Test("A record from TestFlight 101: a reading counts from the last moment that Disarm could still run", arguments: [Way.timedOut, .late], ["armed_away", "pending", "triggered"])
+    func stuckSince101(way: Way, state: String) throws {
+        let home = try from101(way), id = try #require(try operation(home)).id
+        home.set(Self.panel, state)
+        try home.draw(at: 100)      // 90 s for the command, 10 s for its last request
+        try expectOnlyChecks(home, id)
+        try home.draw(at: 100.5)
+        #expect(home.key(.panel) == "disarm" && title(home) == nil)
+        #expect(home.card.commandFeedback == way.warning)
+        #expect(try operation(home)?.id == id)
+        #expect(try home.tap(.panel, at: 102) != nil)
+    }
+
+    @Test("A record from TestFlight 101 goes for good once the alarm reads disarmed", arguments: [Way.timedOut, .late])
+    func disarmedSince101(way: Way) throws {
+        let home = try from101(way)
+        home.set(Self.panel, "disarmed")
+        try home.draw(at: 101)
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 200)
+        #expect(try operation(home) == nil)
+        #expect(home.key(.panel) == "disarm" && home.card.commandFeedback == nil)
+    }
+
+    @Test("A Disarm cut off today and the one from TestFlight 101 give the same card", arguments: ["armed_away", "pending", "triggered"])
+    func sameCardAs101(state: String) throws {
+        let old = try from101(.timedOut), new = AlarmKeyHome()
+        new.set(Self.panel, "armed_away")
+        try new.draw(at: -600)
+        let id = try #require(try new.tap(.panel, at: 0))
+        try new.store.markLockSendUncertain(expectedScope: Self.scope, operationID: id)
+        _ = try new.store.expireAlarmOperation(now: AlarmKeyHome.at(91))
+        for home in [old, new] { home.set(Self.panel, state) }
+        for (at, works) in [(95.0, false), (100.5, true)] {
+            for home in [old, new] { try home.draw(at: at, unreachable: !works) }
+            #expect(old.key(.panel) == new.key(.panel) && title(old) == title(new))
+            #expect(old.card.actions == new.card.actions && old.card.actionSlots == new.card.actionSlots)
+            #expect(old.card.stateWord == new.card.stateWord && old.card.commandFeedback == new.card.commandFeedback)
+        }
+        #expect(new.key(.panel) == "disarm" && old.card.railDetailSpoken == new.card.railDetailSpoken)
+    }
+
     // MARK: A Disarm that arrives late
 
     @Test("It switched the alarm off after Disarm came back: a tap finds it off and sends nothing", arguments: Way.allCases)
