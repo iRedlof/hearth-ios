@@ -26222,7 +26222,7 @@
         "restCard": true
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Open Garage"
        },
        {
@@ -26351,7 +26351,7 @@
         "restCard": true
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Close Garage"
        },
        {
@@ -26496,7 +26496,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Close Garage"
        },
        {
@@ -26537,7 +26537,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Close Garage"
        },
        {
@@ -26632,7 +26632,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "nth": 1,
         "tapTwice": "Check again"
        },
@@ -26696,7 +26696,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "nth": 1,
         "tapTwice": "Check again"
        },
@@ -27226,7 +27226,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Bedroom, Off"
        }
       ]
@@ -27472,7 +27472,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Coffee maker, Off"
        },
        {
@@ -27696,7 +27696,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Movie time, Never run"
        },
        {
@@ -28356,7 +28356,7 @@
         "sent": []
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Corner lamp, Off"
        }
       ]
@@ -28764,7 +28764,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Lock Front Door"
        },
        {
@@ -28899,7 +28899,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "nth": 1,
         "slots": [
          [
@@ -29142,7 +29142,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "nth": 0,
         "slots": [
          [
@@ -29214,7 +29214,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "nth": 1,
         "slots": [
          [
@@ -29300,7 +29300,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Check again Front Door"
        },
        {
@@ -29375,7 +29375,7 @@
         }
        },
        {
-        "apart": 0.3,
+        "apart": 0.4,
         "tapTwice": "Check again Garage"
        },
        {

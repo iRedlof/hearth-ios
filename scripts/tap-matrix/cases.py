@@ -881,7 +881,7 @@ SIGNED_OUT_CASES = {"Home Alarm": [("W-ALL-SETUP", key("Sign in", nth=n), expect
 STUB = lambda **control: {"stub": dict({"id": "B-idle"}, **control)}
 unlocked = {LOCK: {"state": "unlocked"}}
 OLD_READING = [STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
-APART = 0.3   # asked for between two taps; what the Simulator made of it is in each result ("N s apart")
+APART = 0.4   # asked for between two taps; what the Simulator made of it is in each result ("N s apart")
 TWICE = lambda label: {"tapTwice": label, "apart": APART}
 # The garage's double tap (QA-252). A quick second tap lands on whatever is drawn there by then: the old Open/Close key, or
 # the new Stop. Either way one command; both taps are proven by Hearth's own log. SOON is the Stop key tapped the moment it's
