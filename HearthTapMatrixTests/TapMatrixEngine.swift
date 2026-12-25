@@ -4585,18 +4585,23 @@ final class TapMatrix {
         return left >= 0 ? left : nil
     }
     static let pictureAt: TimeInterval = 45
+    /// How long before the picture its step is opened, and the least that leaves it time to be drawn.
+    static let stepLead: TimeInterval = 6, stepDraws: TimeInterval = 4
 
     /// The open Island `pictureAt` s after its stage began, with its list (QA-426, compare_island.py). `step`: the key that opens a step first; "": none.
     private func pictureOfIsland(gid: String, step: String, expand: () -> CGRect?) {
         func fail(_ why: String) { record(gid: gid, row: "*", target: "picture", pass: false, detail: why) }
         guard stageShown else { return fail(Self.notShown) }
-        let lead: TimeInterval = step.isEmpty ? 12 : 15   // a step closes by itself after 10 s, so it is opened late, but in time
+        let lead: TimeInterval = step.isEmpty ? 12 : 15   // a step needs its key's read and its tap on top
         guard let early = Self.untilPicture(posted: stagePostedAt, now: Date()), early > lead else { return fail("TIMING: the picture's time is over before the Island is open") }
         Thread.sleep(forTimeInterval: early - lead)
         guard let frame = expand() else { return fail("the island didn't expand") }
         if !step.isEmpty {
+            // A step closes by itself 10 s after its tap, however fast the Island opened: so its key is read and tapped only `stepLead` before the picture.
+            if let wait = Self.untilPicture(posted: stagePostedAt, now: Date()), wait > Self.stepLead { Thread.sleep(forTimeInterval: wait - Self.stepLead) }
             let keys = labels(in: frame).filter { $0.isButton && $0.label == step }
             guard keys.count == 1 else { return fail("\(keys.count) keys '\(step)' are drawn") }
+            guard let left = Self.untilPicture(posted: stagePostedAt, now: Date()), left >= Self.stepDraws else { return fail("TIMING: too late to open the step before the picture: not tapped") }
             tap(CGPoint(x: keys[0].frame.midX, y: keys[0].frame.midY))
             if let islandFault { return fail(islandFault) }
         }
@@ -4605,6 +4610,7 @@ final class TapMatrix {
         let taken = Date(), picture = islandPicture(), items = labels(in: frame)
         guard let picture, let island = IslandPicture.shape(in: picture), let image = picture.image, let png = UIImage(cgImage: image).pngData() else { return fail("the Island isn't open in the picture") }
         guard !items.isEmpty, lastReadFault == nil else { return fail("the Island's list wasn't read: \(lastReadFault ?? "empty")") }
+        guard step.isEmpty || items.contains(where: { $0.isButton && $0.label == "Not yet" }) else { return fail("the step isn't open in the picture's list") }
         let box = { (f: CGRect) in [f.minX, f.minY, f.width, f.height].map(Double.init) }
         let list: [String: Any] = ["group": gid, "scale": Double(picture.scale), "island": box(island), "after": taken.timeIntervalSince(stagePostedAt ?? taken),
                                    "items": items.map { ["label": $0.label, "key": $0.isButton, "clock": Self.isCountdown($0.label), "box": box($0.frame)] as [String: Any] }]

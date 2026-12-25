@@ -334,15 +334,21 @@ def unjudged_pass(eng):
                  ("row", 'pass && tap.fault == nil ? "passed" : "failed"'), ('"PROBE"', '"passed"')]: return "write() stores another result, or under another row"
     # The open Island's picture (QA-426): a read that belongs to no case, written only once the Island is seen open, its list is read and both files are saved.
     b = eng[eng.index("func pictureOfIsland("):]; b = b[:b.index("\n    }\n")]
-    steps = ["let island = IslandPicture.shape(in: picture)", 'return fail("the Island isn\'t open in the picture")', "guard !items.isEmpty, lastReadFault == nil else { return fail(", 'name + ".png"), options: .withoutOverwriting)',
+    steps = ["let island = IslandPicture.shape(in: picture)", 'return fail("the Island isn\'t open in the picture")', "guard !items.isEmpty, lastReadFault == nil else { return fail(",
+             'guard step.isEmpty || items.contains(where: { $0.isButton && $0.label == "Not yet" }) else { return fail(', 'name + ".png"), options: .withoutOverwriting)',
              'name + ".json"), options: .withoutOverwriting)', "} catch { return fail(", 'row: "DISCOVERY", target: "picture", pass: true']
     at = [b.find(x) for x in steps]
     if -1 in at or at != sorted(at): return "a picture passes unseen, unread or unsaved"
     if b.count("pass: true") != 1: return "a second pass in the picture's function"
     if "currentCase" in b: return "the picture's row answers for a case"
+    # Its step closes by itself 10 s after the tap: waited for first, then its key read afresh, and tapped only with time left for it to be drawn.
+    at = [b.find(x) for x in ("wait > Self.stepLead { Thread.sleep(forTimeInterval: wait - Self.stepLead) }", "let keys = labels(in: frame)", 'left >= Self.stepDraws else { return fail("TIMING: ', "tap(CGPoint(x: keys[0].frame.midX", "let taken = Date(), picture = islandPicture()")]
+    if -1 in at or at != sorted(at) or b.count("tap(") != 1 or "static let stepLead: TimeInterval = 6, stepDraws: TimeInterval = 4\n" not in eng: return "the step can be closed, or not drawn yet, in its picture"
 assert unjudged_pass(eng) is None, unjudged_pass(eng)
 picked = 'record(gid: gid, row: "DISCOVERY", target: "picture", pass: true'
 for name, old, new in (("unsaved picture", "} catch { return fail(\"the picture wasn't saved: \\(error)\") }", "} catch {}"), ("unread list", "guard !items.isEmpty, lastReadFault == nil else", "guard !items.isEmpty else"),
+                       ("closed step", 'guard step.isEmpty || items.contains(where: { $0.isButton && $0.label == "Not yet" }) else { return fail("the step isn\'t open in the picture\'s list") }', ""),
+                       ("step opened too early", "wait > Self.stepLead { Thread.sleep(forTimeInterval: wait - Self.stepLead) }", "wait > Self.stepLead { }"), ("step tapped too late", "left >= Self.stepDraws else", "left >= 0 else"),
                        ("Island not seen open", "let island = IslandPicture.shape(in: picture), ", ""), ("second pass in the picture's function", picked, 'record(gid: gid, row: "*", target: "picture", pass: true, detail: ""); ' + picked),
                        ("picture under a case's id", picked, 'currentCase = "di:04-offer#0"; ' + picked), ("fifth DISCOVERY pass", picked, 'record(gid: gid, row: "DISCOVERY", target: "more", pass: true, detail: "")\n        ' + picked),
                        ("another write() that passes", picked, 'write(gid: gid, row: "DI-X-KEYS", target: "x", result: "passed", detail: "")\n        ' + picked),
