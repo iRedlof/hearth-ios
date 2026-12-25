@@ -118,6 +118,7 @@ private struct LightsTileGrid: View {
     let look: BeaconLook
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.drawsKeysOnly) private var drawsKeysOnly
 
     var body: some View {
         let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
@@ -150,7 +151,9 @@ private struct LightsTileGrid: View {
     }
 
     @ViewBuilder private func cell(_ tile: LightsTile) -> some View {
-        if tile.tile.live && !tile.pending {
+        if drawsKeysOnly {
+            tile
+        } else if tile.tile.live && !tile.pending {
             Button(intent: LightToggleIntent(tile.tile.id, on: tile.tile.turnOn)) { tile }.buttonStyle(.plain)
         } else {
             tile
