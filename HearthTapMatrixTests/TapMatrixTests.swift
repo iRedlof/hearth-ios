@@ -4558,6 +4558,7 @@ final class TapMatrixTests: XCTestCase {
         let around = [(3, 3), (3, 4), (3, 5), (3, 2), (-1, -1), (3, -1), (nil, nil), (3, nil), (nil, 3)].map { (a: Int?, b: Int?) in TapMatrix.countAround(was: a, now: b) }
         XCTAssertEqual(around.map(\.fault), [false, true, true, true, true, true, false, true, true], "a key's tap leaves the Island's count")
         XCTAssertEqual(around.map { $0.words.hasPrefix("NOT MEASURED") }, [false, false, false, false, false, false, true, false, false], "only a build without the count is not measured")
+        XCTAssertEqual([TapMatrix.notCompared(["tapped": true]), TapMatrix.notCompared(["tapped": false]), TapMatrix.notCompared([:]), TapMatrix.notCompared(nil)], [false, true, true, true], "without a tap nothing is compared")
         // The Island is gone after a tap: Hearth in front 1 s late, or its link, is the tap's own result; nothing within 3 s is not proven.
         func opened(front: TimeInterval?, link: TimeInterval?) -> Bool {
             var s: TimeInterval = 0

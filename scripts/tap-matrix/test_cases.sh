@@ -1446,6 +1446,7 @@ assert {("04-offer", 201 + 6 * n, 32) for n in range(-13, 14)} | {("04-offer", *
 pictures = [g for g in groups if "picture" in g]
 assert len(pictures) == 23 and len({g["seed"]["stage"] for g in pictures}) == 22 and [g["seed"]["stage"] for g in pictures if g["picture"]] == ["04-offer"] and all(g["cases"] == [] and g["proofOnly"] for g in pictures)
 assert all(sum(2 if "cardFrom" in g["seed"] else 1 for g in pictures if g["method"] == m) <= 12 for m in {g["method"] for g in pictures}), "a picture method needs more than its 12 launches"
+assert next(g for g in trial if g["method"].endswith("CameraPoints"))["cases"][0]["target"]["steps"][-1]["tapSpot"]["screen"] == [169, 36], "the seen tap comes first: if it doesn't open Hearth on the build without the fix, the trial is void"
 # The point above the edge is no case: no verdict, not in any list of what a run must answer, and still nothing it may send.
 looks = [(g["id"], c) for g in groups for c in g.get("compareOnly", [])]
 assert [(i, c["target"]["steps"][-1]["tapSpot"]) for i, c in looks] == [("near:ChargePoint-04-offer:IslandCameraEdges", {"live": True, "top": [201, -2]})] and "command" not in looks[0][1]["expect"], looks

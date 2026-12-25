@@ -1386,7 +1386,7 @@ ACROSS = [(201 + side * 6 * n, 32) for n in range(1, 14) for side in (-1, 1)]   
 DOWN = [(201, y) for y in (20, 26, 32, 38, 44, 50, 56, 62)]
 CAMERA = [("04-offer", f"CameraAcross{i // 9 + 1}", camera_spots(OFFER, *ACROSS[i:i + 9])) for i in range(0, len(ACROSS), 9)] + [
     ("04-offer", "CameraDown", camera_spots(OFFER, *DOWN)),
-    ("04-offer", "CameraPoints", camera_spots(OFFER, (144, 32), (258, 32), (169, 36), (232, 36), (201, 18), (201, 48), (201, 61), (159, 26))),
+    ("04-offer", "CameraPoints", camera_spots(OFFER, (169, 36), (144, 32), (258, 32), (232, 36), (201, 18), (201, 48), (201, 61), (159, 26))),
     # Just inside the top edge, and on the right side's words and value.
     ("04-offer", "CameraEdges", camera_spots(OFFER, {"top": [201, 1]}, {"right": 0}, {"right": 1})),
     ("X-offer-no-deadline", "CameraNoClock", camera_spots(["Check again", "Leave"], (201, 20), (201, 32), (201, 46), (144, 32), (258, 32))),
@@ -2467,6 +2467,7 @@ final class TapMatrixTests: XCTestCase {{
         let around = [(3, 3), (3, 4), (3, 5), (3, 2), (-1, -1), (3, -1), (nil, nil), (3, nil), (nil, 3)].map {{ (a: Int?, b: Int?) in TapMatrix.countAround(was: a, now: b) }}
         XCTAssertEqual(around.map(\\.fault), [false, true, true, true, true, true, false, true, true], "a key's tap leaves the Island's count")
         XCTAssertEqual(around.map {{ $0.words.hasPrefix("NOT MEASURED") }}, [false, false, false, false, false, false, true, false, false], "only a build without the count is not measured")
+        XCTAssertEqual([TapMatrix.notCompared(["tapped": true]), TapMatrix.notCompared(["tapped": false]), TapMatrix.notCompared([:]), TapMatrix.notCompared(nil)], [false, true, true, true], "without a tap nothing is compared")
         // The Island is gone after a tap: Hearth in front 1 s late, or its link, is the tap's own result; nothing within 3 s is not proven.
         func opened(front: TimeInterval?, link: TimeInterval?) -> Bool {{
             var s: TimeInterval = 0

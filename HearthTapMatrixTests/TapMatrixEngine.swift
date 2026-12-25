@@ -4573,6 +4573,8 @@ final class TapMatrix {
         let said = { (n: Int?) in n.map { $0 < 0 ? "unread" : "\($0)" } ?? "no count" }
         return (!((was ?? -1) >= 0 && now == was), "the Island's catcher took \(said(was)) → \(said(now))")
     }
+    /// No tap was made at a point for comparing only (pure, self-tested), or nothing says that one was: two such rows aren't two equal results.
+    static func notCompared(_ facts: [String: Any]?) -> Bool { facts?["tapped"] as? Bool != true }
     /// The case now running is one for comparing only: `write` gives it no verdict.
     private var comparing = false
 
@@ -7630,7 +7632,7 @@ final class TapMatrix {
                        facts: [String: Any]? = nil) {
         if comparing, row != "*", row != "RESET", row != "PROBE" {   // no case, no verdict: never green, never red; what it sent or opened is still in the facts
             currentCase = nil; tapsMade = []
-            return write(gid: gid, row: "PROBE", target: target, result: "passed", detail: "COMPARE ONLY, no verdict (its checks said \(result)): \(detail)", outcome: outcome, facts: facts)
+            return write(gid: gid, row: "PROBE", target: target, result: "passed", detail: (Self.notCompared(facts) ? "NOT COMPARED, no tap was made" : "COMPARE ONLY, no verdict") + " (its checks said \(result)): \(detail)", outcome: outcome, facts: facts)
         }
         var entry: [String: Any] = ["group": gid, "row": row, "target": target, "result": result,
                                     "outcome": outcome, "detail": detail, "at": Date().timeIntervalSince1970]
