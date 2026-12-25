@@ -4579,13 +4579,16 @@ final class TapMatrixTests: XCTestCase {
         let whole = [change(8), state(10.2, ownPanel, fromWidget), sentArm(10.5), state(10.7, ownPanel, fromWidget), state(12.7, ownPanel, fromWidget), change(16), state(16.7, ownPanel, fromWidget)]
         XCTAssertNil(ownArm(whole), "one Arm, answered, then a read of the alarm alone, and armed in time")
         XCTAssertNil(ownArm([sentArm(10.5), state(10.7, ownPanel, fromWidget), change(25.5)]), "15 s are in time")
+        XCTAssertNil(ownArm([sentArm(10.5), state(10.7, ownPanel, fromWidget), state(21, ownPanel, fromWidget), change(24)]), "the first read says that the Arm was answered, however late the next one comes")
         XCTAssertNil(TapMatrix.armFault([sentArm(10.5), state(10.7, ownPanel, fromWidget)], alarm: ownPanel, tapped: 10, changed: false), "before the house changes")
         let short: [(String, [[String: Any]])] = [
             ("no Arm", [state(10.7, ownPanel, fromWidget), change(16)]), ("an Arm of the case before", [sentArm(9), state(10.7, ownPanel, fromWidget), change(16)]),
             ("no read", [sentArm(10.5), change(16)]), ("read before the Arm alone", [state(10.2, ownPanel, fromWidget), sentArm(10.5), change(16)]),
             ("read after the change alone", [sentArm(10.5), change(16), state(16.7, ownPanel, fromWidget)]), ("read by the app", [sentArm(10.5), state(10.7, ownPanel, ["User-Agent": "Hearth/1"]), change(16)]),
             ("a redraw's read", [sentArm(10.5), state(10.7, ownPanel, fromWidget), state(10.8, "lock.front_door", fromWidget), change(16)]), ("no answer", [sentArm(10.5), state(20.6, ownPanel, fromWidget), change(22)]),
-            ("too late", [sentArm(10.5), state(10.7, ownPanel, fromWidget), change(25.6)]), ("no change", [sentArm(10.5), state(10.7, ownPanel, fromWidget)])]
+            ("too late", [sentArm(10.5), state(10.7, ownPanel, fromWidget), change(25.6)]), ("no change", [sentArm(10.5), state(10.7, ownPanel, fromWidget)]),
+            ("another command alone", [["kind": "request", "method": "POST", "path": "/api/services/alarm_control_panel/alarm_disarm", "t": 10.5], state(10.7, ownPanel, fromWidget), change(16)]),
+            ("another control alone", [sentArm(10.5), state(10.7, ownPanel, fromWidget), ["kind": "control", "t": 16.0]]), ("another entity's read alone", [sentArm(10.5), state(10.7, "lock.front_door", fromWidget), change(16)])]
         for (name, log) in short {
             XCTAssertTrue(ownArm(log)?.hasPrefix("NOT PROVEN") == true, name)
             XCTAssertEqual([newKey(.held, 0, 1, 0.5...0.5, .start, unproven: ownArm(log)), newKey(.held, 1, 0, 0.5...0.5, .start, unproven: ownArm(log))], ["open", "open"], "Disarm sent, and refused, with \(name)")
