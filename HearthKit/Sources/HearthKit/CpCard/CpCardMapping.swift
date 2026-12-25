@@ -43,14 +43,15 @@ public extension CpCardModel {
     /// "Checked" time, its status line and an open step. `sessionKw`: the session's power the brain
     /// read itself, when ChargePoint's reading has none (as the brain's own push, F-98b);
     /// `autoSnoozeFailed`: the phone's store says Auto's snooze of this hold failed
-    /// (`cpAutoSnoozeFailed`, F-99a), so Snooze now leads as on the Live Activity.
+    /// (`cpAutoSnoozeFailed`, F-99a), so Snooze now leads as on the Live Activity; `unanswered`:
+    /// nobody knows how the last command ended (QA-416).
     /// Nil when the state is not one the card shows (signed out, idle, no site): `CpBeaconView` then.
     /// `signInLapsed`: the brain says the sign-in lapsed with no good reading since (F-98b), as its
     /// Live Activity push says it.
     static func widget(_ snap: CpSnapshot, state: CpState?, sessionKw: Double?, autoSnoozeFailed: Bool,
                        signInLapsed: Bool = false, confirm: CpPendingConfirm? = nil,
                        confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String,
-                       brainMode: Bool, now: Date) -> CpCardModel? {
+                       brainMode: Bool, unanswered: Bool = false, now: Date) -> CpCardModel? {
         // A notice or a setup card (by its sentence's presence) is drawn as itself, never as the
         // run card of a state it kept (#278 review: Home Assistant signed out while in line).
         guard snap.setupSentence == nil, let state,
@@ -68,7 +69,7 @@ public extension CpCardModel {
             // A command on the card ("Accepting…"): its key alone, never twice, never in the header.
             card.working = CpCardWorking(title: line, ring: nil)
             card.keys = []
-        } else if snap.unanswered == true {
+        } else if unanswered {
             // Nobody knows how the last command ended (QA-416): said on a card without a clock too, whose
             // line is `sub`, and over an excluded offer's keys.
             card.caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)
@@ -93,7 +94,7 @@ public extension CpCardModel {
         guard let stage else { return nil }
         return widget(snap, state: stage.state, sessionKw: stage.sessionKw, autoSnoozeFailed: stage.autoSnoozeFailed,
                       signInLapsed: stage.signInLapsed, confirm: confirm, confirmPhase: confirmPhase,
-                      keyOrigin: stage.keyOrigin, brainMode: stage.brainMode, now: now)
+                      keyOrigin: stage.keyOrigin, brainMode: stage.brainMode, unanswered: stage.unanswered, now: now)
     }
 
     /// One confirm pattern: the widget's open step asks in the key row of the card it covers.

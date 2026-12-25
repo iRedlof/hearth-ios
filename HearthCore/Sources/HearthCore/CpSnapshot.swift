@@ -94,9 +94,6 @@ public struct CpSnapshot: Sendable, Equatable, Codable {
     /// `CpBrainKeyOrigin`). Hearth on iPhone sets it after reading the brain; the brain never
     /// writes it, so its phone view is unchanged.
     public var brainOrigin: String? = nil
-    /// Nobody knows how the last command ended (QA-416), so the card says it may still go through. Hearth on
-    /// iPhone sets it with those words (`CpBrainCommandFeedback`); the brain never writes it. nil: not so.
-    public var unanswered: Bool? = nil
     public var statusDescription: String? = nil
     /// The offer is for a charger the owner excluded, and Auto lets it lapse (brain 0.3.7): the
     /// card draws no Accept and its status line says so (`cpExcludedOfferLine`). nil: an ordinary

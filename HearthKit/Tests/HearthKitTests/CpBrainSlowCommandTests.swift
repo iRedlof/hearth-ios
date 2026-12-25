@@ -102,17 +102,19 @@ import Testing
             for now in [at, at.addingTimeInterval(shown - 1)] {
                 let card = unknown.applied(to: timed, now: now), bare = unknown.applied(to: plain, now: now)
                 #expect(card.statusLine == cpCardNoAnswerCaption && bare.sub == cpCardNoAnswerCaption, "\(command)")
-                #expect(card.unanswered == true && bare.unanswered == true, "\(command)")
+                #expect(unknown.isUnanswered(now: now), "\(command)")
                 #expect(!card.working && card.keys == timed.keys && bare.keys == plain.keys, "its keys stay as they are")
             }
             #expect(unknown.applied(to: timed, now: at.addingTimeInterval(shown)) == timed, "5 minutes, no longer")
+            #expect(!unknown.isUnanswered(now: at.addingTimeInterval(shown)), "nor its flag")
         }
         // The brain ended it without knowing either: ChargePoint never confirmed. That end is final: no read moves its time.
         let unconfirmed = record(CpBrainCommandText.timeout).settled(by: Self.rows("failed", note: CP_ACTION_UNCERTAIN, id: Self.joinId), at: gaveUp)
         #expect(unconfirmed.applied(to: timed, now: gaveUp).statusLine == cpCardNoAnswerCaption, "\(command)")
         #expect(unconfirmed.settled(by: Self.rows("failed", note: CP_ACTION_UNCERTAIN, id: Self.joinId), at: gaveUp.addingTimeInterval(60)) == unconfirmed)
         let failed = record(CpBrainCommandText.notDone).applied(to: timed, now: gaveUp)
-        #expect(failed.statusLine?.hasPrefix("Didn't ") == true && failed.unanswered == nil, "a known failure still says so")
+        #expect(failed.statusLine?.hasPrefix("Didn't ") == true, "a known failure still says so")
+        #expect(!record(CpBrainCommandText.notDone).isUnanswered(now: gaveUp) && unconfirmed.isUnanswered(now: gaveUp))
         let ended = record(CpBrainCommandText.timeout).settled(by: Self.rows("failed", id: Self.joinId), at: gaveUp.addingTimeInterval(9))
         #expect(ended.applied(to: timed, now: gaveUp.addingTimeInterval(10)).statusLine?.hasPrefix("Didn't ") == true, "read as failed: now it is known")
         #expect(record(CpBrainCommandText.timeout).settled(by: Self.rows("finished", id: Self.joinId), at: gaveUp).applied(to: timed, now: gaveUp) == timed, "read as done: nothing left to say")

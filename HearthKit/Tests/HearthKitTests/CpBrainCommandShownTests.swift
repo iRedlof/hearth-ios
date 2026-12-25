@@ -73,6 +73,7 @@ import Testing
                     let card = CpBrainCard.actionable(reading, feedback: command, now: Self.sentAt.addingTimeInterval(30))
                     let says = card.statusLine == cpCardNoAnswerCaption || card.sub == cpCardNoAnswerCaption
                     #expect(says == !clears, "\(each.testDescription): \(state.waitlist)")
+                    #expect(CpBrainCard.unanswered(reading, feedback: command, now: Self.sentAt.addingTimeInterval(30)) == says, "the flag goes with the words")
                     #expect(command.showing(reading).done == clears)
                 }
             }

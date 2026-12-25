@@ -56,6 +56,9 @@ public struct CpBrainReadResult: Sendable, Equatable {
     /// facts beside the state (the session's power, a lapse, Auto's failed snooze) are this
     /// answer's, never a later write's (QA-73 PR 5, #278 review).
     public let record: CpBrainViewRecord?
+    /// The card drawn from this read says that nobody knows how the last command ended (QA-416): set where it is drawn,
+    /// from the same feedback (`CpBrainCard.unanswered`), so the entry's stage never reads it a second time.
+    public var unanswered = false
 
     public init(display: CpSnapshot, probe: HaBrainProbe, state: CpState?, failure: String?,
                 target: HaBrainTarget? = nil, canStop: Bool = false, stopTarget: HaBrainStopTarget? = nil,

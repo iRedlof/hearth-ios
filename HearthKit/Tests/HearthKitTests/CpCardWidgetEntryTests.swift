@@ -15,9 +15,9 @@ struct CpCardWidgetEntryTests {
     static func snap(_ s: CpState) -> CpSnapshot { cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: now) }
 
     static func stage(_ s: CpState, sessionKw: Double? = nil, autoSnoozeFailed: Bool = false,
-                      signInLapsed: Bool = false) -> CpWidgetCardStage {
+                      signInLapsed: Bool = false, unanswered: Bool = false) -> CpWidgetCardStage {
         CpWidgetCardStage(state: s, sessionKw: sessionKw, autoSnoozeFailed: autoSnoozeFailed, signInLapsed: signInLapsed,
-                          keyOrigin: "o", brainMode: true)
+                          keyOrigin: "o", brainMode: true, unanswered: unanswered)
     }
 
     // MARK: The entry carries the stage
@@ -73,28 +73,24 @@ struct CpCardWidgetEntryTests {
             let record = CpBrainCommandFeedback(scope: "s", command: command, requestId: "r", startedAt: Self.now, endedAt: Self.now,
                                                 failure: failure, done: false)
             let plain = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
-            let card = try #require(CpCardModel.widget(record.applied(to: snap, now: Self.now), stage: Self.stage(s), now: Self.now))
+            let stage = Self.stage(s, unanswered: record.isUnanswered(now: Self.now))
+            let card = try #require(CpCardModel.widget(record.applied(to: snap, now: Self.now), stage: stage, now: Self.now))
             #expect(card.caption == CpCardCaption(text: cpCardNoAnswerCaption, warn: true), "\(status)")
             #expect(card.keys.map(\.title) == plain.keys.map(\.title) && card.working == nil && card.body.warning == plain.body.warning)
         }
     }
 
-    /// The card asks the snapshot's flag, never its words: other words with the flag say it, the same words without it don't.
-    @Test("No answer is told by its flag, not by its words")
+    /// The card asks its stage, never the words: with the flag it says so whatever the snapshot's line, without it the words alone don't.
+    @Test("No answer is told by the stage's flag, not by the snapshot's words")
     func unansweredIsAFlag() throws {
         let s = CpCardSurfaceParityTests.state("CHARGING", charging: Self.session)
-        var flagged = Self.snap(s), worded = Self.snap(s)
-        flagged.unanswered = true
+        var worded = Self.snap(s)
         worded.sub = cpCardNoAnswerCaption
-        let says = try #require(CpCardModel.widget(flagged, stage: Self.stage(s), now: Self.now))
+        let says = try #require(CpCardModel.widget(Self.snap(s), stage: Self.stage(s, unanswered: true), now: Self.now))
         let silent = try #require(CpCardModel.widget(worded, stage: Self.stage(s), now: Self.now))
         let usual = try #require(CpCardModel.widget(Self.snap(s), stage: Self.stage(s), now: Self.now))
         #expect(says.caption == CpCardCaption(text: cpCardNoAnswerCaption, warn: true))
         #expect(silent.caption == usual.caption && usual.caption != says.caption)
-        // Never on the wire unless it is so, and a card kept by an older Hearth still reads.
-        let plain = try JSONEncoder().encode(Self.snap(s))
-        #expect(!String(decoding: plain, as: UTF8.self).contains("unanswered"))
-        #expect(try JSONDecoder().decode(CpSnapshot.self, from: plain).unanswered == nil)
     }
 
     // MARK: The header's freshness (BeaconPanelHeader's states)

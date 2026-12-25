@@ -114,21 +114,32 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The card with this command's state drawn on it, as the phone's own commands are
     /// (`cpApplyingOperation`); the card unchanged once the feedback has had its time.
     public func applied(to display: CpSnapshot, now: Date) -> CpSnapshot {
-        if done || stopIsOver || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return display }
+        switch look(now: now) {
+        case .none: display
+        case .running: drawn(on: display, error: nil, now: now)
+        case .stillWorking: stillWorking(on: display)
+        case .ended(let error): drawn(on: display, error: error, now: now)
+        }
+    }
+
+    /// `applied(to:now:)` says that nobody knows how the command ended (QA-416): for the card's layout, which never
+    /// reads the words (`CpWidgetCardStage.unanswered`).
+    public func isUnanswered(now: Date) -> Bool {
+        if case .ended(let error) = look(now: now) { CpBrainCommandText.isUnknownEnd(error) } else { false }
+    }
+
+    private enum Look { case none, running, stillWorking, ended(String) }
+
+    /// How the command shows at `now`; `none`: not at all.
+    private func look(now: Date) -> Look {
+        if done || stopIsOver || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return .none }
         if let failure, let endedAt {
-            guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
-            return drawn(on: display, error: failure, now: now)
+            return now.timeIntervalSince(endedAt) < Self.failureShownFor ? .ended(failure) : .none
         }
-        if let stillWorkingSince {
-            let since = now.timeIntervalSince(stillWorkingSince)
-            if since < Self.stillWorkingShownFor { return stillWorking(on: display) }
-            guard since < Self.stillWorkingShownFor + Self.failureShownFor else { return display }
-            return shown == true ? display : drawn(on: display, error: CpBrainCommandText.timeout, now: now)
-        }
-        let age = now.timeIntervalSince(startedAt)
-        if age < Self.pendingFor { return drawn(on: display, error: nil, now: now) }
-        guard age < Self.pendingFor + Self.failureShownFor else { return display }
-        return shown == true ? display : drawn(on: display, error: CpBrainCommandText.timeout, now: now)
+        let since = now.timeIntervalSince(stillWorkingSince ?? startedAt)
+        let wait = stillWorkingSince == nil ? Self.pendingFor : Self.stillWorkingShownFor
+        if since < wait { return stillWorkingSince == nil ? .running : .stillWorking }
+        return since < wait + Self.failureShownFor && shown != true ? .ended(CpBrainCommandText.timeout) : .none
     }
 
     /// How soon a widget showing this command running asks to read the brain again, if the brain's
@@ -194,7 +205,6 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// Nobody knows how the command ended (QA-416): the open step's own words stay, never "Didn't …".
     private func unanswered(on display: CpSnapshot, why: String) -> CpSnapshot {
         var value = display
-        value.unanswered = true
         if value.deadline != nil {
             value.statusLine = cpCardNoAnswerCaption
             value.railNotes = [why]
@@ -331,6 +341,12 @@ public enum CpBrainCard {
                                                canStop: record.canStop ?? false,
                                                stopTarget: record.stopTarget).encoded
         return feedback?.showing(record).applied(to: display, now: now) ?? display
+    }
+
+    /// Whether the card drawn from `record` (`actionable`, with the same `feedback` and `now`) says that nobody knows how
+    /// the last command ended (QA-416).
+    public static func unanswered(_ record: CpBrainViewRecord?, feedback: CpBrainCommandFeedback?, now: Date) -> Bool {
+        (record.flatMap { feedback?.showing($0) } ?? feedback)?.isUnanswered(now: now) == true
     }
 
     /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no
