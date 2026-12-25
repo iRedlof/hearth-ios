@@ -525,7 +525,10 @@ final class TapMatrix {
                     NSLog("TAPMATRIX double tap on '%@': %.2f s apart, the first tap made in %.2f s", label, gap, one.timeIntervalSince(asked))
                     doubleTapGap = gap
                     guard Self.isDoubleTap(gap) else {
-                        lastAmbiguity = String(format: "TIMING: the two taps were %.2f s apart, not %.1f to %.1f s", gap, Self.doubleTap.lowerBound, Self.doubleTap.upperBound)
+                        // Nothing is judged, but a wrong command stays red: both logs are read only after the time a verdict waits for a late one.
+                        Thread.sleep(forTimeInterval: Self.sendWait + 2.5)
+                        let began = appSaid(category: "StepTiming", words: "STEP intent.start", since: asked.timeIntervalSince1970)
+                        lastAmbiguity = Self.apartWords(gap, appLog: began)
                         return false
                     }
                 } else if step["restCard"] as? Bool == true {
@@ -3086,6 +3089,10 @@ final class TapMatrix {
         gap.map { String(format: " two taps %.2f s apart%@", $0, $0 > 0.5 ? " (slower than a person's 0.3 to 0.5 s: the shortest this Simulator made)" : "") } ?? ""
     }
     static func isDoubleTap(_ gap: TimeInterval) -> Bool { doubleTap.contains(gap) }
+    /// The words for two taps that were no double tap (pure, self-tested). repeats.py and the watcher know them whole: anything before or after them stops a run.
+    static func apartWords(_ gap: TimeInterval, appLog: [Double]?) -> String {
+        (appLog == nil ? "LOG FAULT: Hearth's log couldn't be read; " : "") + String(format: "TIMING: the two taps were %.2f s apart, not %.1f to %.1f s", gap, doubleTap.lowerBound, doubleTap.upperBound)
+    }
 
     /// The pause between two taps, over as soon as `key` is drawn: a look (about 0.15 s) is begun only if it can end within the pause. Not seen: the
     /// second tap goes when the pause is over, as without a look. A look that takes longer all the same: it goes at once, and the age rule judges it.

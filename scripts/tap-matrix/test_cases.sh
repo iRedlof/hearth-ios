@@ -524,6 +524,16 @@ assert pause_fault(engine) is None, pause_fault(engine)
 for old, new in (("                    let second = Date()\n", "                    guard seenNote != nil else { return false }\n                    let second = Date()\n"), ("while !seen, Self.mayLook(Date().timeIntervalSince(one), within: apart) {", "while !seen {"),
                  ("Self.restOfPause(seen: seen, looked, of: apart)", "apart"), ("while !seen, Self.mayLook(", "while Self.mayLook(")):
     assert engine.count(old) == 1 and pause_fault(engine.replace(old, new)), ("a planted fault passes", old)
+# Two taps too far apart: a run may go on after it, so a late command is waited for before either log is read, as long as a verdict waits for one.
+def apart_fault(e):
+    s = e[e.index("guard Self.isDoubleTap(gap) else {"):]; s = s[:s.index("return false")]
+    if "Thread.sleep(forTimeInterval: Self.sendWait + 2.5)" not in s or "outcome == \"sends\" ? 2.5 : 1.2" not in e: return "nobody waits for a late command"
+    if not 0 < s.find("Thread.sleep") < s.find("let began = appSaid(") < s.find("Self.apartWords(gap, appLog: began)"): return "Hearth's log is read too early, or not at all"
+assert apart_fault(engine) is None, apart_fault(engine)
+for old, new in (("Thread.sleep(forTimeInterval: Self.sendWait + 2.5)\n", "\n"), ("Self.apartWords(gap, appLog: began)", "Self.apartWords(gap, appLog: [])")): assert engine.count(old) == 1 and apart_fault(engine.replace(old, new)), ("a planted fault passes", old)
+import repeats
+words = "TIMING: the two taps were %.2f s apart, not %.1f to %.1f s"
+assert engine.count(words) == 1 and repeats.APART.fullmatch(words % (1.92, 0.3, 1.0)) and repeats.LIMIT == 2, "repeats.py doesn't know the words any more"
 # Keys that take another's place (QA-273): every such case starts at rest, whatever the one before it left, before its first tap or change; its
 # timing is judged by the engine's one rule, 0.1 s clear of the app's own second; no such case asks for a card's own read, which could draw a key again.
 fresh = [(gid, c, c["target"]["steps"]) for gid, g in seeds.items() for c in g["cases"] if any("newKey" in s for s in c["target"].get("steps") or [])]

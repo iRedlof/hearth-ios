@@ -5754,6 +5754,13 @@ final class TapMatrixTests: XCTestCase {
             XCTAssertTrue(TapMatrix.led(by: first([close, disarm]), why)?.hasPrefix("WRONG COMMAND: alarm_control_panel.alarm_disarm; " + (why ?? "?")) == true, "\(why ?? "") hid a disarm")
         }
         XCTAssertEqual(TapMatrix.led(by: "WRONG COMMAND: x", nil), "WRONG COMMAND: x")
+        // Two taps too far apart: the words stand alone only if both logs were read and nothing but the case's own command came, early or late.
+        let apart = "TIMING: the two taps were 1.92 s apart, not 0.3 to 1.0 s", stops = call("cover/stop_cover", 101)
+        XCTAssertEqual(TapMatrix.led(by: first([close]), TapMatrix.apartWords(1.92, appLog: [100])), apart)
+        for (what, got) in [("Stop before it", first([call("cover/stop_cover", 99), close])), ("Stop after it", first([close, stops])), ("its command twice", first([close, close])), ("an opening", first([close, opened])), ("an unread log", first([close], readable: false)), ("a silent connection", first([close], unproven: "a connection brought no request"))] {
+            XCTAssertNotEqual(TapMatrix.led(by: got, TapMatrix.apartWords(1.92, appLog: [100])), apart, what)
+        }
+        XCTAssertNotEqual(TapMatrix.led(by: first([close]), TapMatrix.apartWords(1.92, appLog: nil)), apart, "Hearth's log unread")
         for (what, got) in [("sent twice", first([close, close])), ("another garage", first([call("cover/close_cover", 100, "cover.other")])), ("another command", first([call("cover/open_cover", 100)])), ("an opening", first([close, opened])),
                             ("ChargePoint", first([close, ["method": "POST", "path": "/phone/command", "body": ["command": "leave"]]])), ("where nothing may be sent", first([close], ["outcome": "noop"]))] { XCTAssertTrue(got?.hasPrefix("WRONG COMMAND: ") == true, "\(what): \(got ?? "nil")") }
         // A flow that stopped after its marked send: that one is declared, once.
