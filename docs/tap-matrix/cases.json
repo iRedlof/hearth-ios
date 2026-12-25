@@ -29050,9 +29050,6 @@
         "tap": "Arm home"
        },
        {
-        "waitDrawn": "Working…: Arm home"
-       },
-       {
         "waitSinceTap": 1.5
        },
        {
@@ -29060,6 +29057,9 @@
         "sent": [
          "alarm_control_panel.alarm_arm_home"
         ]
+       },
+       {
+        "armRuns": "alarm_control_panel.home_alarm"
        },
        {
         "stub": {
@@ -29072,8 +29072,10 @@
         }
        },
        {
-        "delay": 0.4,
-        "entity": "alarm_control_panel.home_alarm",
+        "delay": 0.3,
+        "entity": "cover.garage_door",
+        "fromRead": true,
+        "readIn": 30,
         "tapWhenRead": [
          "Arm home",
          0.5
@@ -29081,6 +29083,8 @@
        },
        {
         "after": "drawn",
+        "arm": "alarm_control_panel.home_alarm",
+        "list": true,
         "newKey": "disarm",
         "service": "alarm_control_panel.alarm_disarm",
         "want": "always"

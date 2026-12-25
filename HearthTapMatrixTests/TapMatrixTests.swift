@@ -4622,6 +4622,15 @@ final class TapMatrixTests: XCTestCase {
         XCTAssertEqual([TapMatrix.blindWait(read: 10.25, delay: 0.5, now: 10.5), TapMatrix.blindWait(read: 10, delay: 0.5, now: 11), TapMatrix.blindWait(read: nil, delay: 0.5, now: 11)], [0.25, 0, 0.5], "counted from the read, never less than nothing")
         XCTAssertNil(TapMatrix.tooLate(read: 10, now: 10.25), "in time"); XCTAssertTrue(TapMatrix.tooLate(read: 10, now: 10.45)?.hasPrefix("NOT PROVEN") == true, "past the cut-off")
         XCTAssertTrue(TapMatrix.tooLate(read: nil, now: 10)?.hasPrefix("NOT PROVEN") == true, "no read")
+        // Disarm while the siren goes, after Hearth's own Arm: the garage's read since "triggered" says when the card was drawn again.
+        let itsGarage = "cover.garage_door", drawnAgain = [get(9.9, "/api/states/" + itsGarage), get(12, "/api/states/" + ownPanel), get(28, "/api/states/" + itsGarage), get(29, "/api/states/" + itsGarage)]
+        XCTAssertEqual(TapMatrix.firstRead(10, itsGarage, drawnAgain), 28, "not the one before the siren, nor the alarm's own"); XCTAssertFalse(TapMatrix.readSince(10, itsGarage, Array(drawnAgain.prefix(2))), "no drawing since the siren")
+        XCTAssertEqual([TapMatrix.unread(itsGarage, in: 12), TapMatrix.unread(itsGarage, in: 30)], ["NOT TAPPED: Hearth didn't read cover.garage_door again in 12 s", "NOT TAPPED: Hearth didn't read cover.garage_door again in 30 s"])
+        XCTAssertEqual([newKey(.always, 0, 1, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 0, 1, 0.4...0.95, .start, unproven: ownArm(whole)), newKey(.always, 0, 0, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 0, 1, nil, .start, unproven: ownArm(whole)),
+                        newKey(.always, 0, 1, 0.4...0.85, .start, unproven: ownArm([sentArm(10.5), change(16)]))],
+                       ["ok", "open", "open", "open", "open"], "sent in Disarm's first second; too late; on the old key; no drawing known; that Arm not proven")
+        XCTAssertEqual([newKey(.always, 0, 2, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 1, 0, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 0, 1, 0.4...0.85, .start, unproven: twoArms)],
+                       ["wrong", "wrong", "wrong"], "two Disarms; Disarm refused while the siren goes; two Arms")
         XCTAssertNil(TapMatrix.standInFault(URL(string: "https://127.0.0.1:18400")!, read: true))
         for (home, read) in [("https://192.0.2.7:8123", true), ("http://127.0.0.1:18400", true), ("https://127.0.0.1.example.com", true), ("https://127.0.0.1:18400", false)] {
             XCTAssertTrue(TapMatrix.standInFault(URL(string: home)!, read: read)?.hasPrefix("NOT TAPPED") == true, "no stand-in: \(home), read \(read)")

@@ -426,7 +426,7 @@ final class TapMatrix {
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         seenNote = nil; doubleTapGap = nil   // a case that ended before its verdict left its own (2026-12-24: "0.89 s apart" of the case before)
-        touches = []; blindAt = nil; landingFault = nil; newKeyFrom = nil; seenDrawnAt = nil; doubleTapMarks = nil
+        touches = []; blindAt = nil; landingFault = nil; newKeyFrom = nil; blindRead = nil; seenDrawnAt = nil; doubleTapMarks = nil
         if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
         moving = (expect["moving"] as? [String: Any]).map(Moving.init)
@@ -544,22 +544,24 @@ final class TapMatrix {
                     // card is quick enough for its first second. Where the tap fell is then judged by Hearth's own marks (`newKey`).
                     guard let entity = step["entity"] as? String, let at = slotPoint(slot) else { lastAmbiguity = "NOT TAPPED: no place for \(slot)"; return false }
                     // `sinceTap`: the tap before asked for that read, which can be over before its touch returns: looked for from that touch on.
-                    let begun = Date(), until = begun.addingTimeInterval(12), own = step["sinceTap"] as? Bool == true, delay = step["delay"] as? Double ?? 0.4
+                    let readIn = step["readIn"] as? Double ?? 12   // 12 s for every case but the siren's, whose redraw comes only once its Arm is given up
+                    let begun = Date(), until = begun.addingTimeInterval(readIn), own = step["sinceTap"] as? Bool == true, delay = step["delay"] as? Double ?? 0.4
+                    let exact = own || step["fromRead"] as? Bool == true   // counted from the read itself, and not made too late
                     guard let from = Self.readsFrom(sinceTap: own, touches: touches, now: begun.timeIntervalSince1970) else { lastAmbiguity = "NOT TAPPED: no tap before that asks for the read"; return false }
                     var entries: [[String: Any]] = []
                     while true {
                         entries = stubGet("/_stub/log?since=\(caseSeq)")?["entries"] as? [[String: Any]] ?? []
                         if Self.readSince(from, entity, entries) { break }
-                        guard Date() < until else { lastAmbiguity = "NOT TAPPED: Hearth didn't read \(entity) again in 12 s"; return false }
+                        guard Date() < until else { lastAmbiguity = Self.unread(entity, in: readIn); return false }
                         Thread.sleep(forTimeInterval: 0.05)
                     }
                     let read = Self.firstRead(from, entity, entries)
-                    Thread.sleep(forTimeInterval: own ? Self.blindWait(read: read, delay: delay, now: Date().timeIntervalSince1970) : delay)
-                    if own, let why = Self.tooLate(read: read, now: Date().timeIntervalSince1970) { lastAmbiguity = why; return false }
+                    Thread.sleep(forTimeInterval: exact ? Self.blindWait(read: read, delay: delay, now: Date().timeIntervalSince1970) : delay)
+                    if exact, let why = Self.tooLate(read: read, now: Date().timeIntervalSince1970) { lastAmbiguity = why; return false }
                     blindAt = at
                     let asked = Date()
                     tap(at)
-                    tappedAt = Date(); askedAt = asked; newKeyFrom = from
+                    tappedAt = Date(); askedAt = asked; newKeyFrom = from; blindRead = (entity, read)
                     touches.append(Self.span(asked, tappedAt))
                     if step["picture"] as? Bool == true { keepImage(XCUIScreen.main.screenshot().image.cgImage, "after-the-tap-\(currentCase ?? "case")") }
                 } else if let alarm = step["armRuns"] as? String {
@@ -3159,6 +3161,9 @@ final class TapMatrix {
         entries.contains { $0["method"] as? String == "GET" && $0["path"] as? String == "/api/states/\(entity)" && ($0["t"] as? Double ?? 0) >= from }
     }
 
+    /// The words for a blind tap that wasn't made, as nothing said when to (pure, self-tested).
+    static func unread(_ entity: String, in seconds: Double) -> String { "NOT TAPPED: Hearth didn't read \(entity) again in \(Int(seconds)) s" }
+
     /// When Hearth first asked for this entity's own state since then (pure, self-tested).
     static func firstRead(_ from: Double, _ entity: String, _ entries: [[String: Any]]) -> Double? {
         entries.filter { readSince(from, entity, [$0]) }.compactMap { $0["t"] as? Double }.min()
@@ -3364,6 +3369,7 @@ final class TapMatrix {
             + "; from \(times(since.map { [$0.lowerBound, $0.upperBound] })), tapped \(times([tapped.lowerBound, tapped.upperBound])), refused at \(times(refused)), sent at \(times(sent)), intent.start \(times(begun))"
             + (source == .start ? ", provider.start \(times(starts)), provider.done \(times(dones))" : "")
             + (source == .read ? ", the first tap \(times([before.lowerBound, before.upperBound]))" : "")
+            + (blindRead.map { ", tapped blind after the read of \($0.entity) at \($0.at.map { String(format: "%.3f", $0) } ?? "(not known)")" } ?? "")
             + (arm == nil ? "" : ", Hearth's own Arm: \(unproven ?? "proven")")
         NSLog("TAPMATRIX%@", doubleTapMarks ?? "")
         return Self.newKeyFault(want, refused: refused?.count, sent: sent?.count, age: age, from: source, unproven: unproven).map { $0 + (seenNote ?? "") + (doubleTapMarks ?? "") }
@@ -5541,6 +5547,7 @@ final class TapMatrix {
     private var blindAt: CGPoint?, landingFault: String?
     /// From when on the new key could come, when that isn't the tap before (`tapWhenRead`).
     private var newKeyFrom: Double?
+    private var blindRead: (entity: String, at: Double?)?   // the read the last blind tap waited for
     /// The last look of `waitDrawn`: its start, its end, and the word it saw.
     private var oldRoundEnd: Int?   // the log's length at the last old-drawing round's last read
     private var seenDrawnAt: Double?

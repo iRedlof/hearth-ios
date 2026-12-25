@@ -502,8 +502,8 @@ for gid, g in seeds.items():
             if "seen" in s: assert set(s) == {"tapTwice", "apart", "seen"} and s["apart"] == cases.APART and s["seen"] == "Stop Garage" == steps[-1].get("waitDrawn") and gid in ("ws:garage-double-open", "ws:garage-double-close") and steps[i + 2].get("want") == "held", ("only Stop is waited for between two taps", gid, c["row"]); s = {k: v for k, v in s.items() if k != "seen"}
             if "tapTwice" in s: assert set(s) - {"nth", "slots"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "sinceTap" in s: assert gid.startswith("ws:thermo-double-") and s["sinceTap"] is True and steps[i - 1] == {"tap": s["tapWhenRead"][0]} and s["entity"] == cases.HALLWAY, ("only the row that the tap before asks for is tapped blind after a tap", gid, c["row"])
-            if "tapWhenRead" in s: assert set(s) - {"sinceTap", "picture"} == {"tapWhenRead", "entity", "delay"} and ("picture" in s) == (gid == "ws:alarm-own-arm") and ("sinceTap" in s or "stub" in steps[i - 1]) and "newKey" in steps[i + 1], ("a blind tap follows the change it waits for, and is judged at once", gid, c["row"]); s = {"tapWhenRead": s["tapWhenRead"]}
-            if "newKey" in s: assert set(s) == {"newKey", "after", "want", "service"} | ({"said", "entity", "sent", "list", "lands"} if gid.startswith("ws:thermo-double-") else {"arm", "list"} if gid == "ws:alarm-own-arm" else set()) and any(k in steps[i - 1] for k in ("tap", "tapTwice", "tapWhenRead", "times")), ("a new key is judged right after its tap", gid, c["row"]); s = {"newKey": s["newKey"]}
+            if "tapWhenRead" in s: assert set(s) - {"sinceTap", "picture", "fromRead", "readIn"} == {"tapWhenRead", "entity", "delay"} and ("picture" in s) == (gid == "ws:alarm-own-arm") and ("fromRead" in s) == ("readIn" in s) == (gid == "ws:alarm-siren") and ("sinceTap" in s or "stub" in steps[i - 1]) and "newKey" in steps[i + 1], ("a blind tap follows the change it waits for, and is judged at once", gid, c["row"]); s = {"tapWhenRead": s["tapWhenRead"]}
+            if "newKey" in s: assert set(s) == {"newKey", "after", "want", "service"} | ({"said", "entity", "sent", "list", "lands"} if gid.startswith("ws:thermo-double-") else {"arm", "list"} if gid in ("ws:alarm-own-arm", "ws:alarm-siren") else set()) and any(k in steps[i - 1] for k in ("tap", "tapTwice", "tapWhenRead", "times")), ("a new key is judged right after its tap", gid, c["row"]); s = {"newKey": s["newKey"]}
             if "missed" in s:   # what a missed second tap may leave behind is what the case itself lets both taps send
                 e = c["expect"]; now = [e["service"]] if s.get("times") == 2 else []
                 assert gid in ("ws:garage-double-open", "ws:garage-double-close", "ws:garage-double-old") and "tapTwice" in steps[i - 1] and s["missed"] == now and (now or not any("sent" in x and x["sent"] for x in steps)), ("a missed second tap excuses a command", gid, c["row"]); s = {k: v for k, v in s.items() if k != "missed"}
@@ -604,8 +604,8 @@ assert 'mark: step["said"] as? String ?? "STEP key.double-tap \\(action)", entit
 assert judging.index("let why = whyNewKeyFails(") < judging.index('step["list"] as? Bool == true') < judging.index("listSeen += ") < judging.index("if let why { lastAmbiguity = why; return false }"), "the list isn't kept when the tap isn't proven"
 assert "detail + earlyGap + linksCame + listSeen" in engine and engine.count('listSeen = ""') == 2, "the list isn't in the result, or stays for the next one"
 blind = engine[engine.index('step["tapWhenRead"] as? [Any]'):engine.index('step["newKey"] as? String')]
-assert "Self.readsFrom(sinceTap: own, touches: touches, now: " in blind and "let read = Self.firstRead(from, entity, entries)" in blind and "own ? Self.blindWait(read: read, delay: delay, now: " in blind and "tap(" in blind[blind.index("blindWait"):], "the blind tap isn't counted from the read of the tap before"
-assert blind.index("Self.blindWait(") < blind.index("if own, let why = Self.tooLate(read: read, now: ") < blind.index("blindAt = at") < blind.index("                    tap(at)"), "a late second tap is made, or its place isn't kept"
+assert "Self.readsFrom(sinceTap: own, touches: touches, now: " in blind and "let read = Self.firstRead(from, entity, entries)" in blind and "exact ? Self.blindWait(read: read, delay: delay, now: " in blind and "tap(" in blind[blind.index("blindWait"):], "the blind tap isn't counted from the read of the tap before"
+assert blind.index("Self.blindWait(") < blind.index("if exact, let why = Self.tooLate(read: read, now: ") < blind.index("blindAt = at") < blind.index("                    tap(at)"), "a late second tap is made, or its place isn't kept"
 stand = engine[engine.index('step["standIn"] as? String'):engine.index('step["landed"] as? Bool')]
 assert "Self.standInFault(config.stub, read: Self.readSince(launchedAt, entity, entries))" in stand and "lastAmbiguity = why; return false" in stand and "tap(" not in stand, "a home that isn't the stand-in is tapped"
 assert "if let landingFault { lastAmbiguity = landingFault; return false }" in engine and "Self.landing(blindAt, on: labels(in: frame).filter(\\.isButton)" in judging, "nobody looks where the blind tap fell"
@@ -623,6 +623,30 @@ def own_arm_fault(c):
 assert own_arm_fault(own_arm) is None and seeds["ws:alarm-own-arm"]["cases"] == [own_arm], own_arm
 for i, f in enumerate([lambda c, s, at: s.pop(at - 3), lambda c, s, at: s[at].pop("arm"), lambda c, s, at: s[at].pop("list"), lambda c, s, at: s[at - 1].pop("picture"), lambda c, s, at: s[at].update(want="always"), lambda c, s, at: c["expect"].pop("quiet")]):
     assert own_arm_fault(spoilt(own_arm, f)), ("a planted fault passes", i)
+# Disarm while the siren goes, after Hearth's own Arm (QA-463): tapped once, 0.3 s after the garage's read, which only the card's redraw makes.
+siren = next(c for gid, c, _ in fresh if gid == "ws:alarm-siren")
+def siren_fault(c):
+    want = [cases.REST, cases.TAP("Arm home"), {"waitSinceTap": 1.5}, cases.SENT("alarm_control_panel.alarm_arm_home"), {"armRuns": cases.ALARM}, cases.HOUSE(cases.ALARM, "triggered"),
+            {"tapWhenRead": ["Arm home", 0.5], "entity": cases.GARAGE, "delay": 0.3, "fromRead": True, "readIn": 30},
+            {"newKey": "disarm", "after": "drawn", "want": "always", "service": "alarm_control_panel.alarm_disarm", "arm": cases.ALARM, "list": True}]
+    if c["target"]["steps"] != want: return "other steps"
+    if c["expect"] != cases.ONE("alarm_control_panel.alarm_disarm", cases.ALARM, count=1): return "another verdict"
+assert siren_fault(siren) is None and seeds["ws:alarm-siren"]["cases"] == [siren], siren
+for i, f in enumerate([lambda c, s, at: s.pop(at - 3), lambda c, s, at: s.pop(at - 2), lambda c, s, at: s[at - 1].update(entity=cases.ALARM), lambda c, s, at: s[at - 1].update(delay=0.6), lambda c, s, at: s[at - 1].pop("fromRead"), lambda c, s, at: s[at - 1].pop("readIn"),
+                       lambda c, s, at: s[at - 1].update(readIn=60), lambda c, s, at: s.__setitem__(at - 1, {"tap": cases.DISARM}), lambda c, s, at: s[at].update(want="free"), lambda c, s, at: s[at].pop("arm"), lambda c, s, at: c["expect"].pop("count"), lambda c, s, at: c["expect"].update(count=2)]):
+    assert siren_fault(spoilt(siren, f)), ("a planted fault passes", i)
+def siren_unproven(eng):
+    step = eng[eng.index('step["tapWhenRead"] as? [Any]'):eng.index('step["armRuns"] as? String')]; at = [step.find(w) for w in (
+        'step["readIn"] as? Double ?? 12 ', "begun.addingTimeInterval(readIn)", 'let exact = own || step["fromRead"] as? Bool == true', "Self.readSince(from, entity, entries)", "Self.unread(entity, in: readIn); return false", "exact ? Self.blindWait(",
+        "if exact, let why = Self.tooLate(", "                    tap(at)", "blindRead = (entity, read)")]
+    if -1 in at or at != sorted(at): return "the siren's tap"
+    if step.count("tap(at)") != 1: return "another tap"
+    if "case .held, .always: return young ? nil : " not in eng: return "a late Disarm is green"
+    if "blindRead.map {" not in eng: return "the read isn't named in the result"
+assert siren_unproven(engine) is None, siren_unproven(engine)
+for name, old, new in (("12 s", "begun.addingTimeInterval(readIn)", "begun.addingTimeInterval(12)"), ("a longer wait for all", 'step["readIn"] as? Double ?? 12 ', 'step["readIn"] as? Double ?? 30 '), ("no cut-off", "if exact, let why = Self.tooLate(", "if own, let why = Self.tooLate("),
+                       ("counted from when it was noticed", "exact ? Self.blindWait(", "own ? Self.blindWait("), ("a late one green", "case .held, .always: return young ? nil : ", "case .held, .always: return nil ?? "), ("the read not named", "blindRead.map {", "nothing.map {")):
+    assert engine.count(old) == 1 and siren_unproven(engine.replace(old, new)), ("a planted fault passes", name)
 def arm_unproven(eng):
     step = eng[eng.index('step["armRuns"] as? String'):eng.index('step["newKey"] as? String')]
     key = eng[eng.index("    private func whyNewKeyFails("):]; key = key[:key.index("\n    }\n")]

@@ -1010,10 +1010,12 @@ HOUSE = lambda entity, state: STUB(haPatch={entity: {"state": state}})
 AWAY = [*OLD_READING, REST]   # the home out of reach: the panel says "Check again"
 BACK_AS = lambda state: STUB(ha=200, haPatch={ALARM: {"state": state}})
 CHECK = lambda first, second, nth=1: {"tapTwice": "Check again", "apart": APART, "nth": nth, "slots": [first, second]}   # 0 is the header's arrow
-ARMING = [REST, TAP("Arm home"), WAIT_DRAWN(WORKING_ARM_HOME), {"waitSinceTap": 1.5}, SENT("alarm_control_panel.alarm_arm_home")]   # its Arm is out, and the home hasn't confirmed it
-# The same Arm proven by the stub's log alone, whatever the card shows of it (QA-462): sent once and answered, then the alarm read alone, still disarmed.
+# Hearth's own Arm, not confirmed by the home yet, proven by the stub's log alone, whatever the card shows of it (QA-462): sent once and answered, then the alarm read alone, still disarmed.
 OWN_ARM = [REST, TAP("Arm home"), {"waitSinceTap": 1.5}, SENT("alarm_control_panel.alarm_arm_home"), {"armRuns": ALARM}]
 WHEN_READ = {"tapWhenRead": ["Arm home", 0.5], "entity": ALARM, "delay": 0.4}
+# The siren after that Arm: Hearth goes on asking for the alarm alone until the Arm is given up, about 21 s after its tap (QA-463), and only then draws
+# the card again. Only that drawing reads the garage, so its read says when Disarm comes: the tap is made 0.3 s after it, and waits for it up to 30 s.
+WHEN_REDRAWN = {"tapWhenRead": ["Arm home", 0.5], "entity": GARAGE, "delay": 0.3, "fromRead": True, "readIn": 30}
 DOUBLE_TAPS = [
     # (id, method, seed extras, cases)
     ("lock-double-old", "testDoubleTapLock", {"haPatch": unlocked}, [
@@ -1029,7 +1031,7 @@ DOUBLE_TAPS = [
         ("W-ALARM-NEWKEY", flow(*OWN_ARM, HOUSE(ALARM, "armed_home"), dict(WHEN_READ, picture=True), dict(NEWKEY("disarm", "drawn", "held"), arm=ALARM, list=True), WAIT_DRAWN(DISARM)),
          expect("drawn", all=[DISARM], quiet=True))]),
     ("alarm-siren", "testDoubleTapSiren", {}, [
-        ("W-ALARM-NEWKEY", flow(*ARMING, HOUSE(ALARM, "triggered"), WHEN_READ, NEWKEY("disarm", "drawn", "always")),
+        ("W-ALARM-NEWKEY", flow(*OWN_ARM, HOUSE(ALARM, "triggered"), WHEN_REDRAWN, dict(NEWKEY("disarm", "drawn", "always"), arm=ALARM, list=True)),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1))]),
     ("alarm-double-arrow", "testDoubleTapArrow", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
         # The arrow is in no place: the Disarm its read brings goes through at once.
@@ -2563,6 +2565,15 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual([TapMatrix.blindWait(read: 10.25, delay: 0.5, now: 10.5), TapMatrix.blindWait(read: 10, delay: 0.5, now: 11), TapMatrix.blindWait(read: nil, delay: 0.5, now: 11)], [0.25, 0, 0.5], "counted from the read, never less than nothing")
         XCTAssertNil(TapMatrix.tooLate(read: 10, now: 10.25), "in time"); XCTAssertTrue(TapMatrix.tooLate(read: 10, now: 10.45)?.hasPrefix("NOT PROVEN") == true, "past the cut-off")
         XCTAssertTrue(TapMatrix.tooLate(read: nil, now: 10)?.hasPrefix("NOT PROVEN") == true, "no read")
+        // Disarm while the siren goes, after Hearth's own Arm: the garage's read since "triggered" says when the card was drawn again.
+        let itsGarage = "cover.garage_door", drawnAgain = [get(9.9, "/api/states/" + itsGarage), get(12, "/api/states/" + ownPanel), get(28, "/api/states/" + itsGarage), get(29, "/api/states/" + itsGarage)]
+        XCTAssertEqual(TapMatrix.firstRead(10, itsGarage, drawnAgain), 28, "not the one before the siren, nor the alarm's own"); XCTAssertFalse(TapMatrix.readSince(10, itsGarage, Array(drawnAgain.prefix(2))), "no drawing since the siren")
+        XCTAssertEqual([TapMatrix.unread(itsGarage, in: 12), TapMatrix.unread(itsGarage, in: 30)], ["NOT TAPPED: Hearth didn't read cover.garage_door again in 12 s", "NOT TAPPED: Hearth didn't read cover.garage_door again in 30 s"])
+        XCTAssertEqual([newKey(.always, 0, 1, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 0, 1, 0.4...0.95, .start, unproven: ownArm(whole)), newKey(.always, 0, 0, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 0, 1, nil, .start, unproven: ownArm(whole)),
+                        newKey(.always, 0, 1, 0.4...0.85, .start, unproven: ownArm([sentArm(10.5), change(16)]))],
+                       ["ok", "open", "open", "open", "open"], "sent in Disarm's first second; too late; on the old key; no drawing known; that Arm not proven")
+        XCTAssertEqual([newKey(.always, 0, 2, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 1, 0, 0.4...0.85, .start, unproven: ownArm(whole)), newKey(.always, 0, 1, 0.4...0.85, .start, unproven: twoArms)],
+                       ["wrong", "wrong", "wrong"], "two Disarms; Disarm refused while the siren goes; two Arms")
         XCTAssertNil(TapMatrix.standInFault(URL(string: "https://127.0.0.1:18400")!, read: true))
         for (home, read) in [("https://192.0.2.7:8123", true), ("http://127.0.0.1:18400", true), ("https://127.0.0.1.example.com", true), ("https://127.0.0.1:18400", false)] {{
             XCTAssertTrue(TapMatrix.standInFault(URL(string: home)!, read: read)?.hasPrefix("NOT TAPPED") == true, "no stand-in: \\(home), read \\(read)")
