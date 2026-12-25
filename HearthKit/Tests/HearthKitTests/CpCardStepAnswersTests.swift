@@ -117,6 +117,33 @@ struct CpCardStepAnswersTests {
         #expect(try Self.card("ACCEPT_PENDING", step, phase, at: at).keys.allSatisfy { $0.spoken == nil })
     }
 
+    @Test("The Live Activity's Try again says the length too, Lock Screen and island", arguments: End.allCases)
+    func theLiveActivitySaysTheLength(end: End) throws {
+        func keys(_ choice: CpConfirmStep) throws -> [CpCardKey] {
+            let shown = try #require(CpLiveIslandKeysTests.content(CpCardSurfaceParityTests.state("ACCEPT_PENDING")))
+            let answer = CpConfirmAnswer.choose(choice).wire, until = Self.now.addingTimeInterval(20)
+            let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: answer, origin: "origin-x",
+                                                            token: Self.token, until: until))
+            let ended: CpLiveContent
+            if case .failed(let line) = end.send {
+                ended = try #require(cpLiveFailedContent(shown: working, answer: answer, token: Self.token, until: until, line: line))
+            } else {
+                ended = cpLiveDrawn(working, stale: true, now: Self.now.addingTimeInterval(25))
+            }
+            let card = CpCardModel.live(ended, account: nil, now: Self.now).keys
+            #expect(cpLiveIslandKeys(ended, now: Self.now).keys == card)
+            return card
+        }
+        for (minutes, choice) in zip(CP_SNOOZE_CHOICE_MINUTES, Self.snoozes) {
+            let drawn = try keys(choice)
+            #expect(Set(drawn.map(\.title)) == ["Try again", "Not yet"])
+            #expect(drawn.first { $0.title == "Try again" }?.spoken == "Try again, snooze \(minutes) minutes")
+            #expect(drawn.first { $0.title == "Not yet" }?.spoken == nil)
+        }
+        let accept = try keys(.perform("accept"))
+        #expect(accept.count == 2 && accept.allSatisfy { $0.spoken == nil })
+    }
+
     @Test("The first question still offers all three lengths")
     func theQuestionIsUnchanged() throws {
         let card = try Self.card("ACCEPT_PENDING", try Self.opened(.snooze), nil, at: Self.now.addingTimeInterval(2))
