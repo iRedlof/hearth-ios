@@ -786,12 +786,12 @@ public struct HaStateStore: Sendable {
         }
     }
 
-    /// Try again was pressed, or Mode / Fan soon after it: what comes in its place takes no tap for a while, also when
-    /// this one sends nothing. False: this tap itself came too soon after the last, so it does nothing.
-    public func climateKeyTapped(expectedScope: String, now: Date = .now) throws -> Bool {
+    /// Try again or a failure's Check again was pressed, or Mode / Fan soon after it: what comes in its place takes no
+    /// tap for a while, also when this one does nothing, even on a card of another account or thermostat. False: this tap itself came too soon after the last, so it does nothing.
+    public func climateKeyTapped(now: Date = .now) throws -> Bool {
         try locked {
             var stored = try read()
-            guard stored.scope == expectedScope, stored.climateKeyTap?.isTooSoon(at: now) != true else { return false }
+            guard stored.climateKeyTap?.isTooSoon(at: now) != true else { return false }
             stored.climateKeyTap = Self.climateKeyTap(stored, now: now)
             try write(stored)
             return true
@@ -821,7 +821,6 @@ public struct HaStateStore: Sendable {
             guard stored.scope == expectedScope, var operation = stored.climateOperation, operation.key == .checkAgain else { return }
             operation.checkAskedAt = now
             stored.climateOperation = operation
-            if stored.climateKeyTap?.isTooSoon(at: now) != true { stored.climateKeyTap = Self.climateKeyTap(stored, now: now) }
             try write(stored)
         }
     }

@@ -15,8 +15,13 @@ struct WidgetRefreshIntent: AppIntent {
     @Parameter(title: "Widget kind") var kind: String
     @Parameter(title: "Thermostat selection") var thermostatOrigin: String
 
-    init() { kind = ""; thermostatOrigin = "" }
-    init(_ kind: String, thermostatOrigin: String = "") { self.kind = kind; self.thermostatOrigin = thermostatOrigin }
+    /// The Thermostat's key after a failed change, where Fan or Mode comes back; not the header's.
+    @Parameter(title: "After a failed change", default: false) var isFailureKey: Bool
+
+    init() { kind = ""; thermostatOrigin = ""; isFailureKey = false }
+    init(_ kind: String, thermostatOrigin: String = "", isFailureKey: Bool = false) {
+        self.kind = kind; self.thermostatOrigin = thermostatOrigin; self.isFailureKey = isFailureKey
+    }
 
     @MainActor func perform() async throws -> some IntentResult {
         try await WidgetChange.perform(kind: kind.isEmpty ? nil : kind) { try await change() }
@@ -35,6 +40,12 @@ struct WidgetRefreshIntent: AppIntent {
             return .result()
         }
         if kind == "com.rohit.hearth.thermostat" {
+            // Before anything else, also on an old card with nothing left to check: the next quick taps land on Fan or
+            // Mode (QA-469). A second tap here only reads again.
+            if isFailureKey {
+                do { _ = try HaConfigStore.store?.climateKeyTapped() }
+                catch { Self.logger.error("Check again's tap not kept: \(error.localizedDescription, privacy: .public)") }
+            }
             guard let origin = HearthKit.thermostatOrigin(from: thermostatOrigin),
                   let context = HaConfigStore.context(), origin.matches(context) else { return .result() }
             // Not noted, its words only stay until their time is up; the reading goes on.

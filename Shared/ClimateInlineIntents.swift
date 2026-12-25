@@ -43,7 +43,7 @@ struct ClimateInlinePickerIntent: AppIntent {
             revision: revision, selectionRevision: selection.selectionRevision,
             expectedMode: expectedMode.isEmpty ? state.mode : expectedMode, now: .now) else { return .result() }
         if after == .opensQuietly {
-            guard try HaConfigStore.store?.climateKeyTapped(expectedScope: scope) == true else { return .result() }
+            guard try HaConfigStore.store?.climateKeyTapped() == true else { return .result() }
         }
         try ThermostatInlinePickerStore.save(record)
         ThermostatInlinePickerStore.reloadWidget()

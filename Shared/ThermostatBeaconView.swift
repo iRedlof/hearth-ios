@@ -197,7 +197,8 @@ public struct ThermostatBeaconView: View {
             }
             .accessibilityLabel(spoken)
         case .checkAgain:
-            GrownKey(intent: WidgetRefreshIntent(Self.kind, thermostatOrigin: thermostatOriginBinding(snap.evidence?.origin))) {
+            GrownKey(intent: WidgetRefreshIntent(Self.kind, thermostatOrigin: thermostatOriginBinding(snap.evidence?.origin),
+                                                 isFailureKey: true)) {
                 chip(nil, widgetCheckAgain, enabled: true, tint: Color(argb: look.heat))
             }
             .accessibilityLabel("\(widgetCheckAgain), \(snap.name)")

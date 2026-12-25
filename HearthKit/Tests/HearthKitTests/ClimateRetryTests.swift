@@ -371,9 +371,11 @@ struct ClimateRetryTests {
             case .failure:
                 switch drawn.commandKey {
                 case .tryAgain(let id, let action, _):
-                    guard try home.store.climateKeyTapped(expectedScope: context.scope, now: home.now) else { return }
+                    guard try home.store.climateKeyTapped(now: home.now) else { return }
                     try await home.tap(action, retryOf: id, revision: drawn.climateRevision, sendFails: sendFails, after: 0)
-                case .checkAgain: try home.store.noteClimateCheck(expectedScope: context.scope, now: home.now)
+                case .checkAgain:
+                    _ = try home.store.climateKeyTapped(now: home.now)
+                    try home.store.noteClimateCheck(expectedScope: context.scope, now: home.now)
                 case nil: Issue.record("no key")
                 }
             case .fan: try open("fan", context)
@@ -385,7 +387,7 @@ struct ClimateRetryTests {
         private func open(_ kind: String, _ context: HaStoreSnapshot) throws {
             let after = context.climateKeyTap?.opening(kind, at: home.now) ?? .opens
             guard after != .nothing else { return }
-            if after == .opensQuietly { #expect(try home.store.climateKeyTapped(expectedScope: context.scope, now: home.now)) }
+            if after == .opensQuietly { #expect(try home.store.climateKeyTapped(now: home.now)) }
             opened.append(kind); choices = true
         }
     }
@@ -449,15 +451,29 @@ struct ClimateRetryTests {
         #expect(home.sent.count == 1 && place.opened.isEmpty && place.picked == 0)
     }
 
-    @Test("A Try again on an old drawing sends nothing, and still guards what comes in its place")
-    func quickTapsOnAnOldDrawing() async throws {
-        let home = try Home(Self.json(fan: true))
-        try await home.tap("heatUp", sendFails: Self.refusal)
+    @Test("Try again or Check again on an old drawing does nothing, and still guards what comes in its place",
+          arguments: [400, 500], [true, false])
+    func quickTapsOnAnOldDrawing(code: Int, fan: Bool) async throws {
+        let home = try Home(Self.json(fan: fan))
+        try await home.tap("heatUp", sendFails: HaError("no", code: code))
         let place = try Place(home)
-        home.live = Self.json(target: 66, fan: true)
+        #expect((place.drawn.commandKey == .checkAgain) == (code == 500))
+        home.live = Self.json(target: 66, fan: fan)
         try home.read()
         for tap in [2, 2.3, 2.6] { try await place.touch(tap); try place.draw(tap + 0.1) }
         #expect(home.sent.count == 1 && place.opened.isEmpty && place.picked == 0)
+    }
+
+    @Test("After the header's refresh Fan opens at once, with a failure on the card before it or without", arguments: [true, false])
+    func headerRefresh(failed: Bool) async throws {
+        let home = try Home(Self.json(fan: true))
+        if failed { try await home.tap("heatUp", sendFails: URLError(.timedOut)) }
+        try home.store.noteClimateCheck(expectedScope: home.store.snapshot().scope, now: home.now)
+        try home.read()
+        let card = try home.card
+        try home.store.noteThermostatDrawn(card, now: home.now)
+        #expect(card.commandKey == nil && card.controlSlots.contains(.fan))
+        #expect((try home.store.snapshot().climateKeyTap?.opening("fan", at: home.now + 0.5) ?? .opens) == .opens)
     }
 
     @Test("The other key is free, and a clock set back blocks nothing")

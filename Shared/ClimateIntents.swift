@@ -65,7 +65,7 @@ struct ClimateRetryIntent: AppIntent {
     private func change() async throws -> some IntentResult {
         // Before anything else, also when this tap sends nothing: Fan or Mode comes back in this place, and the next
         // quick tap would open it. A double tap ends here.
-        guard !operationID.isEmpty, try HaConfigStore.store?.climateKeyTapped(expectedScope: scope) == true else { return .result() }
+        guard !operationID.isEmpty, try HaConfigStore.store?.climateKeyTapped() == true else { return .result() }
         try await CpPhoneLog.timed("thermostat retry \(action)", surface: CpPhoneLog.here) {
             try await ClimateActionRuntime.perform(scope: scope, entityID: entityID, revision: revision,
                 resumeID: "", action: action, retryOf: operationID, selectionRevision: selectionRevision,
