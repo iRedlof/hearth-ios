@@ -198,7 +198,7 @@ struct ClimateRetryTests {
         }
     }
 
-    // MARK: - How a failure ends (a1d5375's reading of 7c14f0cb)
+    // MARK: - How a failure ends
 
     @Test("Neither message outlives its time, with the thermostat unchanged", arguments: [400, 500])
     func aFailureEnds(code: Int) async throws {
@@ -327,7 +327,7 @@ struct ClimateRetryTests {
         #expect(try WidgetNoOpenSourceTests.source("HearthWidgets/HearthWidgetBundle.swift").contains("thermostatDrawings(now: now,"))
     }
 
-    // MARK: - Quick taps on the key's place (the lead's limit)
+    // MARK: - Quick taps on the key's place open and pick nothing
 
     @Test("Try again, Fan / Mode and their choices ask the store about the tap before, and a drawing is noted")
     func quickTapsAreAsked() throws {
