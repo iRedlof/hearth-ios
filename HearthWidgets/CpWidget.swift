@@ -157,10 +157,10 @@ struct CpProvider: TimelineProvider {
         }
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
-            date >= step.expiresAt ? CpEntry(date: date, snap: card,
-                                             running: runningCommand(at: date), stage: stage)
-                : CpEntry(date: date, snap: card, confirm: step, confirmPhase: CpPendingConfirmStore.phase(step, now: date),
-                          stage: stage)
+            let then = CpPendingConfirmStore.phase(step, now: date)
+            return cpConfirmGivesWay(step, phase: phase, at: date, later: then)
+                ? CpEntry(date: date, snap: card, running: runningCommand(at: date), stage: stage)
+                : CpEntry(date: date, snap: card, confirm: step, confirmPhase: then, stage: stage)
         }
         let reload = cpConfirmSendReloadBy(step, phase: phase, now: now) ?? step.expiresAt
         cpTimelineLog.notice("confirm timeline: step \(String(describing: phase), privacy: .public), reload in \(reload.timeIntervalSince(now), format: .fixed(precision: 1), privacy: .public) s")

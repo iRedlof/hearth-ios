@@ -297,6 +297,13 @@ public func cpConfirmSendRedrawDates(_ record: CpPendingConfirm, phase: CpConfir
     return dates.filter { $0 > now }
 }
 
+/// Whether the step planned for `date` gives way to its card there: it has run out, or its choice turned out to be done
+/// (`later`, its phase then) while it was not waiting for the brain's read. A step that was (`.finding`) stays: the card
+/// under it is still the one from before the command, so it says the read brought nothing (QA-466).
+public func cpConfirmGivesWay(_ record: CpPendingConfirm, phase: CpConfirmSendPhase?, at date: Date, later: CpConfirmSendPhase?) -> Bool {
+    date >= record.expiresAt || (later == .done && phase != .finding)
+}
+
 /// A loading step never sits on a still label (owner, 2026-12-15): its key's ring runs over the
 /// whole wait (`cpConfirmLoadingRing`), and its line says more as the wait grows.
 public enum CpConfirmLoadingLine: Equatable, Sendable {

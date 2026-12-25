@@ -249,6 +249,18 @@ struct CpCardStepAnswersTests {
         }
     }
 
+    @Test("The widget's plan: only a step that waited for the read stays to say it brought nothing")
+    func whatTheTimelinePlans() throws {
+        let (step, phase, _, at) = try Self.confirmed(.accept, "ACCEPT_PENDING", .perform("accept"), after: 1)
+        let dates = cpConfirmSendRedrawDates(step, phase: phase, now: at)
+        #expect(dates == [step.sending.flatMap(cpConfirmFindingEnds), step.expiresAt])
+        #expect(!cpConfirmGivesWay(step, phase: .finding, at: dates[0], later: .done))
+        #expect(cpConfirmGivesWay(step, phase: .finding, at: step.expiresAt, later: .done))
+        // A reading showed what was asked while the step was still loading: the card, which has it, not a line of doubt.
+        #expect(cpConfirmGivesWay(step, phase: .loading, at: dates[0], later: .done))
+        #expect(!cpConfirmGivesWay(step, phase: .loading, at: dates[0], later: .noAnswer))
+    }
+
     @Test("The confirmed word is never drawn before ChargePoint said yes")
     func noConfirmedWordTooEarly() throws {
         for (kind, status) in Self.kinds {
