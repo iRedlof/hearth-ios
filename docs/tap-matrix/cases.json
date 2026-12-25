@@ -29379,6 +29379,9 @@
         "restCard": true
        },
        {
+        "waitDrawn": "Check again Garage"
+       },
+       {
         "stub": {
          "haPatch": {
           "cover.garage_door": {
@@ -29409,6 +29412,13 @@
    "method": "testDoubleTapCheckGarage",
    "ownRead": "^/api/states/alarm_control_panel\\.",
    "seed": {
+    "afterService": {
+     "cover.close_cover": {
+      "cover.garage_door": {
+       "state": "closing"
+      }
+     }
+    },
     "family": "medium",
     "gallery": "Home Alarm",
     "haPatch": {

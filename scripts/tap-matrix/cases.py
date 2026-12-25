@@ -1046,8 +1046,12 @@ DOUBLE_TAPS = [
         ("W-ALARM-NEWKEY", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), REST, HOUSE(LOCK, "locked"), TWICE("Check again Front Door"),
                                 NEWKEY("unlock", "drawn", "held"), WAIT_DRAWN("Unlock Front Door")),
          expect("drawn", all=["Unlock Front Door"], quiet=True))]),
-    ("garage-double-check", "testDoubleTapCheckGarage", {"haPatch": {GARAGE: {"state": "open"}}}, [
-        ("W-ALARM-NEWKEY", flow(TAP("Close Garage"), WAIT(63), SENT("cover.close_cover"), REST, HOUSE(GARAGE, "closed"), TWICE("Check again Garage"),
+    # The garage's Close is answered, and from then on the garage says it is closing (this case's own seed): at the end of its 60 s the card says
+    # "No answer from the garage · Check again". Said "open" by then, it would rightly say "Garage didn't close · Try again" (red, 2026-12-25).
+    # Only once "Check again" is drawn does the garage say closed. If Hearth reads it by itself before the first tap, "Check again" is gone:
+    # red ("target not found") or NOT PROVEN, and no fault of the app.
+    ("garage-double-check", "testDoubleTapCheckGarage", {"haPatch": {GARAGE: {"state": "open"}}, "afterService": {CLOSE: {GARAGE: {"state": "closing"}}}}, [
+        ("W-ALARM-NEWKEY", flow(TAP("Close Garage"), WAIT(63), SENT("cover.close_cover"), REST, WAIT_DRAWN("Check again Garage"), HOUSE(GARAGE, "closed"), TWICE("Check again Garage"),
                                 NEWKEY("open", "drawn", "held"), WAIT_DRAWN("Open Garage")),
          expect("drawn", all=["Open Garage"], quiet=True))]),
 ]
