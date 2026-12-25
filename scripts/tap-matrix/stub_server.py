@@ -781,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(u.query)
             card, asking = (q.get("card") or [None])[0], (q.get("method") or [None])[0]
             return self.reply(200, {kind: blank_taps(key, asking) if kind in DATA["catchers"] else None
-                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps")) if card in (None, kind)})
+                                    for kind, key in (("widget", "widget.blankTaps"), ("chargePoint", "cp.widget.blankTaps"), ("live", "cp.live.blankTaps")) if card in (None, kind)})
         if p == "/_stub/turns":   # Hearth's own count of the taps on a card's "Check again" (RefreshTurns); null: not read
             kind = (parse_qs(u.query).get("kind") or [""])[0]
             if not re.fullmatch(r"com\.rohit\.hearth\.[a-z]+", kind):
@@ -907,7 +907,7 @@ def main():
     ap.add_argument("--data", required=True, help="the -tapMatrixExport folder (ha.json, stages/)")
     ap.add_argument("--log", help="JSONL request log")
     ap.add_argument("--stage", help="the first stage to serve")
-    ap.add_argument("--catchers", default="", help="the cards of this build with a blank-tap count: widget, chargePoint")
+    ap.add_argument("--catchers", default="", help="the cards of this build with a blank-tap count: widget, chargePoint, live")
     ap.add_argument("--udid", help="the run's Simulator (for /_stub/push)")
     args = ap.parse_args()
     DATA["dir"] = args.data

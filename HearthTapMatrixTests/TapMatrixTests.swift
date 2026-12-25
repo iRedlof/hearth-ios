@@ -4555,6 +4555,8 @@ final class TapMatrixTests: XCTestCase {
         let made = [(id: "a#0", at: t0), (id: "a#0", at: later(0.86)), (id: "a#1", at: later(60)), (id: "a#1", at: later(61.86)), (id: "a#1", at: later(65))]
         XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#0"), [0.86]); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#1"), [1.86, 3.14], "its own taps, never the case before's")
         XCTAssertEqual(TapMatrix.tapGaps([made[0]], of: "a#0"), [], "one tap has no gap"); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#2"), [], "no tap, no gap")
+        XCTAssertEqual([TapMatrix.keptCount(was: 3, now: 3), TapMatrix.keptCount(was: 3, now: 4), TapMatrix.keptCount(was: 3, now: 2), TapMatrix.keptCount(was: -1, now: -1)], [true, false, false, false], "a key's tap leaves the Island's count")
+        XCTAssertEqual([TapMatrix.untilPicture(posted: t0, now: later(40)), TapMatrix.untilPicture(posted: t0, now: later(45.5)), TapMatrix.untilPicture(posted: nil, now: t0)], [5, nil, nil], "the picture's time counts from the stage's start")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's
         // start) or too low (from the first look) blames nobody in that direction.
@@ -6687,6 +6689,18 @@ final class TapMatrixTests: XCTestCase {
     func testNearChargePointClockDone() throws { try run("testNearChargePointClockDone") }
     func testNearChargePointClockUnplugged() throws { try run("testNearChargePointClockUnplugged") }
     func testNearChargePointKeepRing() throws { try run("testNearChargePointKeepRing") }
+    func testNearChargePointIslandCameraAcross1() throws { try run("testNearChargePointIslandCameraAcross1") }
+    func testNearChargePointIslandCameraAcross2() throws { try run("testNearChargePointIslandCameraAcross2") }
+    func testNearChargePointIslandCameraAcross3() throws { try run("testNearChargePointIslandCameraAcross3") }
+    func testNearChargePointIslandCameraDown() throws { try run("testNearChargePointIslandCameraDown") }
+    func testNearChargePointIslandCameraPoints() throws { try run("testNearChargePointIslandCameraPoints") }
+    func testNearChargePointIslandCameraEdges() throws { try run("testNearChargePointIslandCameraEdges") }
+    func testNearChargePointIslandCameraNoClock() throws { try run("testNearChargePointIslandCameraNoClock") }
+    func testNearChargePointIslandCameraWords() throws { try run("testNearChargePointIslandCameraWords") }
+    func testIslandPictures1() throws { try run("testIslandPictures1") }
+    func testIslandPictures2() throws { try run("testIslandPictures2") }
+    func testIslandPictures3() throws { try run("testIslandPictures3") }
+    func testIslandPictures4() throws { try run("testIslandPictures4") }
     func testNearChargePointIslandLeave() throws { try run("testNearChargePointIslandLeave") }
     func testNearChargePointIslandAccept() throws { try run("testNearChargePointIslandAccept") }
     func testNearChargePointIslandTapAgain() throws { try run("testNearChargePointIslandTapAgain") }

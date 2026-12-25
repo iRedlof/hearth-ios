@@ -112,6 +112,7 @@ stub)
   catchers=""; for c in widget:WidgetTapCatcher chargePoint:CpWidgetTapCatcher; do
     grep -qs 'blankTaps"' "$here/../../Shared/${c#*:}.swift" && catchers="$catchers,${c%%:*}"
   done
+  grep -qs '"cp.live.blankTaps"' "$here/../../Shared/CpWidgetTapCatcher.swift" && catchers="$catchers,live"   # the open Island's own (QA-426)
   port=$(( 18400 + RANDOM % 400 ))
   cat "$evidence/stub-log.jsonl" 2>/dev/null | wc -l | tr -d ' ' > "$work/stop.mark"   # stop_rule.py reads on from here
   nohup python3 -I "$here/stub_server.py" --port "$port" --cert "$certs/server.pem" --key "$certs/server.key" \

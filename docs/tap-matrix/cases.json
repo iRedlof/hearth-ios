@@ -21997,6 +21997,7 @@
       "outcome": "step"
      },
      "id": "di:04-offer#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22073,6 +22074,7 @@
       "outcome": "step"
      },
      "id": "di:04-offer#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22085,6 +22087,7 @@
       "outcome": "sends"
      },
      "id": "di:04-offer#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22109,6 +22112,7 @@
       "outcome": "closes"
      },
      "id": "di:04-offer#5",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22132,6 +22136,7 @@
       "outcome": "sends"
      },
      "id": "di:04-offer#6",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22155,6 +22160,7 @@
       "outcome": "sends"
      },
      "id": "di:04-offer#7",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22178,6 +22184,7 @@
       "outcome": "sends"
      },
      "id": "di:04-offer#8",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22202,6 +22209,7 @@
       "outcome": "closes"
      },
      "id": "di:04-offer#9",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22299,6 +22307,7 @@
       "outcome": "step"
      },
      "id": "di:19-snoozed#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22314,6 +22323,7 @@
       "outcome": "step"
      },
      "id": "di:19-snoozed#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22326,6 +22336,7 @@
       "outcome": "sends"
      },
      "id": "di:19-snoozed#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22350,6 +22361,7 @@
       "outcome": "closes"
      },
      "id": "di:19-snoozed#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22372,6 +22384,7 @@
       "outcome": "sends"
      },
      "id": "di:19-snoozed#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22396,6 +22409,7 @@
       "outcome": "closes"
      },
      "id": "di:19-snoozed#5",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22608,6 +22622,7 @@
       "outcome": "step"
      },
      "id": "di:07-offer-no-snoozes#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22623,6 +22638,7 @@
       "outcome": "step"
      },
      "id": "di:07-offer-no-snoozes#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22635,6 +22651,7 @@
       "outcome": "sends"
      },
      "id": "di:07-offer-no-snoozes#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22659,6 +22676,7 @@
       "outcome": "closes"
      },
      "id": "di:07-offer-no-snoozes#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22681,6 +22699,7 @@
       "outcome": "sends"
      },
      "id": "di:07-offer-no-snoozes#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22705,6 +22724,7 @@
       "outcome": "closes"
      },
      "id": "di:07-offer-no-snoozes#5",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22799,6 +22819,7 @@
       "outcome": "sends"
      },
      "id": "di:21-not-charging#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22814,6 +22835,7 @@
       "outcome": "step"
      },
      "id": "di:21-not-charging#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -22826,6 +22848,7 @@
       "outcome": "sends"
      },
      "id": "di:21-not-charging#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22847,6 +22870,7 @@
       "outcome": "closes"
      },
      "id": "di:21-not-charging#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -22954,6 +22978,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:27-complete#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23040,6 +23065,7 @@
       "outcome": "step"
      },
      "id": "di:05-offer-auto-off#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23057,6 +23083,7 @@
       "outcome": "step"
      },
      "id": "di:05-offer-auto-off#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23069,6 +23096,7 @@
       "outcome": "sends"
      },
      "id": "di:05-offer-auto-off#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23093,6 +23121,7 @@
       "outcome": "closes"
      },
      "id": "di:05-offer-auto-off#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23116,6 +23145,7 @@
       "outcome": "sends"
      },
      "id": "di:05-offer-auto-off#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23139,6 +23169,7 @@
       "outcome": "sends"
      },
      "id": "di:05-offer-auto-off#5",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23162,6 +23193,7 @@
       "outcome": "sends"
      },
      "id": "di:05-offer-auto-off#6",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23186,6 +23218,7 @@
       "outcome": "closes"
      },
      "id": "di:05-offer-auto-off#7",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23293,6 +23326,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:18-offer-time-up#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23308,6 +23342,7 @@
       "outcome": "step"
      },
      "id": "di:18-offer-time-up#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23320,6 +23355,7 @@
       "outcome": "sends"
      },
      "id": "di:18-offer-time-up#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23344,6 +23380,7 @@
       "outcome": "closes"
      },
      "id": "di:18-offer-time-up#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23443,6 +23480,7 @@
       "outcome": "step"
      },
      "id": "di:10-offer-excluded#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23456,6 +23494,7 @@
       "outcome": "sends"
      },
      "id": "di:10-offer-excluded#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23479,6 +23518,7 @@
       "outcome": "sends"
      },
      "id": "di:10-offer-excluded#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23502,6 +23542,7 @@
       "outcome": "sends"
      },
      "id": "di:10-offer-excluded#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23526,6 +23567,7 @@
       "outcome": "closes"
      },
      "id": "di:10-offer-excluded#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23632,6 +23674,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:20-on-hold#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23649,6 +23692,7 @@
       "outcome": "step"
      },
      "id": "di:20-on-hold#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23662,6 +23706,7 @@
       "outcome": "sends"
      },
      "id": "di:20-on-hold#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23685,6 +23730,7 @@
       "outcome": "sends"
      },
      "id": "di:20-on-hold#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23708,6 +23754,7 @@
       "outcome": "sends"
      },
      "id": "di:20-on-hold#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23732,6 +23779,7 @@
       "outcome": "closes"
      },
      "id": "di:20-on-hold#5",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23825,6 +23873,7 @@
       "outcome": "reads"
      },
      "id": "di:X-offer-no-deadline#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23840,6 +23889,7 @@
       "outcome": "step"
      },
      "id": "di:X-offer-no-deadline#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23854,6 +23904,7 @@
       "outcome": "closes"
      },
      "id": "di:X-offer-no-deadline#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23876,6 +23927,7 @@
       "outcome": "sends"
      },
      "id": "di:X-offer-no-deadline#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -23975,6 +24027,7 @@
       "outcome": "step"
      },
      "id": "di:X-snooze-now#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -23990,6 +24043,7 @@
       "outcome": "step"
      },
      "id": "di:X-snooze-now#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24003,6 +24057,7 @@
       "outcome": "sends"
      },
      "id": "di:X-snooze-now#2",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -24026,6 +24081,7 @@
       "outcome": "sends"
      },
      "id": "di:X-snooze-now#3",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -24049,6 +24105,7 @@
       "outcome": "sends"
      },
      "id": "di:X-snooze-now#4",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -24073,6 +24130,7 @@
       "outcome": "closes"
      },
      "id": "di:X-snooze-now#5",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -24095,6 +24153,7 @@
       "outcome": "sends"
      },
      "id": "di:X-snooze-now#6",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -24119,6 +24178,7 @@
       "outcome": "closes"
      },
      "id": "di:X-snooze-now#7",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "flow",
@@ -24216,6 +24276,7 @@
       "outcome": "step"
      },
      "id": "di:04-offer-check-failed#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24233,6 +24294,7 @@
       "outcome": "step"
      },
      "id": "di:04-offer-check-failed#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24262,6 +24324,7 @@
       "outcome": "step"
      },
      "id": "di:06-offer-shared-busy#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24279,6 +24342,7 @@
       "outcome": "step"
      },
      "id": "di:06-offer-shared-busy#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24308,6 +24372,7 @@
       "outcome": "step"
      },
      "id": "di:08-offer-snoozes-unknown#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24325,6 +24390,7 @@
       "outcome": "step"
      },
      "id": "di:08-offer-snoozes-unknown#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24354,6 +24420,7 @@
       "outcome": "step"
      },
      "id": "di:09-offer-no-level#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24371,6 +24438,7 @@
       "outcome": "step"
      },
      "id": "di:09-offer-no-level#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24397,6 +24465,7 @@
       "outcome": "sends"
      },
      "id": "di:22-unplugged#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24412,6 +24481,7 @@
       "outcome": "step"
      },
      "id": "di:22-unplugged#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24451,6 +24521,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:28-overdue#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24489,6 +24560,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:X-hold-up#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24504,6 +24576,7 @@
       "outcome": "step"
      },
      "id": "di:X-hold-up#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24543,6 +24616,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:X-prompt-up#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24581,6 +24655,7 @@
       "outcome": "openAppKey"
      },
      "id": "di:X-snooze-up#0",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -24596,6 +24671,7 @@
       "outcome": "step"
      },
      "id": "di:X-snooze-up#1",
+     "keysOnly": true,
      "row": "DI-X-KEYS",
      "target": {
       "kind": "key",
@@ -56272,6 +56348,1851 @@
     "stage": "21-not-charging"
    },
    "surface": "cp-widget"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          195,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          207,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          189,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          213,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          183,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#5",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          219,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#6",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          177,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#7",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          225,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross1#8",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          171,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCameraAcross1",
+   "method": "testNearChargePointIslandCameraAcross1",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          231,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          165,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          237,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          159,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          243,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#5",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          153,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#6",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          249,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#7",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          147,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross2#8",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          255,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCameraAcross2",
+   "method": "testNearChargePointIslandCameraAcross2",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          141,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          261,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          135,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          267,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          129,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#5",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          273,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#6",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          123,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraAcross3#7",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          279,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCameraAcross3",
+   "method": "testNearChargePointIslandCameraAcross3",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          20
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          26
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          38
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          44
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#5",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          50
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#6",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          56
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraDown#7",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          62
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCameraDown",
+   "method": "testNearChargePointIslandCameraDown",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          144,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          258,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          169,
+          36
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          232,
+          36
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          18
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#5",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          48
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#6",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          61
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraPoints#7",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          159,
+          26
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCameraPoints",
+   "method": "testNearChargePointIslandCameraPoints",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraEdges#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "top": [
+          201,
+          1
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraEdges#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "right": 0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraEdges#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "right": 1
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Accept now",
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-04-offer:IslandCameraEdges#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "top": [
+          201,
+          -2
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-04-offer:IslandCameraEdges",
+   "method": "testNearChargePointIslandCameraEdges",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Check again",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-X-offer-no-deadline:IslandCameraNoClock#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          20
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Check again",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-X-offer-no-deadline:IslandCameraNoClock#1",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Check again",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-X-offer-no-deadline:IslandCameraNoClock#2",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          201,
+          46
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Check again",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-X-offer-no-deadline:IslandCameraNoClock#3",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          144,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "expect": {
+      "all": [
+       "Check again",
+       "Leave"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-X-offer-no-deadline:IslandCameraNoClock#4",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          258,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-X-offer-no-deadline:IslandCameraNoClock",
+   "method": "testNearChargePointIslandCameraNoClock",
+   "proofOnly": true,
+   "seed": {
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Snooze"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-10-offer-excluded:IslandCameraWords#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          258,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-10-offer-excluded:IslandCameraWords",
+   "method": "testNearChargePointIslandCameraWords",
+   "proofOnly": true,
+   "seed": {
+    "stage": "10-offer-excluded"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "In line"
+      ],
+      "outcome": "busy"
+     },
+     "id": "near:ChargePoint-02-in-line:IslandCameraWords#0",
+     "row": "DI-X-ALL-BLANK",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "wait": 5
+       },
+       {
+        "tapSpot": {
+         "live": true,
+         "screen": [
+          258,
+          32
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "id": "near:ChargePoint-02-in-line:IslandCameraWords",
+   "method": "testNearChargePointIslandCameraWords",
+   "proofOnly": true,
+   "seed": {
+    "stage": "02-in-line"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:02-in-line:picture",
+   "method": "testIslandPictures1",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "02-in-line"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:04-offer:picture",
+   "method": "testIslandPictures1",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:05-offer-auto-off:picture",
+   "method": "testIslandPictures1",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "05-offer-auto-off"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:07-offer-no-snoozes:picture",
+   "method": "testIslandPictures1",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "07-offer-no-snoozes"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:10-offer-excluded:picture",
+   "method": "testIslandPictures1",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "10-offer-excluded"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:18-offer-time-up:picture",
+   "method": "testIslandPictures1",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "18-offer-time-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:19-snoozed:picture",
+   "method": "testIslandPictures2",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "19-snoozed"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:20-on-hold:picture",
+   "method": "testIslandPictures2",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "20-on-hold"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:21-not-charging:picture",
+   "method": "testIslandPictures2",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "21-not-charging"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:23-charging:picture",
+   "method": "testIslandPictures2",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "cardFrom": "20-on-hold",
+    "cardKeys": [
+     "Stop"
+    ],
+    "cardNot": [
+     "Accept",
+     "Accept now",
+     "Check again",
+     "I'm done",
+     "Keep charging",
+     "Leave",
+     "Open app",
+     "Rejoin",
+     "Sign in",
+     "Snooze",
+     "Snooze now"
+    ],
+    "stage": "23-charging"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:27-complete:picture",
+   "method": "testIslandPictures2",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "27-complete"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:X-offer-no-deadline:picture",
+   "method": "testIslandPictures2",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "X-offer-no-deadline"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:X-snooze-now:picture",
+   "method": "testIslandPictures3",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "X-snooze-now"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:04-offer-check-failed:picture",
+   "method": "testIslandPictures3",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer-check-failed"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:06-offer-shared-busy:picture",
+   "method": "testIslandPictures3",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "06-offer-shared-busy"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:08-offer-snoozes-unknown:picture",
+   "method": "testIslandPictures3",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "08-offer-snoozes-unknown"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:09-offer-no-level:picture",
+   "method": "testIslandPictures3",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "09-offer-no-level"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:22-unplugged:picture",
+   "method": "testIslandPictures3",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "22-unplugged"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:28-overdue:picture",
+   "method": "testIslandPictures4",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "28-overdue"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:X-hold-up:picture",
+   "method": "testIslandPictures4",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "X-hold-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:X-prompt-up:picture",
+   "method": "testIslandPictures4",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "X-prompt-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:X-snooze-up:picture",
+   "method": "testIslandPictures4",
+   "picture": "",
+   "proofOnly": true,
+   "seed": {
+    "stage": "X-snooze-up"
+   },
+   "surface": "cp-island"
+  },
+  {
+   "cases": [],
+   "id": "di:04-offer:picture:step",
+   "method": "testIslandPictures4",
+   "picture": "Accept now",
+   "proofOnly": true,
+   "seed": {
+    "stage": "04-offer"
+   },
+   "surface": "cp-island"
   },
   {
    "cases": [

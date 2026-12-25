@@ -1424,12 +1424,31 @@ assert all(c["target"]["steps"] == [*word["cases"][0]["target"]["steps"][:-1], {
 ringTap = eng[eng.index('step["tapWorking"]'):eng.index('step["mark"]', eng.index('step["tapWorking"]'))]
 assert ringTap.index("isWorkingWord(words[0].text, of: word)") < ringTap.index('step["leftOf"]') < ringTap.index("Self.marked(") < ringTap.index("tap(at)"), "the ring is tapped only beside its own word, with a picture of the spot"
 # ChargePoint's moving and waiting parts: proof runs only; an open question is proven open before the tap, and stays.
-spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", [])) and g["method"] != "testNearChargePointIslandCamera"]
+spots = [g for g in near if any("tapSpot" in s for c in g["cases"] for s in c["target"].get("steps", [])) and not g["method"].startswith("testNearChargePointIslandCamera")]
 # The gap around the open Island's camera (QA-426): twice left of it, once right, once below, and one look without a tap: that one shows what stays by itself.
 camera = [g for g in near if g["method"] == "testNearChargePointIslandCamera"]
 assert len(camera) == 1 and camera[0]["surface"] == "cp-island" and camera[0]["seed"]["stage"] == "04-offer"
 assert [[s["tapSpot"]["card"] for s in c["target"]["steps"] if "tapSpot" in s] for c in camera[0]["cases"]] == [[[155, 22]], [[155, 22]], [[219, 22]], [[186, 76]], []], "the camera's gap"
 assert all(c["expect"] == {"outcome": "busy", "all": ["Accept now", "Snooze"]} for c in camera[0]["cases"]), "a tap beside the camera does nothing, and the offer stays"
+# QA-426's trial: every point counted by the Island's own count, none declares a command, the walk is 6 pt fine, and the asked points are all there.
+trial = [g for g in near if g["method"].startswith("testNearChargePointIslandCamera") and g not in camera]
+def camera_fault(g):
+    for c in g["cases"]:
+        s = c["target"]["steps"]; at = s[-1].get("tapSpot", {})
+        if s[:-1] != [{"wait": 5.0}] and s[:-1] != [{"wait": 5}] or at.get("live") is not True or len(set(at) - {"live"}) != 1: return "not one counted spot on a freshly opened Island"
+        if c["expect"].get("outcome") != "busy" or not c["expect"].get("all") or set(c["expect"]) != {"outcome", "all"}: return "more than nothing is expected"
+    if len(g["cases"]) > 9 or g["surface"] != "cp-island" or g.get("proofOnly") is not True: return "too long, or in the full run"
+assert len(trial) == 9 and [camera_fault(g) for g in trial] == [None] * 9, [(g["id"], camera_fault(g)) for g in trial]
+for change in (lambda g: g["cases"][0]["target"]["steps"][-1]["tapSpot"].pop("live"), lambda g: g["cases"][0]["target"]["steps"].pop(0), lambda g: g["cases"][0]["expect"].update(command="checkPlugs"), lambda g: g.pop("proofOnly")):
+    bad = json.loads(json.dumps(trial[0])); change(bad); assert camera_fault(bad), "a planted fault passes"
+points = {(g["seed"]["stage"], *s["tapSpot"]["screen"]) for g in trial for c in g["cases"] for s in c["target"]["steps"] if "screen" in s.get("tapSpot", {})}
+assert {("04-offer", 201 + 6 * n, 32) for n in range(-13, 14)} | {("04-offer", *p) for p in ((144, 32), (258, 32), (169, 36), (232, 36), (201, 18), (201, 48), (201, 61), (159, 26))} | {("X-offer-no-deadline", *p) for p in ((201, 20), (201, 32), (201, 46), (144, 32), (258, 32))} | {(sid, 258, 32) for sid in ("10-offer-excluded", "02-in-line")} <= points, points
+pictures = [g for g in groups if "picture" in g]
+assert len(pictures) == 23 and len({g["seed"]["stage"] for g in pictures}) == 22 and [g["seed"]["stage"] for g in pictures if g["picture"]] == ["04-offer"] and all(g["cases"] == [] and g["proofOnly"] for g in pictures)
+assert all(sum(2 if "cardFrom" in g["seed"] else 1 for g in pictures if g["method"] == m) <= 12 for m in {g["method"] for g in pictures}), "a picture method needs more than its 12 launches"
+counted = [c for g in groups for c in g["cases"] if c.get("keysOnly")]
+assert counted and all(not re.search("tapText|early|tapPoint|tapSpot|working", json.dumps(c["target"]), re.I) for c in counted), "a tap that the catcher may take is counted as a key's"
+assert '("live", "cp.live.blankTaps")' in open("scripts/tap-matrix/stub_server.py", encoding="utf-8").read() and 'liveCountKey = "cp.live.blankTaps"' in swift["Shared/CpWidgetTapCatcher.swift"], "the Island's count has another name"
 # A Live Activity card without a time limit stays the same card when it is seeded again (QA-182): nothing taps Leave or Snooze after a case that sent, and a
 # command that fails or is lost is its method's only case. Every other card is a new offer: made anew after each case that sends.
 for m in {g["method"] for g in groups if g["surface"] in ("cp-lock", "cp-island") and g["seed"].get("stage") in cases.NO_LIMIT}:

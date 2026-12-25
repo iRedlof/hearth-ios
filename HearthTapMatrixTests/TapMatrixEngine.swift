@@ -423,7 +423,7 @@ final class TapMatrix {
         if let overlay = systemOverlay() {
             return record(gid: gid, row: row, target: describe(target), pass: false, detail: "OVERLAY: \(overlay); no tap judged under it")
         }
-        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
+        markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; liveCounted = false; islandOutside = false; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
         doubleTapGap = nil   // a case that ended before its verdict left its own (2026-12-24: "0.89 s apart" of the case before)
         touches = []; newKeyFrom = nil; seenDrawnAt = nil; seenFrom = nil; seenWord = nil; doubleTapMarks = nil
@@ -718,7 +718,8 @@ final class TapMatrix {
                 } else if let spot = step["tapSpot"] as? [String: Any] {
                     // A point on what moves or waits near a key (ChargePoint): given from the card's corner, over a key, or on the countdown's last digit.
                     let items = labels(in: frame), at: CGPoint
-                    if let p = spot["card"] as? [Double], p.count == 2 {
+                    if let p = spot["screen"] as? [Double], p.count == 2 { at = CGPoint(x: p[0], y: p[1]) }
+                    else if let p = spot["card"] as? [Double], p.count == 2 {
                         at = CGPoint(x: frame.minX + p[0], y: frame.minY + p[1])
                         if spot["clock"] as? Bool == true {   // the point is only worth a tap on the running countdown itself
                             let clocks = items.filter { !$0.isButton && Self.isCountdown($0.label) }
@@ -731,6 +732,12 @@ final class TapMatrix {
                         let keys = items.filter { $0.isButton && $0.label == over }
                         guard keys.count == 1 else { lastAmbiguity = "\(keys.count) keys '\(over)' are drawn"; return false }
                         at = CGPoint(x: keys[0].frame.minX + keys[0].frame.width * along, y: keys[0].frame.minY - up)
+                    } else if let top = spot["top"] as? [Double], top.count == 2 {   // QA-426: x on the screen, and how far under the Island's measured top edge (less than 0: above it)
+                        at = CGPoint(x: top[0], y: frame.minY + top[1]); islandOutside = top[1] < 0
+                    } else if let n = spot["right"] as? Int {   // the middle of the n-th text right of the camera, from the top
+                        let texts = items.filter { !$0.isButton && $0.frame.minX > 258 && $0.frame.maxY < frame.minY + 75 }.sorted { $0.frame.minY < $1.frame.minY }
+                        guard texts.indices.contains(n) else { lastAmbiguity = "NOT TAPPED: \(texts.count) texts are drawn right of the camera: \(texts.map { "'\($0.label)' \($0.frame)" })"; return false }
+                        at = CGPoint(x: texts[n].frame.midX, y: texts[n].frame.midY)
                     } else if spot["digit"] as? Bool == true {
                         let clocks = items.filter { !$0.isButton && Self.isCountdown($0.label) }
                         guard clocks.count == 1 else { lastAmbiguity = "\(clocks.count) countdowns are drawn"; return false }
@@ -741,13 +748,19 @@ final class TapMatrix {
                         guard let was = blankTaps(), was >= 0 else { lastAmbiguity = "NOT TAPPED: the catcher's count can't be read"; return false }
                         flowBlankTaps = was
                     }
+                    if spot["live"] as? Bool == true {   // the Island's own count: exactly one more after a tap that nothing else takes
+                        guard onIsland else { lastAmbiguity = "NOT TAPPED: only the open Island has this count"; return false }
+                        liveCounted = true
+                        guard let was = blankTaps(), was >= 0 else { lastAmbiguity = "NOT TAPPED: the Island's count can't be read"; return false }
+                        flowBlankTaps = was
+                    }
                     // The screen just before the tap, the point marked: nothing else shows that it is on the bar (3 pt high, no element) or the digit.
                     guard let shown = Self.marked(XCUIScreen.main.screenshot().image, at: at) else { lastAmbiguity = "NOT TAPPED: no picture of the spot"; return false }
                     guard let id = currentCase else { lastAmbiguity = "NOT TAPPED: a spot outside a case"; return false }
                     // An earlier run on this Simulator may have left one: this tap's gets the next free name, and none is ever written over.
                     let name = (1...).lazy.map { Self.spotName(id, $0) }.first { !FileManager.default.fileExists(atPath: Render.outputDir.appendingPathComponent($0).path) } ?? ""
                     do { try shown.write(to: Render.outputDir.appendingPathComponent(name), options: .withoutOverwriting) } catch { lastAmbiguity = "NOT TAPPED: the spot's picture wasn't saved: \(error)"; return false }
-                    NSLog("TAPMATRIX-SPOT %@", "\(at) of \(frame), \(spot), picture \(name)")
+                    NSLog("TAPMATRIX-SPOT %@", "screen \(at), \(CGPoint(x: at.x - frame.minX, y: at.y - frame.minY)) from the corner of \(frame), \(spot), picture \(name)")
                     tap(at)
                 } else if let wait = step["tapWaiting"] as? [String: Any] {
                     // An element's middle, then a point `inside` its `side` while its command waits: it may be no key by then,
@@ -1491,6 +1504,9 @@ final class TapMatrix {
     /// The catcher's count just before a flow's tap beside a live key (`tapTextNear`); nil: no such tap in this
     /// case, or a build without a catcher.
     private var flowBlankTaps: Int?
+    /// The open Island's catcher has a count too (`cp.live.blankTaps`, QA-426): asked only by a spot that names it, and around a key's case.
+    private var liveCounted = false
+    private func liveTaps() -> Int { liveCounted = true; defer { liveCounted = false }; return blankTaps() ?? -1 }
     /// The same just before a flow's tap on an element that waits (`tapWaiting`): that tap is the catcher's, and nothing more is sent.
     private var waitingBlankTaps: Int?
     private var waitingTaps = 1
@@ -2558,7 +2574,7 @@ final class TapMatrix {
     /// This method's own mark: under it the stub keeps where the App Group is, and never for the next method.
     private var methodMark = UUID().uuidString
     private func blankTaps() -> Int? {
-        guard let kind = catcher else { return nil }
+        guard let kind = catcher ?? (liveCounted ? "live" : nil) else { return nil }
         guard let answer = stubGet("/_stub/blank-taps?card=\(kind)&method=\(methodMark)") else { return -1 }
         guard let count = answer[kind] as? Int else { return answer[kind] is NSNull ? nil : -1 }
         return count
@@ -4489,7 +4505,7 @@ final class TapMatrix {
         let marks = [Self.site] + (group["cases"] as? [[String: Any]] ?? []).compactMap { c -> String? in
             let t = c["target"] as? [String: Any] ?? [:]
             return t["label"] as? String ?? (t["steps"] as? [[String: Any]])?.first?["tap"] as? String
-        }
+        } + (group["picture"] == nil ? [] : [""])   // a picture is of any stage: its list says what was drawn
         let expand = { () -> CGRect? in
             self.home()
             self.coordinate(self.islandPoint).press(forDuration: 1.2)
@@ -4505,6 +4521,7 @@ final class TapMatrix {
             } while Date() < deadline
             return nil
         }
+        if let step = group["picture"] as? String { return pictureOfIsland(gid: gid, step: step, expand: expand) }
         guard let frame = expand() else { return record(gid: gid, row: "*", target: "expand", pass: false, detail: "the island didn't expand") }
         // The island animates (its time bar), so no pixel base: steps are judged by their drawn words.
         let base = ""
@@ -4524,14 +4541,61 @@ final class TapMatrix {
                 record(gid: gid, row: c["row"] as? String ?? "?", target: "seed", pass: false, detail: "SETUP: the stage wasn't seeded again after the last case's command"); continue
             }
             used = Self.sendsCommand(c)
+            let id = currentCase ?? "?", counted = c["keysOnly"] as? Bool == true, was = counted ? liveTaps() : 0
             _ = expand()
             runCase(c, gid: gid, frame: { frame }, base: "", reseed: reseed)
+            if counted {   // a key's tap is the key's: the catcher around it took none
+                let now = liveTaps()
+                write(gid: gid, row: "DI-X-ALL-BLANK", target: "count around \(id)", result: Self.keptCount(was: was, now: now) ? "passed" : "failed", detail: "the Island's catcher took \(was) → \(now)")
+            }
         }
         if let rules = (group["discover"] as? [String: Any])?["rules"] as? [[String: Any]] {
             guard stageShown else { return record(gid: gid, row: "DISCOVERY", target: "keys", pass: false, detail: Self.notShown) }
             _ = expand()
             discover(rules: rules, gid: gid, frame: { frame }, base: base, skip: [], reseed: { _ = expand() })
         }
+        home()
+    }
+
+    /// The Island's catcher took nothing (pure, self-tested); an unread count proves nothing.
+    static func keptCount(was: Int, now: Int) -> Bool { was >= 0 && now == was }
+
+    /// How long until the picture is due (pure, self-tested), counted from the stage's own start, so its clock says the same each time; nil: too late.
+    static func untilPicture(posted: Date?, now: Date) -> TimeInterval? {
+        guard let posted else { return nil }
+        let left = posted.addingTimeInterval(pictureAt).timeIntervalSince(now)
+        return left >= 0 ? left : nil
+    }
+    static let pictureAt: TimeInterval = 45
+
+    /// The open Island `pictureAt` s after its stage began, with its list (QA-426, compare_island.py). `step`: the key that opens a step first; "": none.
+    private func pictureOfIsland(gid: String, step: String, expand: () -> CGRect?) {
+        func fail(_ why: String) { record(gid: gid, row: "*", target: "picture", pass: false, detail: why) }
+        guard stageShown else { return fail(Self.notShown) }
+        let lead: TimeInterval = step.isEmpty ? 12 : 15   // a step closes by itself after 10 s, so it is opened late, but in time
+        guard let early = Self.untilPicture(posted: stagePostedAt, now: Date()), early > lead else { return fail("TIMING: the picture's time is over before the Island is open") }
+        Thread.sleep(forTimeInterval: early - lead)
+        guard let frame = expand() else { return fail("the island didn't expand") }
+        if !step.isEmpty {
+            let keys = labels(in: frame).filter { $0.isButton && $0.label == step }
+            guard keys.count == 1 else { return fail("\(keys.count) keys '\(step)' are drawn") }
+            tap(CGPoint(x: keys[0].frame.midX, y: keys[0].frame.midY))
+            if let islandFault { return fail(islandFault) }
+        }
+        guard let left = Self.untilPicture(posted: stagePostedAt, now: Date()) else { return fail("TIMING: the picture's time was over") }
+        Thread.sleep(forTimeInterval: left)
+        let taken = Date(), picture = islandPicture(), items = labels(in: frame)
+        guard let picture, let island = IslandPicture.shape(in: picture), let image = picture.image, let png = UIImage(cgImage: image).pngData() else { return fail("the Island isn't open in the picture") }
+        guard !items.isEmpty, lastReadFault == nil else { return fail("the Island's list wasn't read: \(lastReadFault ?? "empty")") }
+        let box = { (f: CGRect) in [f.minX, f.minY, f.width, f.height].map(Double.init) }
+        let list: [String: Any] = ["group": gid, "scale": Double(picture.scale), "island": box(island), "after": taken.timeIntervalSince(stagePostedAt ?? taken),
+                                   "items": items.map { ["label": $0.label, "key": $0.isButton, "clock": Self.isCountdown($0.label), "box": box($0.frame)] as [String: Any] }]
+        let name = "island__" + Self.slug(gid)
+        do {
+            try png.write(to: Render.outputDir.appendingPathComponent(name + ".png"), options: .withoutOverwriting)
+            try JSONSerialization.data(withJSONObject: list, options: [.sortedKeys, .prettyPrinted]).write(to: Render.outputDir.appendingPathComponent(name + ".json"), options: .withoutOverwriting)
+        } catch { return fail("the picture wasn't saved: \(error)") }
+        record(gid: gid, row: "DISCOVERY", target: "picture", pass: true, detail: "\(name).png, draws \(items.map { ($0.isButton ? "[b] " : "") + $0.label })")
         home()
     }
 
@@ -5083,6 +5147,7 @@ final class TapMatrix {
     }
 
     /// The stub serves `seed`'s stage, modes and probe again (no launch): both posts must succeed.
+    private var stagePostedAt: Date?   // when the stage last began: its deadlines count from here
     func postStage(_ seed: [String: Any]) -> Bool {
         guard let stage = seed["stage"] as? String else { return false }
         commandsLost = seed["commandMode"] as? String == "lost"
@@ -5090,6 +5155,7 @@ final class TapMatrix {
         if let mode = seed["commandMode"] as? String { body["commandMode"] = mode }
         body["ha"] = seed["ha"] as? Int ?? 200
         for k in ["haPatch", "serviceMode", "confirmAfter", "home", "link", "after", "lateReads", "times", "endsIn", "endsAs", "afterService", "stopTarget"] { if let v = seed[k] { body[k] = v } }
+        stagePostedAt = Date()
         let answer = stubAnswer("/_stub/stage", body)
         stageEnds = answer?["ends"] as? Double
         return answer != nil && (seed["endsIn"] == nil || stageEnds != nil) && stubPost("/_stub/stage", ["probe": seed["probe"] as? Int ?? 200])
@@ -5571,6 +5637,8 @@ final class TapMatrix {
     private var islandKeys: [(label: String, frame: CGRect)] = []
     /// Why the case's tap wasn't made; said with the case's result, which then never passes. No further tap until then.
     private var islandFault: String?
+    /// The spot is above the Island on purpose (QA-426).
+    private var islandOutside = false
     /// The pictures just before the case's taps, saved with its result (not before the tap: a second tap has less than a second).
     private var islandShots: [(picture: CardPicture, at: CGPoint, keys: [CGRect], taken: Date, age: TimeInterval)] = []
     /// What XCUITest says of the tapped key (information only: it looks at the place the snapshot names, not where the key is drawn).
@@ -5607,7 +5675,9 @@ final class TapMatrix {
     private func islandAllows(_ p: CGPoint) -> Bool {
         guard islandFault == nil else { return false }
         let taken = Date(), picture = islandPicture()
-        var why = IslandPicture.tapFault(at: p, keys: islandKeys, in: picture)
+        // A tap meant to miss the Island is checked as one in its middle: open, its keys in their places.
+        let middle = islandOutside ? picture.flatMap(IslandPicture.shape(in:)).map { CGPoint(x: $0.midX, y: $0.minY + 70) } : nil
+        var why = IslandPicture.tapFault(at: middle ?? p, keys: islandKeys, in: picture)
         let age = Date().timeIntervalSince(taken)
         if why == nil, age > Self.islandPictureAge { why = String(format: "the picture is %.2f s old", age) }
         islandFault = why.map { "NOT PROVEN: no tap was made: \($0)" }
@@ -5619,7 +5689,9 @@ final class TapMatrix {
     /// A tap beside the keys has no counter on the Island: it proves nothing unless the Island is still open right after it.
     private func islandStaysOpen(_ outcome: String) {
         guard onIsland, islandFault == nil, !islandShots.isEmpty, ["noop", "busy", "drawn"].contains(outcome) else { return }
-        if islandPicture().flatMap(IslandPicture.shape(in:)) == nil { islandFault = "NOT PROVEN: the Island isn't open right after the tap" }
+        guard islandPicture().flatMap(IslandPicture.shape(in:)) == nil else { return }
+        // Hearth in front is the tap's own result, and the verdict says it: nothing is unproven then.
+        if frontmost() == "springboard" { islandFault = "NOT PROVEN: the Island isn't open right after the tap" }
     }
 
     /// Notes what XCUITest says of the key `label`, before its tap's picture is taken.

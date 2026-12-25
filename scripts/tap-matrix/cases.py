@@ -1376,6 +1376,29 @@ ISLAND_SPOTS = {("07-offer-no-snoozes", "Leave"): bar_spots([TAP("Leave"), WAIT(
                 ("04-offer", "Camera"): [("DI-X-ALL-BLANK", flow(WAIT(5), *([SPOT(card=at)] if at else [])), expect("busy", all=["Accept now", "Snooze"]))
                                          for at in ([155, 22], [155, 22], [219, 22], [186, 76], None)],
                 ("21-not-charging", "Keep"): bar_spots([WAIT(5)], "Keep charging", 25.5, ["Keep charging"]) + [("DI-X-ALL-TEXT", flow(WAIT(5), SPOT(digit=True)), expect("busy", all=["Keep charging"]))] * 2}
+# QA-426: around the open Island's camera, by screen points of the 402 pt phone. Each case is written for the FIXED app: Hearth stays closed, nothing is
+# sent, and the Island's own count goes up by exactly one. On the build without the fix the camera's points fail, and their results show the gap.
+LIVE = lambda **at: SPOT(live=True, **at)
+def camera_spots(all_, *points):
+    return [("DI-X-ALL-BLANK", flow(WAIT(5), LIVE(**p) if isinstance(p, dict) else LIVE(screen=list(p))), expect("busy", all=all_)) for p in points]
+OFFER, IN_LINE = ["Accept now", "Snooze"], ["In line"]
+ACROSS = [(201 + side * 6 * n, 32) for n in range(1, 14) for side in (-1, 1)]   # outward from the middle, both ways: x 123 to 279
+DOWN = [(201, y) for y in (20, 26, 32, 38, 44, 50, 56, 62)]
+CAMERA = [("04-offer", f"CameraAcross{i // 9 + 1}", camera_spots(OFFER, *ACROSS[i:i + 9])) for i in range(0, len(ACROSS), 9)] + [
+    ("04-offer", "CameraDown", camera_spots(OFFER, *DOWN)),
+    ("04-offer", "CameraPoints", camera_spots(OFFER, (144, 32), (258, 32), (169, 36), (232, 36), (201, 18), (201, 48), (201, 61), (159, 26))),
+    # Just inside the top edge, on the right side's words and value, and just above the edge: that last one has no expectation of its own (the same on
+    # both builds is what counts) and is written as the others.
+    ("04-offer", "CameraEdges", camera_spots(OFFER, {"top": [201, 1]}, {"right": 0}, {"right": 1}, {"top": [201, -2]})),
+    ("X-offer-no-deadline", "CameraNoClock", camera_spots(["Check again", "Leave"], (201, 20), (201, 32), (201, 46), (144, 32), (258, 32))),
+    ("10-offer-excluded", "CameraWords", camera_spots(["Snooze"], (258, 32))), ("02-in-line", "CameraWords", camera_spots(IN_LINE, (258, 32)))]
+ISLAND_PICTURES = ["02-in-line", "04-offer", "05-offer-auto-off", "07-offer-no-snoozes", "10-offer-excluded", "18-offer-time-up", "19-snoozed", "20-on-hold", "21-not-charging", "23-charging",
+                   "27-complete", "X-offer-no-deadline", "X-snooze-now", "04-offer-check-failed", "06-offer-shared-busy", "08-offer-snoozes-unknown", "09-offer-no-level", "22-unplugged",
+                   "28-overdue", "X-hold-up", "X-prompt-up", "X-snooze-up"]
+def keys_only(case):
+    """Every tap of the case is on a key the Island draws and that works: its catcher takes none of them."""
+    t = case["target"]
+    return t["kind"] == "key" or t["kind"] == "flow" and all(set(s) <= {"tap", "wait", "sent"} for s in t["steps"]) and not any(s.get("wait", 1) < 1 for s in t["steps"])
 # A waiting Lights tile is no key, and it stands 6 pt from its neighbours: a tap in its middle or by an edge sends nothing more.
 TILE = lambda **o: flow({"tapTile": dict({"name": "Kitchen"}, **o)})
 LIT_AGAIN, OUT = "Kitchen, On", "Kitchen, Off"   # how its key's label begins
@@ -2171,6 +2194,14 @@ def cases():
     add_group("near:ChargePoint-B-idle:Inside", "testNearChargePointInside", "cp-widget", {"stage": "B-idle"}, NEAR_INSIDE, extra={"proofOnly": True})
     for (sid, name, mode), items in CP_SPOTS.items():
         add_group(f"near:ChargePoint-{sid}:{name}", f"testNearChargePoint{name}", "cp-widget", dict({"stage": sid}, **({"commandMode": mode} if mode else {})), items, extra={"proofOnly": True})
+    for sid, name, items in CAMERA:
+        add_group(f"near:ChargePoint-{sid}:Island{name}", f"testNearChargePointIsland{name}", "cp-island", {"stage": sid}, items, extra={"proofOnly": True})
+    for i, (sid, step) in enumerate([(sid, "") for sid in ISLAND_PICTURES] + [("04-offer", "Accept now")]):   # six stages to a method: some take two launches
+        add_group(f"di:{sid}:picture" + (":step" if step else ""), f"testIslandPictures{i // 6 + 1}", "cp-island", {"stage": sid}, [], extra={"picture": step, "proofOnly": True})
+    for g in groups:
+        if g["surface"] == "cp-island" and g["method"].startswith("testIsland"):
+            for c in g["cases"]:
+                if keys_only(c): c["keysOnly"] = True
     for (sid, name), items in ISLAND_SPOTS.items():
         add_group(f"near:ChargePoint-{sid}:Island{name}", f"testNearChargePointIsland{name}", "cp-island", {"stage": sid}, items, extra={"proofOnly": True})
     for (sid, name), items in {**NEAR_MOVING, ("Alarm", "Stop"): NEAR_STOP[:4], ("Alarm", "Stop2"): NEAR_STOP[4:], ("Alarm", "ArmTopEdge"): NEAR_ARM_TOP_EDGE, ("AlarmArmed", "DisarmTopEdge"): NEAR_DISARM_TOP_EDGE}.items():
@@ -2430,6 +2461,8 @@ final class TapMatrixTests: XCTestCase {{
         let made = [(id: "a#0", at: t0), (id: "a#0", at: later(0.86)), (id: "a#1", at: later(60)), (id: "a#1", at: later(61.86)), (id: "a#1", at: later(65))]
         XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#0"), [0.86]); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#1"), [1.86, 3.14], "its own taps, never the case before's")
         XCTAssertEqual(TapMatrix.tapGaps([made[0]], of: "a#0"), [], "one tap has no gap"); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#2"), [], "no tap, no gap")
+        XCTAssertEqual([TapMatrix.keptCount(was: 3, now: 3), TapMatrix.keptCount(was: 3, now: 4), TapMatrix.keptCount(was: 3, now: 2), TapMatrix.keptCount(was: -1, now: -1)], [true, false, false, false], "a key's tap leaves the Island's count")
+        XCTAssertEqual([TapMatrix.untilPicture(posted: t0, now: later(40)), TapMatrix.untilPicture(posted: t0, now: later(45.5)), TapMatrix.untilPicture(posted: nil, now: t0)], [5, nil, nil], "the picture's time counts from the stage's start")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's
         // start) or too low (from the first look) blames nobody in that direction.
