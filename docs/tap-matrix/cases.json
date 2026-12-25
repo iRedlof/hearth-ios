@@ -5638,7 +5638,7 @@
         ]
        },
        {
-        "waitDrawn": "Try again"
+        "waitDrawn": "Try again, snooze 10 minutes"
        },
        {
         "waitDrawn": "Not yet"
@@ -5651,7 +5651,7 @@
         ]
        },
        {
-        "tap": "Try again"
+        "tap": "Try again, snooze 10 minutes"
        }
       ]
      }
@@ -5690,7 +5690,7 @@
         ]
        },
        {
-        "waitDrawn": "Try again"
+        "waitDrawn": "Try again, snooze 10 minutes"
        },
        {
         "waitDrawn": "Not yet"
@@ -5758,7 +5758,7 @@
         ]
        },
        {
-        "waitDrawn": "Try again"
+        "waitDrawn": "Try again, snooze 10 minutes"
        },
        {
         "waitDrawn": "Not yet"
@@ -5771,7 +5771,7 @@
         ]
        },
        {
-        "tap": "Try again"
+        "tap": "Try again, snooze 10 minutes"
        }
       ]
      }
@@ -5816,7 +5816,7 @@
         ]
        },
        {
-        "waitDrawn": "Try again"
+        "waitDrawn": "Try again, snooze 10 minutes"
        },
        {
         "waitDrawn": "Not yet"

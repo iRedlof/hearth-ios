@@ -106,6 +106,17 @@ struct CpCardStepAnswersTests {
         }
     }
 
+    @Test("VoiceOver says which snooze Try again repeats; every other key keeps its own words", arguments: End.allCases)
+    func tryAgainIsSpokenWithItsLength(end: End) throws {
+        for (minutes, choice) in zip(CP_SNOOZE_CHOICE_MINUTES, Self.snoozes) {
+            let (_, step, phase, at) = try Self.ended(.snooze, choice, end)
+            let keys = try Self.card("ACCEPT_PENDING", step, phase, at: at).keys
+            #expect(keys.map(\.spoken) == [nil, "Try again, snooze \(minutes) minutes"])
+        }
+        let (_, step, phase, at) = try Self.ended(.accept, .perform("accept"), end)
+        #expect(try Self.card("ACCEPT_PENDING", step, phase, at: at).keys.allSatisfy { $0.spoken == nil })
+    }
+
     @Test("The first question still offers all three lengths")
     func theQuestionIsUnchanged() throws {
         let card = try Self.card("ACCEPT_PENDING", try Self.opened(.snooze), nil, at: Self.now.addingTimeInterval(2))

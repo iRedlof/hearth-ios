@@ -114,10 +114,10 @@ public extension CpCardModel {
             caption = nil
         case .failed(let why)?:
             caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)
-            keys = cpCardStepKeys(settledButtons(step, .failed(why)), autoOn: autoOn, action: action)
+            keys = settledKeys(step, .failed(why), autoOn: autoOn, action: action)
         case .noAnswer?:
             caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)
-            keys = cpCardStepKeys(settledButtons(step, .noAnswer), autoOn: autoOn, action: action)
+            keys = settledKeys(step, .noAnswer, autoOn: autoOn, action: action)
         case nil:
             caption = cpPendingConfirmCaption(step).map { CpCardCaption(text: $0, warn: true) }
                 ?? CpCardCaption(text: cpCardStepCaption(step.kind, autoOn: autoOn), warn: false)
@@ -130,11 +130,18 @@ public extension CpCardModel {
     }
 }
 
-/// A step's buttons once its choice failed or got no answer. Only the choice that was sent is taken again
+/// A step's keys once its choice failed or got no answer. Only the choice that was sent is taken again
 /// (`cpPendingConfirmAnswer`), so Snooze draws one "Try again" in place of its three lengths, as the Live Activity does
-/// (QA-464). The other steps have one choice, which keeps its own word.
-private func settledButtons(_ step: CpPendingConfirm, _ phase: CpConfirmSendPhase) -> [CpPendingConfirmButton] {
-    step.kind == .snooze ? cpPendingConfirmSendingButtons(step, phase: phase) : cpPendingConfirmButtons(step.content)
+/// (QA-464); the length it repeats is no longer on the key, so VoiceOver says it. The other steps have one choice, which
+/// keeps its own word.
+private func settledKeys(_ step: CpPendingConfirm, _ phase: CpConfirmSendPhase, autoOn: Bool,
+                         action: (CpPendingConfirmButton) -> CpCardKeyAction) -> [CpCardKey] {
+    guard step.kind == .snooze else { return cpCardStepKeys(cpPendingConfirmButtons(step.content), autoOn: autoOn, action: action) }
+    return cpCardStepKeys(cpPendingConfirmSendingButtons(step, phase: phase), autoOn: autoOn, action: action).map { key in
+        guard case .widgetAnswer = key.action, case .perform("snooze", let minutes?)? = step.sentStep else { return key }
+        return CpCardKey(title: key.title, command: key.command, style: key.style, action: key.action,
+                         spoken: "\(key.title), snooze \(minutes) minutes")
+    }
 }
 
 /// A widget key's route: Sign in to the phone's sign-in (Hearth Brain's page in brain mode), every
