@@ -310,6 +310,7 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending else { return (false, false) }
             operation.notSent = true
+            if operation.action == AlarmAction.disarm.rawValue { operation.endedAt = now }
             operation.error = alarmNotSentTitle(operation.action) + " · " + widgetCheckAgain
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString
