@@ -45,13 +45,13 @@ public func climateCommand(_ state: ClimateState, entityID: String, action: Stri
 
 /// A scope change during the live read invalidates a command before dispatch.
 /// `retrying`: this is Try again. It sends that same change, or nothing when the live read says it is no longer wanted.
-/// `willSend` runs last before the send, with the temperature change being sent; false or an error sends nothing.
+/// `willSend` runs last before the send, with the command and the reading it is for; false or an error sends nothing.
 @discardableResult
 public func executeClimateAction(entityID: String, action: String, resumeID: String = "", option: String? = nil,
                                  expectedMode: String? = nil, retrying: ClimateSetpointRequest? = nil,
                                  isCurrent: @Sendable () -> Bool,
                                  read: @Sendable () async throws -> ClimateState?,
-                                 willSend: @Sendable (ClimateSetpointRequest?) throws -> Bool = { _ in true },
+                                 willSend: @Sendable (ClimateCommand, ClimateState) throws -> Bool = { _, _ in true },
                                  send: @Sendable (ClimateCommand) async throws -> Void) async throws -> Bool {
     guard CLIMATE_ACTIONS.contains(action), isCurrent() else { return false }
     try Task.checkCancellation()
@@ -63,7 +63,7 @@ public func executeClimateAction(entityID: String, action: String, resumeID: Str
         : retrying?.command(for: state, entityID: entityID)
     guard let command = wanted else { return false }
     try Task.checkCancellation()
-    guard isCurrent(), try willSend(ClimateSetpointRequest(command, from: state)) else { return false }
+    guard isCurrent(), try willSend(command, state) else { return false }
     try await send(command)
     return true
 }

@@ -66,23 +66,66 @@ public func climateWasRefused(_ error: any Error) -> Bool {
     return false
 }
 
+/// How long a failed command's words and key stay on the card: ChargePoint's and the tile cards' own time.
+public let climateFailureShownFor: TimeInterval = CpBrainCommandFeedback.failureShownFor
+
+/// What a thermostat is set to: a later reading with another one ends a failed change's words.
+public struct ClimateSettings: Codable, Sendable, Equatable {
+    public let mode: String
+    public let fan: String?
+    public let setpoints: [String: Double]
+    init(_ state: ClimateState) { mode = state.mode; fan = state.fanMode; setpoints = climateSetpoints(state) }
+}
+
 public extension ClimateOperation {
-    /// The key of a failed temperature change; nil while it runs, and for a mode, fan or Resume.
+    /// The key after it failed: Check again when it may have been carried out, Try again for a temperature that wasn't
+    /// set; nil while it runs, and for a mode, fan or Resume that wasn't done, whose own key is on the card.
     var key: ClimateCommandKey? {
-        guard !pending, CLIMATE_DIRECTIONAL_ACTIONS.contains(action) else { return nil }
-        // One saved before Hearth kept the request may have been sent, so it is never sent again.
-        guard let request, mayHaveArrived != true else { return .checkAgain }
+        guard !pending else { return nil }
+        // Nil: saved by a Hearth that didn't note the send, so it may have been carried out.
+        guard mayHaveArrived == false else { return .checkAgain }
+        guard CLIMATE_DIRECTIONAL_ACTIONS.contains(action), let request else { return nil }
         return .tryAgain(operationID: id, action: action, spoken: "\(widgetTryAgain), set \(request.spoken(action))")
+    }
+
+    /// When the card stops showing that it failed.
+    var failureEnds: Date? { pending ? nil : (failedAt ?? startedAt).addingTimeInterval(climateFailureShownFor) }
+
+    /// The failure's time is up, or the clock was moved back past it.
+    func failureIsOver(at now: Date) -> Bool {
+        guard let failureEnds else { return false }
+        return now >= failureEnds || now < (failedAt ?? startedAt).addingTimeInterval(-widgetDispatchSkewTolerance)
+    }
+
+    /// A reading made after the change ends its failure: the thermostat is set differently now, or the person pressed
+    /// Check again on one that may have been carried out, and this is the answer.
+    func failureIsOver(by reading: HaStateReading) -> Bool {
+        guard !pending, reading.entityID == entityID, reading.checkedAt > startedAt,
+              let state = ClimateState.fromJson(reading.json), state.isAvailable else { return false }
+        if key == .checkAgain, let checkAskedAt, reading.checkedAt >= checkAskedAt { return true }
+        if let request { return !request.isUnchanged(state) }
+        return before.map { $0 != ClimateSettings(state) } ?? false
     }
 }
 
-public extension HaStoreSnapshot {
-    /// The climate operation a card shows. A temperature change that failed is over once a later reading shows the
-    /// thermostat set differently: it arrived after all, or someone set it since.
-    var shownClimateOperation: ClimateOperation? {
-        guard let operation = climateOperation, operation.key != nil,
-              let reading = readings[operation.entityID], reading.checkedAt > operation.startedAt,
-              let state = ClimateState.fromJson(reading.json), state.isAvailable else { return climateOperation }
-        return operation.request?.isUnchanged(state) == true ? operation : nil
+public extension ThermostatLiveEnvelope {
+    /// The same readings once the failed change's words have had their time.
+    func withoutFailure(now: Date) -> ThermostatLiveEnvelope {
+        var evidence = evidence
+        evidence.operation = nil
+        return ThermostatLiveEnvelope(evidence: evidence, now: now)
+    }
+}
+
+/// The medium card's key row, in order.
+public enum ThermostatControlSlot: Sendable, Hashable { case mode, fan, resume, failure }
+
+public extension ThermostatSnapshot {
+    /// The key after a failed change takes Fan's place, or Mode's without a fan: what stands there afterwards only
+    /// opens choices, so a second tap sends nothing. Never Resume's, which would undo the temperature just set.
+    var controlSlots: [ThermostatControlSlot] {
+        var slots: [ThermostatControlSlot] = [.mode] + (hasFanControl ? [.fan] : []) + (hasResumeControl ? [.resume] : [])
+        if commandKey != nil { slots[slots.firstIndex(of: .fan) ?? 0] = .failure }
+        return slots
     }
 }

@@ -52,11 +52,11 @@ struct ClimateRetryTests {
                         if readFails { throw URLError(.notConnectedToInternet) }
                         return ClimateState.fromJson(self.live)
                     },
-                    willSend: { try self.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, request: $0) },
+                    willSend: { try self.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, command: $0, state: $1) },
                     send: { self.sent.append($0.temperatures); if let sendFails { throw sendFails } })
             } catch { failure = error }
             _ = try store.finishClimateOperation(expectedScope: before.scope, operationID: begun.id,
-                error: failure.map(friendlyError), refused: failure.map(climateWasRefused) == true)
+                error: failure.map(friendlyError), refused: failure.map(climateWasRefused) == true, now: now)
             return true
         }
 
@@ -173,7 +173,9 @@ struct ClimateRetryTests {
         let begun = try #require(try home.store.beginClimateOperation(expectedScope: before.scope,
             expectedRevision: before.climateRevision, entityID: Self.id, action: "heatUp", now: home.now)?.climateOperation)
         if sent {
-            #expect(try home.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, request: begun.request))
+            let state = try #require(ClimateState.fromJson(home.live))
+            let command = try #require(climateCommand(state, entityID: Self.id, action: "heatUp"))
+            #expect(try home.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, command: command, state: state))
         }
         let expired = try #require(try home.store.expireClimateOperation(now: home.now + 91).climateOperation)
         #expect((expired.key == .checkAgain) == sent)
@@ -183,7 +185,7 @@ struct ClimateRetryTests {
     func withoutARequest() throws {
         let old = Data(#"{"id":"a","entityID":"climate.room","action":"heatUp","startedAt":0,"error":"no"}"#.utf8)
         #expect(try JSONDecoder().decode(ClimateOperation.self, from: old).key == .checkAgain)
-        #expect(ClimateOperation(entityID: Self.id, action: "mode", startedAt: Self.start, error: "no").key == nil)
+        #expect(ClimateOperation(entityID: Self.id, action: "mode", startedAt: Self.start, error: "no", mayHaveArrived: false).key == nil)
     }
 
     @Test("At the largest text sizes the card says which of the two it was")
@@ -244,5 +246,67 @@ struct ClimateRetryTests {
     func drawnFromTheSnapshot() throws {
         #expect(try WidgetNoOpenSourceTests.source("Shared/ThermostatBeaconView.swift").contains("ForEach(snap.controlSlots, id: \\.self)"))
         #expect(try WidgetNoOpenSourceTests.source("Shared/WidgetRefreshIntent.swift").contains("noteClimateCheck("))
+    }
+
+    @Test("Check again that shows the old temperature ends No answer; a reading nobody asked for doesn't")
+    func checkAgainAnswers() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: URLError(.timedOut))
+        try home.read()
+        #expect(try home.card.commandKey == .checkAgain)
+        try home.store.noteClimateCheck(expectedScope: home.store.snapshot().scope, now: home.now)
+        try home.read()
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+    }
+
+    @Test("Check again leaves Didn't change alone: that answer is known")
+    func checkAgainKeepsTryAgain() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        try home.store.noteClimateCheck(expectedScope: home.store.snapshot().scope, now: home.now)
+        try home.read()
+        #expect(try home.card.commandFeedback == "Didn't change")
+    }
+
+    @Test("Where Try again stood, no key that sends a command follows", arguments: [true, false], [true, false])
+    func noCommandUnderTheFinger(fan: Bool, resume: Bool) throws {
+        var card = ThermostatSnapshot.compactSample
+        card.hasFanControl = fan; card.hasResumeControl = resume
+        let after = card.controlSlots
+        for key in [ClimateCommandKey.checkAgain, .tryAgain(operationID: "a", action: "heatUp", spoken: "")] {
+            card.commandKey = key
+            let failed = card.controlSlots
+            #expect(failed.count == after.count && failed.contains(.resume) == resume)
+            #expect(after[try #require(failed.firstIndex(of: .failure))] != .resume)
+        }
+        card.commandKey = nil
+        #expect(!card.controlSlots.contains(.failure))
+    }
+
+    @Test("A mode that may have been set says No answer, and the reading that shows it ends that")
+    func modeMayHaveArrived() async throws {
+        let home = try Home(), before = try home.store.snapshot()
+        let begun = try #require(try home.store.beginClimateOperation(expectedScope: before.scope,
+            expectedRevision: before.climateRevision, entityID: Self.id, action: "mode", now: home.now)?.climateOperation)
+        let state = try #require(ClimateState.fromJson(home.live))
+        let command = try #require(climateCommand(state, entityID: Self.id, action: "mode", option: "cool"))
+        #expect(try home.store.climateOperationWillSend(expectedScope: before.scope, operationID: begun.id, command: command, state: state))
+        _ = try home.store.finishClimateOperation(expectedScope: before.scope, operationID: begun.id, error: "no", now: home.now)
+        #expect(try home.card.commandKey == .checkAgain)
+        home.live = Self.json("cool", target: 70)
+        try home.read()
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+    }
+
+    @Test("The time is the other cards' own, and the card drawn then has the readings without the words")
+    func theCardAfterwards() async throws {
+        #expect(climateFailureShownFor == tileRunEndingShownFor)
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let envelope = thermostatEnvelope(try home.store.snapshot(), now: home.now)
+        #expect(envelope.evidence.operation?.failureEnds == home.now + climateFailureShownFor)
+        let later = envelope.withoutFailure(now: home.now).snapshot
+        #expect(later.commandFeedback == nil && later.commandKey == nil && later.commandError == nil)
+        #expect(later.roomTemp == envelope.snapshot.roomTemp)
     }
 }

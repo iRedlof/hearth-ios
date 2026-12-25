@@ -365,6 +365,8 @@ public struct HaStateStore: Sendable {
                 if alarmEntities.contains(id) && rejectAlarm { continue }
                 if stored.readings[id].map({ $0.checkedAt <= value.checkedAt }) ?? true {
                     stored.readings[id] = value
+                    // Gone for good, so it can't come back when the old temperature does (QA-469).
+                    if stored.climateOperation?.failureIsOver(by: value) == true { stored.climateOperation = nil }
                 }
                 if stored.failures[id].map({ $0.checkedAt <= value.checkedAt }) ?? false {
                     stored.failures.removeValue(forKey: id)
@@ -739,18 +741,21 @@ public struct HaStateStore: Sendable {
                   // The intents' own list, so a new action (Auto's rangeUp / rangeDown) cannot be left out.
                   CLIMATE_ACTIONS.contains(action),
                   action != "resume" || (resumeID?.hasPrefix("button.") == true && config.resumeId == resumeID) else { return nil }
+            let shown = stored.readings[entityID].flatMap { ClimateState.fromJson($0.json) }
             let request: ClimateSetpointRequest?
             if let retryOf {
                 guard let failed = stored.climateOperation, failed.id == retryOf, failed.action == action,
-                      failed.entityID == entityID, case .tryAgain? = failed.key else { return nil }
+                      failed.entityID == entityID, case .tryAgain? = failed.key, !failed.failureIsOver(at: now) else { return nil }
                 request = failed.request
             } else {
                 // What the card showed: the live read before the send replaces it, and may fail.
-                request = stored.readings[entityID].flatMap { ClimateState.fromJson($0.json) }.flatMap { state in
+                request = shown.flatMap { state in
                     climateCommand(state, entityID: entityID, action: action).flatMap { ClimateSetpointRequest($0, from: state) }
                 }
             }
-            stored.climateOperation = ClimateOperation(entityID: entityID, action: action, startedAt: now, request: request)
+            var operation = ClimateOperation(entityID: entityID, action: action, startedAt: now, request: request, mayHaveArrived: false)
+            operation.before = shown.map(ClimateSettings.init)
+            stored.climateOperation = operation
             stored.climateRevision = UUID().uuidString
             do { try write(stored, climatePhase: .beginSave) }
             catch { throw ClimateOperationPersistenceFailure(phase: .beginSave, underlying: error) }
@@ -761,21 +766,33 @@ public struct HaStateStore: Sendable {
     /// Noted before the command leaves, so one that may have been sent is never offered again. False: no longer
     /// this card's command, so it must not be sent.
     public func climateOperationWillSend(expectedScope: String, operationID: String,
-                                         request: ClimateSetpointRequest?) throws -> Bool {
+                                         command: ClimateCommand, state: ClimateState) throws -> Bool {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, var operation = stored.climateOperation,
                   operation.id == operationID, operation.pending else { return false }
-            operation.request = request; operation.mayHaveArrived = true
+            operation.request = ClimateSetpointRequest(command, from: state)
+            operation.before = ClimateSettings(state); operation.mayHaveArrived = true
             stored.climateOperation = operation
             try write(stored)
             return true
         }
     }
 
+    /// Check again was pressed: the next good reading answers a change that may have been carried out.
+    public func noteClimateCheck(expectedScope: String, now: Date = .now) throws {
+        try locked {
+            var stored = try read()
+            guard stored.scope == expectedScope, var operation = stored.climateOperation, operation.key == .checkAgain else { return }
+            operation.checkAskedAt = now
+            stored.climateOperation = operation
+            try write(stored)
+        }
+    }
+
     /// `refused`: Home Assistant answered that it didn't do it (`climateWasRefused`).
     public func finishClimateOperation(expectedScope: String, operationID: String,
-                                       error: String?, failureKind: ClimateOperationFailureKind = .generic, refused: Bool = false,
+                                       error: String?, failureKind: ClimateOperationFailureKind = .generic, refused: Bool = false, now: Date = .now,
                                        expectedThermostatSelectionRevision: String? = nil) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
@@ -788,6 +805,7 @@ public struct HaStateStore: Sendable {
                 operation.error = error.isEmpty ? "Couldn't update thermostat" : error
                 operation.failureKind = failureKind
                 if refused { operation.mayHaveArrived = false }
+                operation.failedAt = now
                 stored.climateOperation = operation
             } else { stored.climateOperation = nil }
             stored.climateRevision = UUID().uuidString
@@ -805,8 +823,13 @@ public struct HaStateStore: Sendable {
                now.timeIntervalSince(operation.startedAt) > 90 {
                 operation.error = "Update interrupted · Refresh to check"
                 operation.failureKind = .interrupted
+                operation.failedAt = now
                 stored.climateOperation = operation
                 stored.climateRevision = UUID().uuidString
+                try write(stored)
+            } else if stored.climateOperation?.failureIsOver(at: now) == true {
+                // Its words have had their time. The drawn − / + stay good: nothing about the thermostat changed.
+                stored.climateOperation = nil
                 try write(stored)
             }
             return stored.snapshot

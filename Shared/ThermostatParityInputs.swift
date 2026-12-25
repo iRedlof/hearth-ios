@@ -72,7 +72,7 @@ enum ThermostatParityInputs {
                 : state == "pending_resume" ? "resume" : "heatUp"
             operation = ClimateOperation(entityID: entityID, action: action, startedAt: now,
                 error: state == "failed_target" ? "Inert update failure" : nil,
-                request: state == "failed_target" ? failedRequest : nil)
+                request: state == "failed_target" ? failedRequest : nil, mayHaveArrived: false)
         } else { operation = nil }
         let config = state == "setup" ? nil : HaConfig(baseUrl: "https://example.invalid",
             token: state == "auth_retained" ? "" : "inert",
@@ -116,7 +116,7 @@ enum ThermostatParityInputs {
                 : state == "pending_resume" ? "resume" : "heatUp"
             return climateApplyingOperation(snapshot, ClimateOperation(entityID: entityID, action: action,
                 startedAt: now, error: state == "failed_target" ? "Can't reach Home Assistant" : nil,
-                request: state == "failed_target" ? failedRequest : nil))
+                request: state == "failed_target" ? failedRequest : nil, mayHaveArrived: false))
         }
         return snapshot
     }

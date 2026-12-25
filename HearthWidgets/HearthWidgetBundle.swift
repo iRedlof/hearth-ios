@@ -524,19 +524,30 @@ struct ThermostatProvider: TimelineProvider {
         let slot = ThermostatWidgetSlot(context.family)
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.thermostat", family: context.family, completion: completion) {
             let entry = await Self.fetch(slot)
-            let entries = slot.timelinesInlinePicker ? Self.entries(from: entry) : [entry]
+            let entries = Self.entries(from: entry, inlinePicker: slot.timelinesInlinePicker)
             let pending = slot.reloadsAfterPendingCommand && entry.snap.commandPending
             let interval = pending ? Self.pendingRefreshInterval : Self.refreshInterval
             return (entries, Date().addingTimeInterval(interval))
         }
     }
     /// An opened Mode/Fan row is followed by the same reading with the row closed at the record's expiry,
-    /// so the widget collapses by itself without another reload.
-    private static func entries(from entry: ThermostatEntry, now: Date = .now) -> [ThermostatEntry] {
-        guard let payload = entry.payload,
-              let choices = ThermostatInlinePickerStore.choices(for: payload.snapshot, now: now) else { return [entry] }
-        return [ThermostatEntry(payload: payload, inlineChoices: choices),
-                ThermostatEntry(payload: payload, date: choices.expiresAt)]
+    /// so the widget collapses by itself without another reload. A failed change's words end the same way (QA-469).
+    private static func entries(from entry: ThermostatEntry, inlinePicker: Bool, now: Date = .now) -> [ThermostatEntry] {
+        guard let payload = entry.payload else { return [entry] }
+        let choices = inlinePicker ? ThermostatInlinePickerStore.choices(for: payload.snapshot, now: now) : nil
+        let failureEnds = payload.envelope.evidence.operation?.failureEnds
+        func drawn(at date: Date?) -> ThermostatEntry {
+            let time = date ?? now
+            var shown = payload
+            if let failureEnds, time >= failureEnds {
+                shown = ThermostatEntryPayload(date: payload.date, envelope: payload.envelope.withoutFailure(now: now),
+                                               destination: payload.destination)
+                shown.outside = payload.outside
+            }
+            return ThermostatEntry(payload: shown, date: date, inlineChoices: choices.flatMap { time < $0.expiresAt ? $0 : nil })
+        }
+        let changes = [choices?.expiresAt, failureEnds].compactMap { $0 }.filter { $0 > now }.sorted()
+        return [drawn(at: nil)] + changes.map { drawn(at: $0) }
     }
     /// The gallery / placeholder thermostat: the Beacon's sample on medium, the compact mock's elsewhere.
     private static func sample(_ slot: ThermostatWidgetSlot) -> ThermostatSnapshot {

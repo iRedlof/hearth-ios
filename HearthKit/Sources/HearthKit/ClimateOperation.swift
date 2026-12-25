@@ -23,9 +23,14 @@ public struct ClimateOperation: Codable, Sendable, Equatable {
     public var failureKind: ClimateOperationFailureKind?
     /// The temperature change it sends; nil for a mode, fan or Resume, and before anything was read.
     public var request: ClimateSetpointRequest?
-    /// Set just before the command leaves; false once Home Assistant refused it. Until then it may have been
+    /// False until just before the command leaves, and again once Home Assistant refused it. True: it may have been
     /// carried out, also when iOS stopped Hearth in between, so it is never sent again (QA-469).
     public var mayHaveArrived: Bool?
+    /// What the thermostat was set to before the command.
+    public var before: ClimateSettings?
+    public var failedAt: Date?
+    /// The person's last Check again since it failed.
+    public var checkAskedAt: Date?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil, failureKind: ClimateOperationFailureKind? = nil,
@@ -35,7 +40,7 @@ public struct ClimateOperation: Codable, Sendable, Equatable {
         self.failureKind = error == nil ? nil : failureKind ?? .generic
         self.request = request; self.mayHaveArrived = mayHaveArrived
     }
-    private enum CodingKeys: String, CodingKey { case id, entityID, action, startedAt, error, failureKind, request, mayHaveArrived }
+    private enum CodingKeys: String, CodingKey { case id, entityID, action, startedAt, error, failureKind, request, mayHaveArrived, before, failedAt, checkAskedAt }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
@@ -47,6 +52,9 @@ public struct ClimateOperation: Codable, Sendable, Equatable {
         failureKind = error == nil ? nil : kind ?? .generic
         request = try values.decodeIfPresent(ClimateSetpointRequest.self, forKey: .request)
         mayHaveArrived = try values.decodeIfPresent(Bool.self, forKey: .mayHaveArrived)
+        before = try values.decodeIfPresent(ClimateSettings.self, forKey: .before)
+        failedAt = try values.decodeIfPresent(Date.self, forKey: .failedAt)
+        checkAskedAt = try values.decodeIfPresent(Date.self, forKey: .checkAskedAt)
     }
 }
 
@@ -69,11 +77,9 @@ public func climateApplyingOperation(_ snapshot: ThermostatSnapshot, _ operation
         result.canAdjustCoolUp = false; result.canAdjustCoolDown = false
         result.canShiftRangeUp = false; result.canShiftRangeDown = false
         result.canPickMode = false; result.canPickFan = false; result.canResume = false
-    } else if let key = operation.key {
-        result.commandKey = key
-        result.commandFeedback = key == .checkAgain ? climateNoAnswer : climateDidntChange
     } else {
-        result.commandFeedback = "Update failed · Try again"
+        result.commandKey = operation.key
+        result.commandFeedback = operation.key == .checkAgain ? climateNoAnswer : climateDidntChange
     }
     return result
 }

@@ -137,8 +137,8 @@ enum ClimateActionRuntime {
             _ = try await executeClimateAction(entityID: entityID, action: action, resumeID: resumeID, option: option,
                 expectedMode: expectedMode, retrying: retryOf == nil ? nil : operation.request, isCurrent: pendingAuthorized,
                 read: { try await dependencies.read(config, pendingAuthorized) },
-                willSend: { request in
-                    do { return try store.climateOperationWillSend(expectedScope: scope, operationID: operation.id, request: request) }
+                willSend: { command, state in
+                    do { return try store.climateOperationWillSend(expectedScope: scope, operationID: operation.id, command: command, state: state) }
                     catch { throw HaError(climateLocalIssueMessage(.beginSave)) }
                 },
                 send: { try await dependencies.send(config, $0, pendingAuthorized) })
@@ -155,7 +155,7 @@ enum ClimateActionRuntime {
         do {
             settled = try store.finishClimateOperation(expectedScope: scope, operationID: operation.id,
                 error: message, failureKind: executionError is CancellationError ? .interrupted : .generic,
-                refused: executionError.map(climateWasRefused) == true,
+                refused: executionError.map(climateWasRefused) == true, now: dependencies.clock(),
                 expectedThermostatSelectionRevision: selection.selectionRevision)
         } catch let failure as ClimateOperationPersistenceFailure {
             if isAuthorized(), (try? store.snapshot()).map(selection.matches) == true { onLocalIssue(failure) }

@@ -1,6 +1,7 @@
 import AppIntents
 import WidgetKit
 import HearthKit
+import os.log
 
 /// The header "Check again" button — re-reads the widget from Home Assistant now, like Android's
 /// refresh glyph. Reloading the timeline re-runs the provider's live fetch; the "Checked <time>"
@@ -10,6 +11,7 @@ struct WidgetRefreshIntent: AppIntent {
     static var title: LocalizedStringResource { "Refresh" }
     static var isDiscoverable: Bool { false }
 
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "WidgetRefresh")
     @Parameter(title: "Widget kind") var kind: String
     @Parameter(title: "Thermostat selection") var thermostatOrigin: String
 
@@ -35,6 +37,9 @@ struct WidgetRefreshIntent: AppIntent {
         if kind == "com.rohit.hearth.thermostat" {
             guard let origin = HearthKit.thermostatOrigin(from: thermostatOrigin),
                   let context = HaConfigStore.context(), origin.matches(context) else { return .result() }
+            // Not noted, its words only stay until their time is up; the reading goes on.
+            do { try HaConfigStore.store?.noteClimateCheck(expectedScope: context.scope) }
+            catch { Self.logger.error("Check again not noted: \(error.localizedDescription, privacy: .public)") }
             RefreshTurnsStore.bump(kind: kind)
             WidgetReloads.changed(kind: kind)
             RefreshSignal.shared.requestThermostatRefresh(ThermostatRefreshRequest(selection: origin))

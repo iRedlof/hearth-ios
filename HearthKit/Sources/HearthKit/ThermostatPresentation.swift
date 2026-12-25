@@ -146,7 +146,7 @@ public func thermostatFocusedContent(_ presentation: ThermostatPresentation,
     case .none:
         switch presentation.operation {
         case .pending: recoveryTitle = "Updating"
-        case .failed(let operation) where operation.request != nil:
+        case .failed(let operation) where operation.mayHaveArrived != nil:
             recoveryTitle = operation.key == .checkAgain ? widgetNoAnswer : climateDidntChange
         case .failed: recoveryTitle = "Update failed"
         case .none: recoveryTitle = nil
@@ -275,7 +275,7 @@ public func thermostatEnvelope(_ context: HaStoreSnapshot, now: Date = .now,
     else { configuration = .ready }
     var evidence = ThermostatRawEvidence(origin: ThermostatSelectionOrigin(context), configuration: configuration,
         commandRevision: context.climateRevision, readings: [:], failures: [:],
-        operation: context.shownClimateOperation, recovery: recovery)
+        operation: context.climateOperation, recovery: recovery)
     evidence.entityID = config?.climateId ?? ""; evidence.resumeID = config?.resumeId ?? ""
     evidence.selectedSensorIDs = config?.sensorIds ?? []
     evidence.haConnected = config?.carReady == true

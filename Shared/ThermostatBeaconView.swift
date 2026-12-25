@@ -157,36 +157,38 @@ public struct ThermostatBeaconView: View {
 
     private var ordinaryControlRow: some View {
         HStack(spacing: ControlChip.spacing) {
-            if snap.canPickMode {
-                pickerButton("mode", label: "Mode", value: snap.mode)
-            } else {
-                chip("Mode", snap.mode, enabled: snap.canPickMode)
-            }
-            if snap.hasFanControl {
-                if snap.canPickFan {
-                    pickerButton("fan", label: "Fan", value: snap.fan ?? "—")
-                } else {
-                    chip("Fan", snap.fan ?? "—", enabled: false)
-                }
-            }
-            if let key = snap.commandKey {
-                failureKey(key)
-            } else if snap.hasResumeControl {
-                if snap.canResume {
-                    Button(intent: ClimateSetpointIntent("resume", entityID: snap.entityID,
-                        scope: snap.requestScope, revision: snap.climateRevision, resumeID: snap.resumeID,
-                        selectionRevision: selectionRevision, expectedMode: observedMode)) {
-                        chip(nil, "Resume", enabled: true)
-                    }.buttonStyle(.plain)
-                } else {
-                    chip(nil, "Resume", enabled: false)
+            ForEach(snap.controlSlots, id: \.self) { slot in
+                switch slot {
+                case .mode:
+                    if snap.canPickMode {
+                        pickerButton("mode", label: "Mode", value: snap.mode)
+                    } else {
+                        chip("Mode", snap.mode, enabled: snap.canPickMode)
+                    }
+                case .fan:
+                    if snap.canPickFan {
+                        pickerButton("fan", label: "Fan", value: snap.fan ?? "—")
+                    } else {
+                        chip("Fan", snap.fan ?? "—", enabled: false)
+                    }
+                case .resume:
+                    if snap.canResume {
+                        Button(intent: ClimateSetpointIntent("resume", entityID: snap.entityID,
+                            scope: snap.requestScope, revision: snap.climateRevision, resumeID: snap.resumeID,
+                            selectionRevision: selectionRevision, expectedMode: observedMode)) {
+                            chip(nil, "Resume", enabled: true)
+                        }.buttonStyle(.plain)
+                    } else {
+                        chip(nil, "Resume", enabled: false)
+                    }
+                case .failure:
+                    if let key = snap.commandKey { failureKey(key) }
                 }
             }
         }
     }
 
-    /// After a temperature change that wasn't confirmed: Try again sends it once more, Check again only reads. It
-    /// takes Resume's place, so Mode, Fan and − / + stay usable (QA-469).
+    /// After a change that failed: Try again sends the temperature once more, Check again only reads (QA-469).
     @ViewBuilder private func failureKey(_ key: ClimateCommandKey) -> some View {
         switch key {
         case .tryAgain(let operationID, let action, let spoken):
