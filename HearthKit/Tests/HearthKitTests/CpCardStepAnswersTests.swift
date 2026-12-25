@@ -235,17 +235,47 @@ struct CpCardStepAnswersTests {
         }
     }
 
-    @Test("Nothing came back in time: the brain's own line and Check again, never the question")
+    @Test("Nothing came back in time: the confirmed word stays, calm, and the one key is Check again, never the question")
     func whenNothingCameBack() throws {
         for (kind, status) in Self.kinds {
             for choice in try Self.opened(kind).content.choices.map(\.step) {
                 let (_, phase, card, _) = try Self.confirmed(kind, status, choice, after: cpConfirmFindingFor)
                 #expect(phase == .done)
-                #expect(card.caption == CpCardCaption(text: "Couldn't confirm with ChargePoint · check the card", warn: true), "\(kind)")
+                let word = try #require(Self.confirmedWords[kind])
+                #expect(card.caption?.text == word && card.caption?.tone == .result, "\(kind)")
+                #expect(card.caption?.spoken == "\(word). The card isn't updated yet.", "what is beside it is from before the command")
+                #expect(card.spoken.contains("\(word). The card isn't updated yet."))
                 #expect(card.keys == [CpCardKey(title: "Check again", command: cpCheckAgainCommand, style: .orange,
                                                 action: .widgetRoute(.checkAgain, origin: Self.origin))], "\(kind)")
                 #expect(card.working == nil && card.freshness == .settled)
             }
+        }
+    }
+
+    @Test("That Check again only reads: it can't send the command again, or any other")
+    func checkAgainOnlyReads() throws {
+        for (kind, status) in Self.kinds {
+            for choice in try Self.opened(kind).content.choices.map(\.step) {
+                let (step, phase, card, at) = try Self.confirmed(kind, status, choice, after: cpConfirmFindingFor)
+                #expect(card.keys.count == 1 && card.keys.allSatisfy { $0.action == .widgetRoute(.checkAgain, origin: Self.origin) }, "\(kind)")
+                #expect(phase == .done)
+                // Even a tap on a key the card drew before sends nothing.
+                for answer in [CpConfirmAnswer.choose(choice), .cancel] {
+                    let outcome = cpPendingConfirmAnswer(step, surface: .widget, token: Self.token, answer: answer, now: at,
+                                                         shownOrigin: Self.origin)
+                    #expect(outcome.sends == nil && outcome.retries == nil, "\(kind): \(answer)")
+                }
+            }
+        }
+        // The key's own way: the refresh intent, whose only request to the brain is the plug counts (CpWidgetRefreshKeyTests).
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+        #expect(try source("Shared/CpCard/CpCardView.swift").contains("case .checkAgain: Button(intent: CpWidgetRefreshIntent()) { label() }"))
+        let intent = try source("Shared/CpWidgetRefreshIntent.swift")
+        #expect(intent.contains("await CpBrainPlugRefresh.widgetRefreshKey()"))
+        for sender in ["CpBrainCommands", "CpCardSource.send", "CpConfirmHandoff", "CpPendingConfirmStore"] {
+            #expect(!intent.contains(sender), "\(sender)")
         }
     }
 
