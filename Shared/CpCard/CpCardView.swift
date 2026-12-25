@@ -92,7 +92,7 @@ struct CpCardView: View {
         }
         if fit.noteLayout == nil, let note = card.body.note { lines.append(note.text) }
         if fit.warning == nil, let warning = card.body.warning { lines.append(warning) }
-        if fit.caption == nil, let caption = card.caption { lines.append(caption.text) }
+        if fit.caption == nil, let caption = card.caption { lines.append(caption.spoken) }
         return lines.map { $0.replacingOccurrences(of: "\u{00A0}", with: " ") }
     }
 
@@ -199,8 +199,8 @@ struct CpCardView: View {
                 .cpProbeBox("detail", room: true)
                 .padding(.top, CpCardFit.middleTop)
             if let caption = fit.caption, let text = card.caption {
-                CpFittedText(fit: caption, token: .caption, weight: .semibold, textScale: textScale, spoken: text.text)
-                    .foregroundStyle(text.warn ? amber : fill)
+                CpFittedText(fit: caption, token: .caption, weight: .semibold, textScale: textScale, spoken: text.spoken)
+                    .foregroundStyle(captionInk(text.tone))
                     .dynamicTypeSize(...fit.captionType)
                     .padding(.bottom, CpCardFit.captionGap)
             }
@@ -323,6 +323,14 @@ struct CpCardView: View {
                     .accessibilityLabel(note.text)
                     .padding(.top, 1)
             }
+        }
+    }
+
+    private func captionInk(_ tone: CpCardCaption.Tone) -> Color {
+        switch tone {
+        case .ask: fill
+        case .warning: amber
+        case .result: surfaceInk
         }
     }
 

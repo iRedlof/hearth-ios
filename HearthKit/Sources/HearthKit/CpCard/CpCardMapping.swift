@@ -122,9 +122,11 @@ public extension CpCardModel {
             keys = []
             caption = nil
         case .done?:
-            // That read brought nothing in its time, and the widget hasn't been drawn afresh since: the brain's own line for
-            // it, and a fresh check. The card under it is still the one from before the command, so none of its keys.
-            caption = CpCardCaption(text: CpBrainText.confirmedNotRead, warn: true)
+            // That read brought nothing in its time, and the widget hasn't been drawn afresh since: what went through stays, and
+            // the key is a fresh check. The card is still the one from before the command, so none of its keys; VoiceOver says so.
+            caption = step.sentStep.map(cpConfirmDoneTitle).map {
+                CpCardCaption(text: $0, tone: .result, spoken: "\($0). The card isn't updated yet.")
+            }
             keys = cpCardKeys([cpCheckAgainCommand], autoOn: autoOn) { _ in .widgetRoute(.checkAgain, origin: step.origin) }
         case .failed(let why)?:
             caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)

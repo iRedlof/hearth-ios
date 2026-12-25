@@ -192,8 +192,20 @@ public struct CpCardKey: Equatable, Sendable {
 }
 
 public struct CpCardCaption: Equatable, Sendable {
+    /// How it is drawn: a step's question in the accent, what went wrong in the warning colour, how a command ended in the
+    /// card's own ink.
+    public enum Tone: Equatable, Sendable { case ask, warning, result }
+
     public let text: String
-    public let warn: Bool
+    public let tone: Tone
+    /// What VoiceOver says for it.
+    public let spoken: String
+
+    public init(text: String, tone: Tone, spoken: String? = nil) {
+        self.text = text; self.tone = tone; self.spoken = spoken ?? text
+    }
+
+    public init(text: String, warn: Bool) { self.init(text: text, tone: warn ? .warning : .ask) }
 }
 
 /// A confirmed command running: its word and spinner take the key row alone.
@@ -261,7 +273,7 @@ public struct CpCardModel: Equatable, Sendable {
         }
         if let note = body.note { parts.append(note.text.replacingOccurrences(of: "\u{00A0}", with: " ")) }
         if let warning = body.warning { parts.append(warning) }
-        if let caption { parts.append(caption.text) }
+        if let caption { parts.append(caption.spoken) }
         if let working { parts.append(working.title) }
         if let tracker { parts.append(tracker.spoken) }
         if let checked { parts.append("\(stampWord) \(checked)") }
