@@ -425,7 +425,7 @@ final class TapMatrix {
         }
         markSeq = nil; markHash = nil; caseSeq = seq; setupFault = nil; flowBlankTaps = nil; waitingBlankTaps = nil; waitingTaps = 1; waitingTapMade = false; rowLanding = nil; tileOpenings = nil; tileWords = []; flowReadsFrom = nil; heldTimes = nil
         textTapped = false; pictureBefore = nil; openStep = nil; workingText = nil; workingFault = nil; busyKeys = nil
-        doubleTapGap = nil   // a case that ended before its verdict left its own (2026-12-24: "0.89 s apart" of the case before)
+        seenNote = nil; doubleTapGap = nil   // a case that ended before its verdict left its own (2026-12-24: "0.89 s apart" of the case before)
         touches = []; blindAt = nil; landingFault = nil; newKeyFrom = nil; seenDrawnAt = nil; doubleTapMarks = nil
         if target["kind"] as? String == "moved" { return judgeMoved(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame) }
         if target["kind"] as? String == "overdue" { return judgeOverdue(target, gid: gid, row: row, expect: expect, seq: seq, frame: frame, reseed: reseed) }
@@ -515,7 +515,8 @@ final class TapMatrix {
                     let asked = Date()
                     if step["slots"] == nil { guard el.tap() else { return false } } else { tap(at) }
                     let one = Date()
-                    Thread.sleep(forTimeInterval: step["apart"] as? Double ?? 0.4)
+                    let apart = step["apart"] as? Double ?? 0.4
+                    if let key = step["seen"] as? String { seenNote = pause(apart, orUntil: key, since: one, in: frame) } else { Thread.sleep(forTimeInterval: apart) }
                     let second = Date()
                     tap(then)
                     let gap = Date().timeIntervalSince(one)
@@ -3083,6 +3084,21 @@ final class TapMatrix {
     }
     static func isDoubleTap(_ gap: TimeInterval) -> Bool { doubleTap.contains(gap) }
 
+    /// The pause between two taps, over as soon as `key` is drawn: a look (about 0.15 s) is begun only if it can end within the pause. Not seen: the
+    /// second tap goes when the pause is over, as without a look. A look that takes longer all the same: it goes at once, and the age rule judges it.
+    private func pause(_ apart: TimeInterval, orUntil key: String, since one: Date, in frame: CGRect) -> String {
+        var seen = false, looks = 0
+        while !seen, Self.mayLook(Date().timeIntervalSince(one), within: apart) { seen = liveCount(key, button: true, in: frame) > 0; looks += 1 }
+        let looked = Date().timeIntervalSince(one)
+        Thread.sleep(forTimeInterval: Self.restOfPause(seen: seen, looked, of: apart))
+        let note = String(format: " '%@' %@ in %d looks, %.2f s after the first tap; the second tap begun after %.2f s", key, seen ? "seen" : "not seen", looks, looked, Date().timeIntervalSince(one))
+        NSLog("TAPMATRIX%@", note)
+        return note
+    }
+    static let lookTakes = 0.2
+    static func mayLook(_ now: TimeInterval, within apart: TimeInterval) -> Bool { now + lookTakes <= apart }   // pure, self-tested, as the next
+    static func restOfPause(seen: Bool, _ now: TimeInterval, of apart: TimeInterval) -> TimeInterval { seen ? 0 : max(0, apart - now) }
+
     /// How often Hearth logged `words` since then; nil: the log can't be read.
     private func appSaid(category: String, words: String, since: Double) -> [Double]? {
         var parts = URLComponents()
@@ -3323,7 +3339,7 @@ final class TapMatrix {
             + (source == .read ? ", the first tap \(times([before.lowerBound, before.upperBound]))" : "")
             + (arm == nil ? "" : ", Hearth's own Arm: \(unproven ?? "proven")")
         NSLog("TAPMATRIX%@", doubleTapMarks ?? "")
-        return Self.newKeyFault(want, refused: refused?.count, sent: sent?.count, age: age, from: source, unproven: unproven).map { $0 + (doubleTapMarks ?? "") }
+        return Self.newKeyFault(want, refused: refused?.count, sent: sent?.count, age: age, from: source, unproven: unproven).map { $0 + (seenNote ?? "") + (doubleTapMarks ?? "") }
     }
 
     static func isCall(_ entry: [String: Any], _ service: String) -> Bool {
@@ -3396,7 +3412,7 @@ final class TapMatrix {
         islandStaysOpen(outcome)
         titleMiss = nil
         var stepDetail = ""
-        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; doubleTapMarks = nil; alertNote = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
+        defer { stepBefore = nil; keysBefore = nil; sigBefore = nil; blindTap = nil; doubleTapGap = nil; seenNote = nil; doubleTapMarks = nil; alertNote = nil; rehostFault = nil; pictureBefore = nil; openStep = nil }   // measured before each tap, used by this judge only
         let window: TimeInterval = outcome == "sends" ? (expect["wait"] as? Double ?? Self.sendWait) : 4
         var front = "springboard"
         let judgeStart = Date()
@@ -3746,7 +3762,7 @@ final class TapMatrix {
         if sealed != nil { pass = false }
         let fault = Self.led(by: first, readFaults.first ?? rehostFault ?? Self.harnessFault(sealed, last))
         let detail = (first.map { $0 + "; " } ?? "") + "front=\(front) screen=\(screen ?? "-") sent=\(sent)\(Self.lateNote(sent, last.commands.map { $0.0 } + last.services)) opens=\(log.opens) reads=\(log.reads) changed=\(changed) onHome=\(onHome) read=\(lastReadPath.isEmpty ? "pre-tap" : lastReadPath)"
-            + stepDetail + Self.gapNote(doubleTapGap) + (doubleTapMarks ?? "") + (alertNote ?? "")
+            + stepDetail + Self.gapNote(doubleTapGap) + (seenNote ?? "") + (doubleTapMarks ?? "") + (alertNote ?? "")
             + (blindTap.map { " the second tap was blind at the base's '\($0)' key slot (step not yet in AX)" } ?? "")
             + (rehostFault.map { " RE-HOST FAULT: \($0)" } ?? "") + (titleMiss.map { " " + $0 } ?? "")
             + (readFaults.isEmpty ? "" : " READ FAULT: \(readFaults.joined(separator: "; "))") + (sealed.map { " " + $0 } ?? "") + Self.silentNote(sealed, last)
@@ -5486,6 +5502,8 @@ final class TapMatrix {
     private var blindTap: String?
     /// How far apart the case's `tapTwice` came (recorded in its detail).
     private var doubleTapGap: TimeInterval?
+    /// Whether the key a `seen` step waits for was seen between its two taps, and when.
+    private var seenNote: String?
     /// Every tap on a card since the last result, with the case it was made for (taps inside Hearth's own app aren't in it).
     private var tapsMade: [(id: String, at: Date)] = []
     /// And how that fell between Hearth's own marks (QA-252), in words.

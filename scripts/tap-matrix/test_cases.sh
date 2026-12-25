@@ -499,6 +499,7 @@ for gid, g in seeds.items():
                 assert steps[-3:] == [{"waitKey": s["waitKey"], "within": 30}, cases.SENT("accept"), {"tap": s["waitKey"]}] and s["waitKey"] in ("Leave", "Snooze") and steps[i - 2] == {"tap": "Accept now"} and c["expect"]["outcome"] == "busy", (gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "waitKey" in s and set(s) != {"waitKey"}: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
+            if "seen" in s: assert set(s) == {"tapTwice", "apart", "seen"} and s["apart"] == cases.APART and s["seen"] == "Stop Garage" == steps[-1].get("waitDrawn") and gid in ("ws:garage-double-open", "ws:garage-double-close") and steps[i + 2].get("want") == "held", ("only Stop is waited for between two taps", gid, c["row"]); s = {k: v for k, v in s.items() if k != "seen"}
             if "tapTwice" in s: assert set(s) - {"nth", "slots"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
             if "sinceTap" in s: assert gid.startswith("ws:thermo-double-") and s["sinceTap"] is True and steps[i - 1] == {"tap": s["tapWhenRead"][0]} and s["entity"] == cases.HALLWAY, ("only the row that the tap before asks for is tapped blind after a tap", gid, c["row"])
             if "tapWhenRead" in s: assert set(s) - {"sinceTap", "picture"} == {"tapWhenRead", "entity", "delay"} and ("picture" in s) == (gid == "ws:alarm-own-arm") and ("sinceTap" in s or "stub" in steps[i - 1]) and "newKey" in steps[i + 1], ("a blind tap follows the change it waits for, and is judged at once", gid, c["row"]); s = {"tapWhenRead": s["tapWhenRead"]}
@@ -509,6 +510,17 @@ for gid, g in seeds.items():
             kind = set(s) - {"sent"} - ({"above", "nearestTo", "leftOf"} if "tapText" in s and g["surface"] == "cp-widget" else set()) - ({"leftOf"} if "tapWorking" in s else set()) - ({"atRest"} if "tapText" in s and g["surface"] == "widget" else set()) - ({"service", "refusal"} if "tapHeld" in s else set()) - ({"at"} if "appTap" in s else set()) - ({"part", "movesIn", "calendar", "notifies", "asks", "to"} if "settingTap" in s else set()) - ({"is"} if "settingRead" in s else set())   # each beside the step it qualifies
             assert kind <= (lock if g["surface"] == "cp-lock" else other) and len(kind) == 1, (gid, c["row"], s)
             if "expectDrawn" in s: assert i and "wait" in steps[i - 1], ("expectDrawn looks for 3 s only: wait first", gid, c["row"])
+# The look for Stop between two taps never keeps the second one back: no way out before it, no other wait, and looks only while `mayLook` says so.
+def pause_fault(e):
+    two = e[e.index('step["tapTwice"] as? String'):e.index('step["restCard"] as? Bool')]; between = two[two.index("let one = Date()"):two.index("tap(then)")]
+    look = e[e.index("    private func pause("):]; look = look[:look.index("\n    }\n")]
+    if "return false" in between or "seenNote = pause(apart, orUntil: key, since: one, in: frame)" not in between: return "the second tap isn't always made"
+    if look.count("Thread.sleep") != 1 or "Thread.sleep(forTimeInterval: Self.restOfPause(seen: seen, looked, of: apart))" not in look: return "it waits for something else"
+    if "while !seen, Self.mayLook(Date().timeIntervalSince(one), within: apart) {" not in look: return "a look is begun too late, or after Stop was seen"
+assert pause_fault(engine) is None, pause_fault(engine)
+for old, new in (("                    let second = Date()\n", "                    guard seenNote != nil else { return false }\n                    let second = Date()\n"), ("while !seen, Self.mayLook(Date().timeIntervalSince(one), within: apart) {", "while !seen {"),
+                 ("Self.restOfPause(seen: seen, looked, of: apart)", "apart"), ("while !seen, Self.mayLook(", "while Self.mayLook(")):
+    assert engine.count(old) == 1 and pause_fault(engine.replace(old, new)), ("a planted fault passes", old)
 # Keys that take another's place (QA-273): every such case starts at rest, whatever the one before it left, before its first tap or change; its
 # timing is judged by the engine's one rule, 0.1 s clear of the app's own second; no such case asks for a card's own read, which could draw a key again.
 fresh = [(gid, c, c["target"]["steps"]) for gid, g in seeds.items() for c in g["cases"] if any("newKey" in s for s in c["target"].get("steps") or [])]

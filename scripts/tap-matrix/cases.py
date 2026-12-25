@@ -898,7 +898,8 @@ REST = {"restCard": True}
 # "Check again" writes no mark of its tap, so a key that comes after it is judged from its drawing, never from "tap".
 NEW_KEYS = {"stop": "cover.stop_cover", "unlock": "lock.unlock", "armHome": "alarm_control_panel.alarm_arm_home", "disarm": "alarm_control_panel.alarm_disarm", "open": "cover.open_cover"}
 NEWKEY = lambda action, after, want: {"newKey": action, "after": after, "want": want, "service": NEW_KEYS[action]}
-QUICK = lambda key: flow(REST, TWICE(key), BOTH_TAPS, NEWKEY("stop", "tap", "held"), {"waitDrawn": "Stop Garage"})
+# Its second tap goes as soon as Stop is drawn, and after the pause at the latest: on 24 Dec a look found it, both times, 0.44 s after Hearth began.
+QUICK = lambda key: flow(REST, dict(TWICE(key), seen="Stop Garage"), BOTH_TAPS, NEWKEY("stop", "tap", "held"), {"waitDrawn": "Stop Garage"})
 SOON = lambda key, sent: flow(REST, TAP(key), {"waitDrawn": "Stop Garage"}, {"waitSinceTap": 1.2}, SENT(sent), TAP("Stop Garage"), NEWKEY("stop", "tap", "free"))
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
@@ -2494,6 +2495,9 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#0"), [0.86]); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#1"), [1.86, 3.14], "its own taps, never the case before's")
         XCTAssertEqual(TapMatrix.tapGaps([made[0]], of: "a#0"), [], "one tap has no gap"); XCTAssertEqual(TapMatrix.tapGaps(made, of: "a#2"), [], "no tap, no gap")
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
+        for (now, may) in [(0, true), (0.15, true), (0.2, true), (0.21, false), (0.35, false), (0.5, false)] {{ XCTAssertEqual(TapMatrix.mayLook(now, within: 0.4), may, "a look begun after \\(now) s") }}
+        XCTAssertEqual(TapMatrix.restOfPause(seen: true, 0.15, of: 0.4), 0, "seen: at once"); XCTAssertEqual(TapMatrix.restOfPause(seen: false, 0.25, of: 0.5), 0.25, "not seen: the rest of the pause")
+        XCTAssertEqual(TapMatrix.restOfPause(seen: false, 0.6, of: 0.4), 0, "a look that overran")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's
         // start) or too low (from the first look) blames nobody in that direction.
         func newKey(_ want: TapMatrix.NewKeyWant, _ refused: Int?, _ sent: Int?, _ age: ClosedRange<Double>?, _ from: TapMatrix.NewKeySource = .tap, unproven: String? = nil) -> String {{
