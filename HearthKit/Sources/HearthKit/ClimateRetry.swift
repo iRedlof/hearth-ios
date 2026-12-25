@@ -117,6 +117,24 @@ public extension ThermostatLiveEnvelope {
     }
 }
 
+/// One drawing of the widget's timeline. `date` nil: the first, drawn from now on.
+public struct ThermostatDrawing: Sendable, Equatable {
+    public let date: Date?
+    public let showsChoices: Bool
+    public let showsFailure: Bool
+}
+
+/// The drawings of one reading: the opened choices close and a failed change's words go at their own times, without
+/// another reload.
+public func thermostatDrawings(now: Date, choicesEnd: Date?, failureEnds: Date?) -> [ThermostatDrawing] {
+    let ends = Set([choicesEnd, failureEnds].compactMap { $0 }.filter { $0 > now }).sorted()
+    return ([nil] + ends.map(Optional.some)).map { date in
+        let time = date ?? now
+        return ThermostatDrawing(date: date, showsChoices: choicesEnd.map { time < $0 } ?? false,
+                                 showsFailure: failureEnds.map { time < $0 } ?? false)
+    }
+}
+
 /// The medium card's key row, in order.
 public enum ThermostatControlSlot: Sendable, Hashable { case mode, fan, resume, failure }
 

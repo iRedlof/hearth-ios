@@ -536,18 +536,15 @@ struct ThermostatProvider: TimelineProvider {
         guard let payload = entry.payload else { return [entry] }
         let choices = inlinePicker ? ThermostatInlinePickerStore.choices(for: payload.snapshot, now: now) : nil
         let failureEnds = payload.envelope.evidence.operation?.failureEnds
-        func drawn(at date: Date?) -> ThermostatEntry {
-            let time = date ?? now
+        return thermostatDrawings(now: now, choicesEnd: choices?.expiresAt, failureEnds: failureEnds).map { drawing in
             var shown = payload
-            if let failureEnds, time >= failureEnds {
+            if failureEnds != nil, !drawing.showsFailure {
                 shown = ThermostatEntryPayload(date: payload.date, envelope: payload.envelope.withoutFailure(now: now),
                                                destination: payload.destination)
                 shown.outside = payload.outside
             }
-            return ThermostatEntry(payload: shown, date: date, inlineChoices: choices.flatMap { time < $0.expiresAt ? $0 : nil })
+            return ThermostatEntry(payload: shown, date: drawing.date, inlineChoices: drawing.showsChoices ? choices : nil)
         }
-        let changes = [choices?.expiresAt, failureEnds].compactMap { $0 }.filter { $0 > now }.sorted()
-        return [drawn(at: nil)] + changes.map { drawn(at: $0) }
     }
     /// The gallery / placeholder thermostat: the Beacon's sample on medium, the compact mock's elsewhere.
     private static func sample(_ slot: ThermostatWidgetSlot) -> ThermostatSnapshot {

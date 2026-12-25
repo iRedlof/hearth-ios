@@ -309,4 +309,20 @@ struct ClimateRetryTests {
         #expect(later.commandFeedback == nil && later.commandKey == nil && later.commandError == nil)
         #expect(later.roomTemp == envelope.snapshot.roomTemp)
     }
+
+    @Test("The words go and the choices close at their own times, whichever comes first",
+          arguments: [(nil, nil, ["now"]), (nil, 300, ["now failure", "300"]), (60, nil, ["now choices", "60"]),
+                      (60, 300, ["now choices failure", "60 failure", "300"]),
+                      (60, 20, ["now choices failure", "20 choices", "60"]), (60, 60, ["now choices failure", "60"]),
+                      (nil, 0, ["now"]), (nil, -5, ["now"]), (60, -5, ["now choices", "60"])]
+                     as [(Double?, Double?, [String])])
+    func drawings(choicesEnd: Double?, failureEnds: Double?, expected: [String]) throws {
+        let now = Self.start
+        let drawn = thermostatDrawings(now: now, choicesEnd: choicesEnd.map { now + $0 }, failureEnds: failureEnds.map { now + $0 })
+        #expect(drawn.map { drawing in
+            (drawing.date.map { "\(Int($0.timeIntervalSince(now).rounded()))" } ?? "now")
+                + (drawing.showsChoices ? " choices" : "") + (drawing.showsFailure ? " failure" : "")
+        } == expected)
+        #expect(try WidgetNoOpenSourceTests.source("HearthWidgets/HearthWidgetBundle.swift").contains("thermostatDrawings(now: now,"))
+    }
 }
