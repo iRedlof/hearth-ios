@@ -8,10 +8,11 @@ struct ClimateRetryTests {
     static let id = "climate.room"
     static let start = Date.now
 
-    static func json(_ mode: String = "heat", target: Double? = 70, low: Double? = nil, high: Double? = nil) -> String {
+    static func json(_ mode: String = "heat", target: Double? = 70, low: Double? = nil, high: Double? = nil, fan: Bool = false) -> String {
         let set = [target.map { "\"temperature\":\($0)" }, low.map { "\"target_temp_low\":\($0)" },
                    high.map { "\"target_temp_high\":\($0)" }].compactMap { $0 }.map { $0 + "," }.joined()
-        return "{\"entity_id\":\"\(id)\",\"state\":\"\(mode)\",\"attributes\":{\(set)\"min_temp\":50,\"max_temp\":90,\"target_temp_step\":1,\"hvac_modes\":[\"off\",\"heat\",\"cool\",\"heat_cool\"]}}"
+        let fans = fan ? "\"fan_mode\":\"auto\",\"fan_modes\":[\"auto\",\"on\"]," : ""
+        return "{\"entity_id\":\"\(id)\",\"state\":\"\(mode)\",\"attributes\":{\(set)\(fans)\"min_temp\":50,\"max_temp\":90,\"target_temp_step\":1,\"hvac_modes\":[\"off\",\"heat\",\"cool\",\"heat_cool\"]}}"
     }
 
     /// One home and one card: the store, what the home shows, and what was sent.
@@ -38,8 +39,8 @@ struct ClimateRetryTests {
         /// The runtime's order: begin, live read, note, send, finish. False when the tap was refused.
         @discardableResult
         func tap(_ action: String, retryOf: String? = nil, revision: String? = nil,
-                 readFails: Bool = false, sendFails: (any Error)? = nil) async throws -> Bool {
-            now += 1
+                 readFails: Bool = false, sendFails: (any Error)? = nil, after: TimeInterval = 1) async throws -> Bool {
+            now += after
             let before = try store.snapshot()
             guard let begun = try store.beginClimateOperation(expectedScope: before.scope,
                     expectedRevision: revision ?? before.climateRevision, entityID: ClimateRetryTests.id, action: action,
@@ -335,5 +336,130 @@ struct ClimateRetryTests {
         #expect(retry.contains("climateKeyTapped("))
         #expect(picker.contains(".opening(kind, at: tapped)") && picker.contains("climateKeyTap?.isTooSoon(at: tapped)"))
         #expect(try WidgetNoOpenSourceTests.source("HearthWidgets/HearthWidgetBundle.swift").contains("noteThermostatDrawn("))
+    }
+
+    /// The place of the failed change's key on the medium card, under one finger. It does what the intents do, in their order.
+    final class Place {
+        let home: Home, start: Date, slot: Int
+        var drawn: ThermostatSnapshot, choices = false, drawnChoices = false
+        var opened: [String] = [], picked = 0
+
+        init(_ home: Home) throws {
+            self.home = home; start = home.now; drawn = try home.card
+            slot = try #require(drawn.controlSlots.firstIndex(of: .failure))
+        }
+
+        func draw(_ at: TimeInterval) throws {
+            home.now = start + at; drawn = try home.card; drawnChoices = choices
+            try home.store.noteThermostatDrawn(drawn, now: home.now)
+        }
+
+        func touch(_ at: TimeInterval, sendFails: (any Error)? = nil) async throws {
+            home.now = start + at
+            let context = try home.store.snapshot()
+            if drawnChoices {
+                if context.climateKeyTap?.isTooSoon(at: home.now) != true { picked += 1; choices = false }
+                return
+            }
+            switch drawn.controlSlots[slot] {
+            case .failure:
+                switch drawn.commandKey {
+                case .tryAgain(let id, let action, _):
+                    guard try home.store.climateKeyTapped(expectedScope: context.scope, now: home.now) else { return }
+                    try await home.tap(action, retryOf: id, revision: drawn.climateRevision, sendFails: sendFails, after: 0)
+                case .checkAgain: try home.store.noteClimateCheck(expectedScope: context.scope, now: home.now)
+                case nil: Issue.record("no key")
+                }
+            case .fan: try open("fan", context)
+            case .mode: try open("mode", context)
+            case .resume: Issue.record("Resume under the finger")
+            }
+        }
+
+        private func open(_ kind: String, _ context: HaStoreSnapshot) throws {
+            let after = context.climateKeyTap?.opening(kind, at: home.now) ?? .opens
+            guard after != .nothing else { return }
+            if after == .opensQuietly { #expect(try home.store.climateKeyTapped(expectedScope: context.scope, now: home.now)) }
+            opened.append(kind); choices = true
+        }
+    }
+
+    @Test("Three taps 0.3 s apart are one set_temperature and nothing else; a tap after 2 s opens Fan or Mode",
+          arguments: [true, false], [0.05, 0.25])
+    func quickTaps(fan: Bool, redraw: Double) async throws {
+        let home = try Home(Self.json(fan: fan))
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let place = try Place(home)
+        for tap in [0, 0.3, 0.6] { try await place.touch(tap); try place.draw(tap + redraw) }
+        #expect(home.sent == [["temperature": 71], ["temperature": 71]])
+        #expect(place.opened.isEmpty && place.picked == 0)
+        try await place.touch(2.3)
+        #expect(place.opened == [fan ? "fan" : "mode"])
+        // It may still have been one of the quick taps, so its choices wait as well, then they work.
+        try place.draw(2.5)
+        try await place.touch(2.8)
+        #expect(place.picked == 0)
+        try await place.touch(4.1)
+        #expect(place.picked == 1)
+    }
+
+    @Test("The time counts from the redraw when that comes later, and another redraw doesn't start it again")
+    func slowRedraw() async throws {
+        let home = try Home(Self.json(fan: true))
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let place = try Place(home)
+        try await place.touch(0)
+        try place.draw(4)
+        try await place.touch(4.3)
+        try place.draw(5)
+        try await place.touch(5.4)
+        #expect(place.opened.isEmpty)
+        try await place.touch(5.6)
+        #expect(place.opened == ["fan"])
+    }
+
+    @Test("Refused again: the quick taps don't send it a third time")
+    func quickTapsRefusedAgain() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let place = try Place(home)
+        for tap in [0, 0.3, 0.6] { try await place.touch(tap, sendFails: Self.refusal); try place.draw(tap + 0.1) }
+        #expect(home.sent.count == 2)
+        try await place.touch(2)
+        #expect(home.sent.count == 3)
+    }
+
+    @Test("Check again answered under the finger: the next quick taps open and pick nothing", arguments: [true, false])
+    func quickTapsOnCheckAgain(fan: Bool) async throws {
+        let home = try Home(Self.json(fan: fan))
+        try await home.tap("heatUp", sendFails: URLError(.timedOut))
+        let place = try Place(home)
+        try await place.touch(0)
+        home.now += 0.1
+        _ = try home.store.merge([Self.id: HaStateReading(entityID: Self.id, json: home.live, checkedAt: home.now)],
+                                 expectedScope: home.store.snapshot().scope, checkedAt: home.now)
+        try place.draw(0.2)
+        for tap in [0.3, 0.6] { try await place.touch(tap); try place.draw(tap + 0.1) }
+        #expect(home.sent.count == 1 && place.opened.isEmpty && place.picked == 0)
+    }
+
+    @Test("A Try again on an old drawing sends nothing, and still guards what comes in its place")
+    func quickTapsOnAnOldDrawing() async throws {
+        let home = try Home(Self.json(fan: true))
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let place = try Place(home)
+        home.live = Self.json(target: 66, fan: true)
+        try home.read()
+        for tap in [2, 2.3, 2.6] { try await place.touch(tap); try place.draw(tap + 0.1) }
+        #expect(home.sent.count == 1 && place.opened.isEmpty && place.picked == 0)
+    }
+
+    @Test("The other key is free, and a clock set back blocks nothing")
+    func whatIsNotGuarded() {
+        let tap = ClimateKeyTap(place: "fan", tappedAt: Self.start)
+        #expect(tap.opening("mode", at: Self.start + 0.3) == .opens)
+        #expect(tap.opening("fan", at: Self.start + 0.3) == .nothing)
+        #expect(tap.opening("fan", at: Self.start - 60) == .opens)
+        #expect(tap.opening("fan", at: Self.start + 3) == .opens)
     }
 }

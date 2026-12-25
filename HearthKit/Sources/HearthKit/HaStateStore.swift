@@ -69,6 +69,7 @@ public struct HaStoreSnapshot: Sendable {
     public let lockCheck: LockSafetyCheck?
     /// By entity.
     public let toldFailures: [String: ToldFailure]
+    public let climateKeyTap: ClimateKeyTap?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -78,7 +79,8 @@ public struct HaStoreSnapshot: Sendable {
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
                 doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil,
                 armCheck: ArmSafetyCheck? = nil, lockCheck: LockSafetyCheck? = nil,
-                toldFailures: [String: ToldFailure] = [:]) {
+                toldFailures: [String: ToldFailure] = [:], climateKeyTap: ClimateKeyTap? = nil) {
+        self.climateKeyTap = climateKeyTap
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.armCheck = armCheck
@@ -146,6 +148,7 @@ public struct HaStateStore: Sendable {
         /// When `personCommands` was found unreadable: until then a person may have given any command.
         var personCommandsLostAt: Date?
         var hearthArm: HearthArm?
+        var climateKeyTap: ClimateKeyTap?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -167,7 +170,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armCheck, lockCheck, toldFailures, personCommands, personCommandsLostAt, hearthArm
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armCheck, lockCheck, toldFailures, personCommands, personCommandsLostAt, hearthArm, climateKeyTap
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -182,6 +185,7 @@ public struct HaStateStore: Sendable {
                 thermostatSelectionRevision = revision
             } else { thermostatSelectionRevision = nil }
             climateOperation = try values.decodeIfPresent(ClimateOperation.self, forKey: .climateOperation)
+            climateKeyTap = try values.decodeIfPresent(ClimateKeyTap.self, forKey: .climateKeyTap)
             alarmRevision = try values.decodeIfPresent(String.self, forKey: .alarmRevision) ?? "legacy"
             alarmOperation = try values.decodeIfPresent(AlarmOperation.self, forKey: .alarmOperation)
             failures = try values.decodeIfPresent([String: HaStateFailure].self, forKey: .failures) ?? [:]
@@ -230,7 +234,8 @@ public struct HaStateStore: Sendable {
                 alarmRevision: alarmRevision, alarmOperation: standingAlarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision,
-                armCheck: armCheck, lockCheck: lockCheck, toldFailures: toldFailures ?? [:])
+                armCheck: armCheck, lockCheck: lockCheck, toldFailures: toldFailures ?? [:],
+                climateKeyTap: climateKeyTap)
         }
     }
 
@@ -747,6 +752,8 @@ public struct HaStateStore: Sendable {
                 guard let failed = stored.climateOperation, failed.id == retryOf, failed.action == action,
                       failed.entityID == entityID, case .tryAgain? = failed.key, !failed.failureIsOver(at: now) else { return nil }
                 request = failed.request
+                // What is drawn from here on is after the tap.
+                stored.climateKeyTap?.backAt = nil
             } else {
                 // What the card showed: the live read before the send replaces it, and may fail.
                 request = shown.flatMap { state in
@@ -779,6 +786,34 @@ public struct HaStateStore: Sendable {
         }
     }
 
+    /// Try again was pressed, or Mode / Fan soon after it: what comes in its place takes no tap for a while, also when
+    /// this one sends nothing. False: this tap itself came too soon after the last, so it does nothing.
+    public func climateKeyTapped(expectedScope: String, now: Date = .now) throws -> Bool {
+        try locked {
+            var stored = try read()
+            guard stored.scope == expectedScope, stored.climateKeyTap?.isTooSoon(at: now) != true else { return false }
+            stored.climateKeyTap = Self.climateKeyTap(stored, now: now)
+            try write(stored)
+            return true
+        }
+    }
+
+    private static func climateKeyTap(_ stored: Stored, now: Date) -> ClimateKeyTap {
+        let state = stored.config.flatMap { stored.readings[$0.climateId] }.flatMap { ClimateState.fromJson($0.json) }
+        return ClimateKeyTap(place: state?.hasFan == true ? "fan" : "mode", tappedAt: now)
+    }
+
+    /// The medium card is about to be drawn: the first drawing after the tap that has the next key in its place.
+    public func noteThermostatDrawn(_ card: ThermostatSnapshot, now: Date = .now) throws {
+        guard !card.commandPending, card.commandKey != .checkAgain else { return }
+        try locked {
+            var stored = try read()
+            guard stored.scope == card.requestScope, let tap = stored.climateKeyTap, tap.backAt == nil, tap.tappedAt <= now else { return }
+            stored.climateKeyTap?.backAt = now
+            try write(stored)
+        }
+    }
+
     /// Check again was pressed: the next good reading answers a change that may have been carried out.
     public func noteClimateCheck(expectedScope: String, now: Date = .now) throws {
         try locked {
@@ -786,6 +821,7 @@ public struct HaStateStore: Sendable {
             guard stored.scope == expectedScope, var operation = stored.climateOperation, operation.key == .checkAgain else { return }
             operation.checkAskedAt = now
             stored.climateOperation = operation
+            if stored.climateKeyTap?.isTooSoon(at: now) != true { stored.climateKeyTap = Self.climateKeyTap(stored, now: now) }
             try write(stored)
         }
     }

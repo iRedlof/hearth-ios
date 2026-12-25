@@ -26,7 +26,7 @@ public func thermostatSnapshot(_ s: ClimateState?, name: String, now: Date, stal
         sensors: sensors)
     snapshot.stale = historical
     snapshot.hasResumeControl = canResume
-    snapshot.hasFanControl = s.map { $0.fanMode != nil || !climateAdvertisedOptions($0, kind: "fan").isEmpty } ?? false
+    snapshot.hasFanControl = s?.hasFan ?? false
     if let s { snapshot = withRawClimate(snapshot, s) }
     if let s, !historical {
         snapshot.canShiftRangeUp = rangeShift(s, by: 1) != nil

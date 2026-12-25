@@ -24,10 +24,14 @@ struct ClimateInlinePickerIntent: AppIntent {
     }
 
     @MainActor private func change() async throws -> some IntentResult {
+        let tapped = Date.now
         let kind = kind, entityID = entityID, scope = scope, revision = revision
         guard !revision.isEmpty, ["mode", "fan"].contains(kind), let context = HaConfigStore.context(),
               let config = context.config, let selection = ThermostatSelectionOrigin(context),
               selectionRevision.isEmpty || selectionRevision == selection.selectionRevision else { return .result() }
+        // A second quick tap on Try again or Check again, which stood here (QA-469).
+        let after = context.climateKeyTap?.opening(kind, at: tapped) ?? .opens
+        guard after != .nothing else { return .result() }
         let opening = ThermostatInlinePickerOpening.reserve()
         let authorized: @Sendable () -> Bool = {
             opening.isActive() && ClimateActionRuntime.current(scope: scope, entityID: entityID, revision: revision,
@@ -38,6 +42,9 @@ struct ClimateInlinePickerIntent: AppIntent {
         guard let record = thermostatInlinePicker(state: state, kind: kind, entityID: entityID, scope: scope,
             revision: revision, selectionRevision: selection.selectionRevision,
             expectedMode: expectedMode.isEmpty ? state.mode : expectedMode, now: .now) else { return .result() }
+        if after == .opensQuietly {
+            guard try HaConfigStore.store?.climateKeyTapped(expectedScope: scope) == true else { return .result() }
+        }
         try ThermostatInlinePickerStore.save(record)
         ThermostatInlinePickerStore.reloadWidget()
         return .result()
@@ -66,6 +73,9 @@ struct ClimateInlineChoiceIntent: AppIntent {
     }
 
     @MainActor private func change() async throws -> some IntentResult {
+        let tapped = Date.now
+        // One more quick tap: the row stays open.
+        guard HaConfigStore.context()?.climateKeyTap?.isTooSoon(at: tapped) != true else { return .result() }
         ThermostatInlinePickerOpening.retire()
         // Every exit redraws the row as it now is: closed after a choice, untouched for a chip of a replaced row.
         defer { ThermostatInlinePickerStore.reloadWidget() }

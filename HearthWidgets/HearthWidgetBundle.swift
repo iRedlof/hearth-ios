@@ -505,6 +505,7 @@ struct ThermostatEntry: TimelineEntry {
 /// 2026-12-14, small only; the medium was restored 2026-12-15), with the outside weather (small) and
 /// the reload after a pending command.
 struct ThermostatProvider: TimelineProvider {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "ThermostatWidget")
     private static let refreshInterval: TimeInterval = 15 * 60
     /// A thermostat command is expired 90 s after it began. Reload just after that, so a command
     /// whose intent died cannot leave every compact key inert until the next ordinary refresh.
@@ -524,11 +525,17 @@ struct ThermostatProvider: TimelineProvider {
         let slot = ThermostatWidgetSlot(context.family)
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.thermostat", family: context.family, completion: completion) {
             let entry = await Self.fetch(slot)
+            if slot.timelinesInlinePicker { Self.noteDrawn(entry.snap) }
             let entries = Self.entries(from: entry, inlinePicker: slot.timelinesInlinePicker)
             let pending = slot.reloadsAfterPendingCommand && entry.snap.commandPending
             let interval = pending ? Self.pendingRefreshInterval : Self.refreshInterval
             return (entries, Date().addingTimeInterval(interval))
         }
+    }
+    /// Quick taps after Try again are counted from here too. Not noted, only from the tap (QA-469).
+    private static func noteDrawn(_ card: ThermostatSnapshot) {
+        do { try HaConfigStore.store?.noteThermostatDrawn(card) }
+        catch { logger.error("Thermostat drawing not noted: \(error.localizedDescription, privacy: .public)") }
     }
     /// An opened Mode/Fan row is followed by the same reading with the row closed at the record's expiry,
     /// so the widget collapses by itself without another reload. A failed change's words end the same way (QA-469).
