@@ -953,7 +953,7 @@ public struct HaStateStore: Sendable {
     }
 
     public func finishAlarmOperation(expectedScope: String, operationID: String,
-                                     error: String?) throws -> HaStoreSnapshot? {
+                                     error: String?, now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, var operation = stored.alarmOperation,
