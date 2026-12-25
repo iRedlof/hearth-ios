@@ -410,7 +410,8 @@ enum CpLiveActivityController {
             log.notice("Live Activity step not opened: this brain state's step writes are used up")
             return
         }
-        let state = ActivityContent(state: content, staleDate: staleDate)
+        // The stale mark is meant to be past at once; no other write is (QA-429).
+        let state = ActivityContent(state: content, staleDate: staleMark ? staleDate : content.sentStaleDate(staleDate, at: Date()))
         var how = stamp(live, content, staleMark: staleMark)
         if let stepStamp = planned.stamp, case .at = how { how = .at(stepStamp) }
         switch how {
@@ -710,7 +711,7 @@ enum CpLiveActivityController {
     /// without one rather than not at all, and the brain pushes alerts instead.
     private static func request(_ content: CpLiveContent, accountName: String?, forPush: Bool) throws {
         let attributes = CpLiveActivityAttributes(accountName: accountName)
-        let state = ActivityContent(state: content, staleDate: content.activityStaleDate)
+        let state = ActivityContent(state: content, staleDate: content.sentStaleDate(content.activityStaleDate, at: Date()))
         // ActivityKit stamps every start with this phone's clock: each one is recorded, so later
         // local writes are stamped after it and the brain is told it with the token.
         guard forPush else {
