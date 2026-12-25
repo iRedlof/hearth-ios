@@ -25,6 +25,7 @@ struct LightsOrderHoldTests {
         var failed = false
         var stored: LightsPageState?
         var pending: [String: LightPending] = [:]
+        var refusal: LightsTapAnswer?
         var drawings: [(date: Date, panel: LightsPagedPanel)] = []
 
         init(_ size: PanelSize) { self.size = size; reload(0) }
@@ -59,9 +60,12 @@ struct LightsOrderHoldTests {
             guard panel.tiles.indices.contains(spot) else { return nil }
             let tile = panel.tiles[spot]
             guard tile.live, !panel.pending.contains(tile.id) else { return nil }   // no key
-            guard let page = lightsPageAfterTap(stored, id: tile.id, drawn: panel.drawn, now: now) else { return nil }
+            let isRepeat = lightTapIsRepeat(pending[tile.id], turnOn: tile.turnOn, now: now)
+            let answer = lightsPageAfterTap(stored, id: tile.id, isRepeat: isRepeat, drawn: panel.drawn, now: now)
+            guard case .go(let page) = answer else { refusal = answer; return nil }
+            refusal = nil
             stored = page
-            guard !lightTapIsRepeat(pending[tile.id], turnOn: tile.turnOn, now: now) else { return nil }
+            guard !isRepeat else { return nil }
             pending[tile.id] = LightPending(turnOn: tile.turnOn, at: now)
             return tile.id
         }
@@ -99,7 +103,7 @@ struct LightsOrderHoldTests {
                 widget.answer(tap.light, on: tap.turnsOn, 1 + answer)
                 #expect(widget.shown(1 + answer).tiles[tap.spot].lit == tap.turnsOn)
                 #expect(ids(widget, 1 + answer) == before)
-                #expect(widget.tap(tap.spot, 1.6 + answer) == Self.id(tap.light))   // the same light, back again
+                #expect(widget.tap(tap.spot, 2.6 + answer) == Self.id(tap.light))   // the same light, back again
             } else {
                 #expect(ids(widget, 12) == before)
                 #expect(widget.tap(tap.spot, 12) == Self.id(tap.light))
@@ -113,7 +117,8 @@ struct LightsOrderHoldTests {
         var widget = Widget(.medium)
         #expect(widget.tap(2, 1) == Self.id(1))
         widget.answer(1, on: true, 1.5)
-        #expect(widget.tap(2, 1.89) == Self.id(1))
+        #expect(widget.tap(2, 1.89) == nil)
+        #expect(widget.tap(2, 2.6) == Self.id(1))
     }
 
     @Test("A late answer, after \"No answer\", moves nothing either")
@@ -139,10 +144,10 @@ struct LightsOrderHoldTests {
         #expect(widget.shown(20.3).tiles[2].reading == "No answer")
         widget.answer(1, on: true, 10.6)
         #expect(ids(widget, 10.7) == before)
-        #expect(widget.tap(2, 11) == Self.id(1))
+        #expect(widget.tap(2, 11.8) == Self.id(1))
     }
 
-    @Test("Two quick taps with the first one's redraw landing after the second: the third reaches the same light")
+    @Test("Two quick taps with the first one's redraw landing after the second: later ones reach the same light")
     func readOfTheFirstTapLandsAfterTheSecond() {
         var widget = Widget(.medium)
         let before = ids(widget, 0)
@@ -152,7 +157,8 @@ struct LightsOrderHoldTests {
         #expect(widget.tap(2, 1.35) == nil)   // the same again on the old drawing: a repeat
         widget.land(read, from: 1.28, to: 1.5)
         #expect(ids(widget, 1.6) == before)
-        #expect(widget.tap(2, 1.7) == Self.id(1))
+        #expect(widget.tap(2, 1.7) == nil)
+        #expect(widget.tap(2, 2.6) == Self.id(1))
     }
 
     @Test("The records are loaded before the clock is asked")
@@ -161,6 +167,80 @@ struct LightsOrderHoldTests {
         _ = lightsDrawings(Widget(.medium).snapshot, hidden: [], size: .medium, readAt: Self.start,
                            load: { calls.append("load"); return (nil, [:]) }, clock: { calls.append("clock"); return Self.start })
         #expect(calls == ["load", "clock"])
+    }
+
+    // MARK: A double tap is one command
+
+    /// The answer comes 0.28 s after the first tap, as on 2026-12-24: the tile is a key again, and asks for the opposite.
+    @Test("A second tap within 1.5 s of the first sends nothing, and the tile shows its real state; later it switches back",
+          arguments: [PanelSize.medium, .large], [0.3, 0.9, 1.4])
+    func doubleTapIsOneCommand(size: PanelSize, second: TimeInterval) {
+        // Light 3 goes on, Light 8 goes off.
+        for (spot, light, turnsOn) in [(4, 3, true), (0, 8, false)] {
+            var widget = Widget(size)
+            #expect(widget.tap(spot, 10) == Self.id(light))
+            widget.answer(light, on: turnsOn, 10.28)
+            let tile = widget.shown(10 + second).tiles[spot], stored = widget.stored
+            #expect(tile.live && tile.lit == turnsOn && tile.turnOn != turnsOn && tile.reading == (turnsOn ? "On" : "Off"))
+            #expect(widget.shown(10 + second).pending.isEmpty)
+            #expect(widget.tap(spot, 10 + second) == nil)
+            #expect(widget.refusal == .doubleTap)
+            // The refused tap changes nothing kept: neither the order nor its two minutes, nor the 1.5 s.
+            #expect(widget.stored == stored)
+            widget.reload(10 + second)
+            #expect(widget.tap(spot, 11.6) == Self.id(light))
+            #expect(widget.pending[Self.id(light)]?.turnOn == !turnsOn)
+        }
+    }
+
+    @Test("Another light has its own command at once, and doesn't end the first one's time")
+    func otherLightsAreFree() {
+        var widget = Widget(.medium)
+        #expect(widget.tap(4, 10) == Self.id(3))
+        widget.answer(3, on: true, 10.28)
+        #expect(widget.tap(5, 10.4) == Self.id(4))
+        #expect(widget.tap(4, 10.9) == nil)
+        #expect(widget.tap(4, 11.6) == Self.id(3))
+    }
+
+    @Test("A page key in between doesn't end it either")
+    func pageKeyInBetween() {
+        var widget = Widget(.medium)
+        #expect(widget.tap(4, 10) == Self.id(3))
+        widget.answer(3, on: true, 10.28)
+        widget.turn(to: 1, 10.5)
+        widget.turn(to: 0, 10.9)
+        #expect(widget.tap(4, 11.2) == nil)
+        #expect(widget.tap(4, 11.6) == Self.id(3))
+    }
+
+    @Test("A failed command holds the next tap no longer")
+    func failedCommand() {
+        var widget = Widget(.medium)
+        #expect(widget.tap(4, 10) == Self.id(3))
+        widget.pending = [:]   // the step ended: its mark is cleared
+        widget.reload(10.5)
+        #expect(widget.tap(4, 11) == nil)
+        #expect(widget.tap(4, 11.6) == Self.id(3))
+    }
+
+    /// A tap on the old drawing while the light waits sends nothing; only a tap that sent something counts.
+    @Test("A tap that repeats a waiting command doesn't start the time again")
+    func repeatDoesNotCount() {
+        var widget = Widget(.medium)
+        #expect(widget.tap(4, 10) == Self.id(3))
+        #expect(widget.tap(4, 11.6) == nil)
+        widget.answer(3, on: true, 12)
+        #expect(widget.tap(4, 12.5) == Self.id(3))
+    }
+
+    @Test("A clock set back after the first tap blocks nothing")
+    func doubleTapWithTheClockSetBack() {
+        var widget = Widget(.medium)
+        #expect(widget.tap(4, 10) == Self.id(3))
+        widget.on.insert(3)
+        widget.pending = [:]
+        #expect(widget.tap(4, -50) == Self.id(3))
     }
 
     // MARK: The lights change by themselves
@@ -174,7 +254,7 @@ struct LightsOrderHoldTests {
         widget.reload(1.5)
         #expect(widget.shown(2).header.pill == nil)
         #expect(ids(widget, 2) == before)
-        #expect(widget.tap(0, 2.5) == Self.id(8))
+        #expect(widget.tap(0, 2.6) == Self.id(8))
     }
 
     @Test("A light disappears: the same spot sends nothing while another light is there, the others work")
@@ -188,6 +268,7 @@ struct LightsOrderHoldTests {
             widget.reload(1.5)
             #expect(widget.shown(2).tiles[4].id == Self.id(now))
             #expect(widget.tap(4, 2) == nil)
+            #expect(widget.refusal == .otherLight)
             #expect(widget.tap(4, 3) == nil)
             #expect(widget.tap(1, 4) != nil)
         }
@@ -273,7 +354,7 @@ struct LightsOrderHoldTests {
         widget.answer(number, on: true, 2.5)
         #expect(widget.shown(3).page == 1)
         #expect(ids(widget, 3) == before)
-        #expect(widget.tap(0, 3) == tapped)
+        #expect(widget.tap(0, 3.6) == tapped)
     }
 
     @Test("Turning the page keeps the order and starts the two minutes again")
@@ -364,12 +445,13 @@ struct LightsOrderHoldTests {
     }
 
     @Test("A tap means the drawing it was made on: a held one drawn late starts the two minutes again")
-    func lateDrawing() throws {
+    func lateDrawing() {
         var widget = Widget(.medium)
         #expect(widget.tap(4, 1) == Self.id(3))
         widget.answer(3, on: true, 1.5)
         let held = widget.shown(100).drawn
-        let tapped = try #require(lightsPageAfterTap(widget.stored, id: Self.id(3), drawn: held, now: Self.at(300)))
+        let answer = lightsPageAfterTap(widget.stored, id: Self.id(3), drawn: held, now: Self.at(300))
+        guard case .go(let tapped) = answer else { Issue.record("\(answer)"); return }
         #expect(tapped.hold?.order == Self.firstOrder)
         #expect(lightsPageAfterTurn(widget.stored, to: 1, drawn: held, now: Self.at(300)).hold?.order == Self.firstOrder)
     }
@@ -404,7 +486,11 @@ struct LightsOrderHoldTests {
             .deletingLastPathComponent().deletingLastPathComponent()
         func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
         let intent = try source("Shared/LightToggleIntent.swift")
-        let held = try #require(intent.range(of: "guard LightsPageStore.tapped(id, drawn: drawn, now: .now) else {"))
+        let held = try #require(intent.range(of: "if let refusal = LightsPageStore.refusal(id, on: turnOn, drawn: drawn, now: .now) {"))
+        // The tap tests tell the two refusals and a repeat apart by these words.
+        let store = try source("Shared/LightsPageStore.swift")
+        #expect(intent.contains("\"light tap sends nothing: \\(refusal, privacy: .public)\""))
+        #expect(store.contains("case .doubleTap: return \"a double tap\"\n            case .otherLight: return \"another light was there\""))
         let begin = try #require(intent.range(of: "widgetStepPerform(begin:"))
         #expect(held.lowerBound < begin.lowerBound)
         let view = try source("Shared/Panels/LightsPagedPanelView.swift")

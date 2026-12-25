@@ -26,10 +26,11 @@ struct LightToggleIntent: AppIntent {
     /// nothing while an intent runs. Without one the redraw after it says "Turning off…", and the step redraws at its end.
     private func change() async throws -> some IntentResult {
         let clock = WidgetDispatchClock()
-        // Before anything is sent: the order and page stay as they were tapped, so a second tap here means the same light. If
-        // another light got there all the same, nothing is sent, and the redraw after this shows the held order (QA-367).
-        guard LightsPageStore.tapped(id, drawn: drawn, now: .now) else {
-            Self.logger.notice("light tap sends nothing: another light was there")
+        // Before anything is sent: the order and page stay as they were tapped, so a second tap here means the same light. A
+        // double tap is one command, though the light may have answered in between. If another light got there all the same,
+        // nothing is sent, and the redraw after this shows the held order (QA-367).
+        if let refusal = LightsPageStore.refusal(id, on: turnOn, drawn: drawn, now: .now) {
+            Self.logger.notice("light tap sends nothing: \(refusal, privacy: .public)")
             return .result()
         }
         guard let context = HaConfigStore.context(), let config = context.config else { return .result() }

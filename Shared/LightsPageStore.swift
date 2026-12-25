@@ -15,14 +15,19 @@ enum LightsPageStore {
     /// A tap and a drawing can write at once: one at a time in this process.
     private static let writing = NSLock()
 
-    /// Holds the order a tapped light was drawn in; false when nothing may be sent (`lightsPageAfterTap`). A tile from
-    /// before the update carries no drawing: it holds nothing and always sends.
-    static func tapped(_ id: String, drawn text: String, now: Date) -> Bool {
-        guard let drawn = LightsDrawn(encoded: text), let size = drawn.size else { return true }
+    /// Why a tap on a light's tile sends nothing (`lightsPageAfterTap`), for the log; nil: it may go, and the order it was drawn in
+    /// is held. A tile from before the update carries no drawing: it holds nothing and always sends.
+    static func refusal(_ id: String, on turnOn: Bool, drawn text: String, now: Date) -> String? {
+        guard let drawn = LightsDrawn(encoded: text), let size = drawn.size else { return nil }
         return writing.withLock {
-            guard let page = lightsPageAfterTap(load(kind: widgetKind, size: size), id: id, drawn: drawn, now: now) else { return false }
-            save(page, kind: widgetKind, size: size)
-            return true
+            let isRepeat = lightTapIsRepeat(LightsPendingStore.load()[id], turnOn: turnOn, now: now)
+            switch lightsPageAfterTap(load(kind: widgetKind, size: size), id: id, isRepeat: isRepeat, drawn: drawn, now: now) {
+            case .go(let page):
+                save(page, kind: widgetKind, size: size)
+                return nil
+            case .doubleTap: return "a double tap"
+            case .otherLight: return "another light was there"
+            }
         }
     }
 

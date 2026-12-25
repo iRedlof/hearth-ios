@@ -10,6 +10,10 @@ public let lightsOrderHoldTime: TimeInterval = 120
 /// may still be on the way until then.
 let lightsOtherLightLimit: TimeInterval = 30
 
+/// How soon after its last command a light's tile sends the next one, in seconds from that tap: a double tap is one command, though
+/// the light may have answered in between and its tile asks for the opposite by then. As `tileScriptRepeatAfter` for scripts.
+let lightsDoubleTapLimit: TimeInterval = 1.5
+
 /// The order kept after a tap.
 public struct LightsOrderHold: Codable, Equatable, Sendable {
     /// Every visible light in the order drawn, those that came since last. One that is gone keeps its place here.
@@ -21,9 +25,13 @@ public struct LightsOrderHold: Codable, Equatable, Sendable {
     public let touchedAt: Date
     /// That tap's drawing was held too, so a new order may already be planned and come on screen before the answer.
     public let wasHeld: Bool
+    /// The lights switched last, each with its tap (`lightsDoubleTapLimit`); older ones are left out.
+    public let switched: [String: Date]
 
-    public init(order: [String], tapped: String?, tile: Int?, touchedAt: Date, wasHeld: Bool) {
+    public init(order: [String], tapped: String?, tile: Int?, touchedAt: Date, wasHeld: Bool,
+                switched: [String: Date] = [:]) {
         self.order = order; self.tapped = tapped; self.tile = tile; self.touchedAt = touchedAt; self.wasHeld = wasHeld
+        self.switched = switched
     }
 
     /// Not for a tap dated after `now` (the clock moved back).
@@ -37,7 +45,12 @@ public struct LightsOrderHold: Codable, Equatable, Sendable {
     func adding(_ drawn: [Light]) -> LightsOrderHold {
         let known = Set(order)
         return LightsOrderHold(order: order + drawn.map(\.id).filter { !known.contains($0) }, tapped: tapped, tile: tile,
-                               touchedAt: touchedAt, wasHeld: wasHeld)
+                               touchedAt: touchedAt, wasHeld: wasHeld, switched: switched)
+    }
+
+    /// The lights a tap at `now` is too soon for. None whose tap is dated after `now` (the clock moved back).
+    func justSwitched(at now: Date) -> [String: Date] {
+        switched.filter { (0..<lightsDoubleTapLimit).contains(now.timeIntervalSince($0.value)) }
     }
 }
 
@@ -75,29 +88,44 @@ func lightsInHeldOrder(_ ordered: [Light], _ hold: LightsOrderHold) -> [Light] {
     return hold.adding(ordered).order.compactMap { byId[$0] }
 }
 
-/// The record after a tap on light `id` of `drawn`: that order and page, held from `now`. Nil: send nothing, because
-/// shortly after the last tap another light is where the finger expects a different one:
+/// What a tap on a light's tile may do.
+public enum LightsTapAnswer: Equatable, Sendable {
+    /// Its command may go: the record to store.
+    case go(LightsPageState)
+    /// Too soon after the same light's last command: a double tap (`lightsDoubleTapLimit`).
+    case doubleTap
+    /// Another light is where the finger expects a different one.
+    case otherLight
+}
+
+/// A tap on light `id` of `drawn`: if it may go, that order and page are held from `now`. One that may not changes nothing stored.
+/// `isRepeat`: the light still waits for the same command (`lightTapIsRepeat`), so this tap sends none and doesn't count as its last.
+/// Another light is under the finger, shortly after the last tap, when:
 /// - The new order was planned before the last tap and came on screen while that one waited for its answer.
 /// - A light is gone, and another took the tile last tapped, on this page or on the one the widget went back to.
-public func lightsPageAfterTap(_ stored: LightsPageState?, id: String, drawn: LightsDrawn, now: Date) -> LightsPageState? {
-    guard let place = drawn.order.firstIndex(of: id), let size = drawn.size else { return nil }
+public func lightsPageAfterTap(_ stored: LightsPageState?, id: String, isRepeat: Bool = false, drawn: LightsDrawn, now: Date) -> LightsTapAnswer {
+    guard let place = drawn.order.firstIndex(of: id), let size = drawn.size else { return .otherLight }
     let tile = place % lightsPageSize(size)
+    let switched = stored?.hold?.justSwitched(at: now) ?? [:]
+    if switched[id] != nil { return .doubleTap }
     if let stored, let hold = stored.hold, hold.isWithin(lightsOtherLightLimit, of: now) {
         let cameTooSoon = hold.wasHeld && !drawn.isHeld
         if cameTooSoon {
             let expected = lightsPage(hold.order, page: stored.page, pageSize: lightsPageSize(size))
-            guard expected.indices.contains(tile), expected[tile] == id else { return nil }
+            guard expected.indices.contains(tile), expected[tile] == id else { return .otherLight }
         }
-        if hold.tile == tile, hold.tapped != id { return nil }
+        if hold.tile == tile, hold.tapped != id { return .otherLight }
     }
-    return LightsPageState(page: drawn.page, onSignature: drawn.onSignature,
-                           hold: LightsOrderHold(order: drawn.order, tapped: id, tile: tile, touchedAt: now, wasHeld: drawn.isHeld))
+    let hold = LightsOrderHold(order: drawn.order, tapped: id, tile: tile, touchedAt: now, wasHeld: drawn.isHeld,
+                               switched: isRepeat ? switched : switched.merging([id: now]) { _, new in new })
+    return .go(LightsPageState(page: drawn.page, onSignature: drawn.onSignature, hold: hold))
 }
 
 /// The record after a page key of `drawn`. It holds nothing by itself; an order that is held stays so for two more minutes.
 public func lightsPageAfterTurn(_ stored: LightsPageState?, to page: Int, drawn: LightsDrawn, now: Date) -> LightsPageState {
     let order = stored?.hold.flatMap { $0.isActive(at: now) ? $0.order : nil } ?? (drawn.isHeld ? drawn.order : nil)
-    let hold = order.map { LightsOrderHold(order: $0, tapped: nil, tile: nil, touchedAt: now, wasHeld: true) }
+    let hold = order.map { LightsOrderHold(order: $0, tapped: nil, tile: nil, touchedAt: now, wasHeld: true,
+                                          switched: stored?.hold?.justSwitched(at: now) ?? [:]) }
     return LightsPageState(page: page, onSignature: drawn.onSignature, hold: hold)
 }
 
