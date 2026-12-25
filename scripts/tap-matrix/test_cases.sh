@@ -325,7 +325,11 @@ b = fun("verdictFault"); assert all(x in b for x in ("return setupFault ??", "??
 judges = [n for n in re.findall(r"func (\w+)\(", eng) if n.startswith("judge")]
 assert sorted(judges) == ["judge", "judgeApp", "judgeLock", "judgeMoved", "judgeOverdue"], judges
 passes = re.findall(r"record\(gid: gid, row: ([^,]+), [^\n]*pass: true", eng)
-assert passes == ['"DISCOVERY"', '"DISCOVERY"', '"DISCOVERY"', '"PROBE"'], passes   # no other result can pass without a judge
+assert passes == ['"DISCOVERY"'] * 4 + ['"PROBE"'], passes   # no other result can pass without a judge
+# The fourth is the open Island's picture (QA-426): a read that belongs to no case. It is written only once the Island is seen open, its list is read and both files are saved.
+b = fun("pictureOfIsland"); saved = [m.start() for m in re.finditer(r"options: \.withoutOverwriting\)", b)]
+assert len(saved) == 2 and b.index("IslandPicture.shape(in: picture)") < b.index("lastReadFault == nil") < saved[0] < saved[1] < b.index('return fail("the picture wasn\'t saved') < b.index('row: "DISCOVERY", target: "picture", pass: true'), "a picture passes unread or unsaved"
+assert b.count("pass: true") == 1 and "currentCase" not in b, "the picture's row answers for a case"
 assert eng.count("Self.setupSend(") == 1 and eng.count("mark(since: ") == 11 and "caseSeq = seq; setupFault = nil" in fun("runCase") and "caseSeq = seq; setupFault = nil" in fun("runApp")
 print("ok   evidence: the five judges, and only they, pass a tap, each by the one rule for what it may send")
 # Each case starts where the last read of the log ended (review of 7f18434f, C): stubSeq() alone is only for a
