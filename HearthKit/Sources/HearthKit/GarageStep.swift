@@ -187,9 +187,9 @@ public enum GarageSafetyText {
 /// Tells that a card's Close didn't close the garage. `show` hands "Garage didn't close" to iOS and runs what it is given once iOS has it,
 /// never if it refused. `takeBack` cancels that Close's "Can't confirm" still to come. With Safety alerts off nothing is shown.
 public func tellGarageDidntClose(safetyOn: Bool, takeBack: @escaping @Sendable () -> Void, show: (_ taken: @escaping @Sendable () -> Void) -> Void) {
-    takeBack()
-    guard safetyOn else { return }
-    show {}
+    guard safetyOn else { return takeBack() }
+    // iOS may refuse it, or end Hearth first: "Can't confirm" still comes then (QA-479).
+    show(takeBack)
 }
 
 /// The held ending a garage step reaches at its window's end from the newest reading kept for it
