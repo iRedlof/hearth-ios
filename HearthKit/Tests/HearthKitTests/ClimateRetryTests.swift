@@ -325,4 +325,15 @@ struct ClimateRetryTests {
         } == expected)
         #expect(try WidgetNoOpenSourceTests.source("HearthWidgets/HearthWidgetBundle.swift").contains("thermostatDrawings(now: now,"))
     }
+
+    // MARK: - Quick taps on the key's place (the lead's limit)
+
+    @Test("Try again, Fan / Mode and their choices ask the store about the tap before, and a drawing is noted")
+    func quickTapsAreAsked() throws {
+        let retry = try WidgetNoOpenSourceTests.source("Shared/ClimateIntents.swift")
+        let picker = try WidgetNoOpenSourceTests.source("Shared/ClimateInlineIntents.swift")
+        #expect(retry.contains("climateKeyTapped("))
+        #expect(picker.contains(".opening(kind, at: tapped)") && picker.contains("climateKeyTap?.isTooSoon(at: tapped)"))
+        #expect(try WidgetNoOpenSourceTests.source("HearthWidgets/HearthWidgetBundle.swift").contains("noteThermostatDrawn("))
+    }
 }
