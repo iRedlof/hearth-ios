@@ -127,13 +127,13 @@ struct LightsProvider: TimelineProvider {
         let size = Self.size(context.family)
         if context.isPreview { completion(Self.sample(size)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(await Self.render(size: size, now: .now, persists: false).entries[0]) }
+        Task { completion(await Self.render(size: size, persists: false).entries[0]) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LightsEntry>) -> Void) {
         let size = Self.size(context.family)
         WidgetTimelineServe.serve(kind: LightsPageStore.widgetKind, family: context.family, completion: completion) {
-            let now = Date.now
-            let (entries, remaining) = await Self.render(size: size, now: now, persists: true)
+            let (entries, remaining) = await Self.render(size: size, persists: true)
+            let now = entries[0].date
             let next = lightsNextReload(remaining: remaining, now: now) ?? now.addingTimeInterval(Self.reloadInterval)
             return (entries, next)
         }
@@ -146,25 +146,21 @@ struct LightsProvider: TimelineProvider {
         return LightsEntry(date: .now, panel: panel)
     }
 
-    /// The page now, again when a held order ends, and as each waiting tap runs out: its tile takes no tap while it waits (`lightsRedrawDates`), and
-    /// if iOS then refuses the redraw its step asks for, it says "No answer" until the next one.
-    private static func render(size: PanelSize, now: Date, persists: Bool)
+    /// The page now, again when a held order ends, and as each waiting tap runs out (`lightsDrawings`): its tile takes no tap while
+    /// it waits, and if iOS then refuses the redraw its step asks for, it says "No answer" until the next one.
+    private static func render(size: PanelSize, persists: Bool)
         async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
+        let readAt = Date.now
         let snap = await fetch()
-        let pending = LightsPendingStore.load()
-        let stored = LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size)
-        let hidden = HaConfigStore.load()?.hiddenLightIds ?? []
-        let result = lightsPagedPanel(snap, hidden: hidden, pending: pending, stored: stored, size: size, now: now)
+        let result = lightsDrawings(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], size: size, readAt: readAt, load: {
+            (LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size), LightsPendingStore.load())
+        })
         // Nothing read yet (a fixture capture's stand-in): the stored page and taps stay as they are.
         if persists && snap.state != .loading {
-            LightsPageStore.save(result.page, ifStill: stored, kind: LightsPageStore.widgetKind, size: size)
-            LightsPendingStore.drop(Set(pending.keys).subtracting(result.remaining.keys), evaluated: pending)
+            LightsPageStore.save(result.page, ifStill: result.stored, kind: LightsPageStore.widgetKind, size: size)
+            LightsPendingStore.drop(Set(result.pending.keys).subtracting(result.remaining.keys), evaluated: result.pending)
         }
-        let later = lightsDrawDates(page: result.page, remaining: result.remaining, after: now).map { date in
-            LightsEntry(date: date, panel: lightsPagedPanel(snap, hidden: hidden, pending: result.remaining, stored: result.page,
-                                                            size: size, readAt: now, now: date).panel)
-        }
-        return ([LightsEntry(date: now, panel: result.panel)] + later, result.remaining)
+        return (result.drawings.map { LightsEntry(date: $0.date, panel: $0.panel) }, result.remaining)
     }
 
     private static func fetch() async -> LightsSnapshot {

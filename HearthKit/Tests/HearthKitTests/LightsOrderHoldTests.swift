@@ -29,7 +29,7 @@ struct LightsOrderHoldTests {
 
         init(_ size: PanelSize) { self.size = size; reload(0) }
 
-        private var snapshot: LightsSnapshot {
+        var snapshot: LightsSnapshot {
             let lights = (1...count).filter { !missing.contains($0) }.map {
                 Light(id: LightsOrderHoldTests.id($0), name: "Light \($0)", on: !failed && on.contains($0), percent: nil, since: nil,
                       available: !failed)
@@ -38,17 +38,15 @@ struct LightsOrderHoldTests {
                                   state: failed ? .failed : .ready, error: failed ? "Can't reach Home Assistant" : nil, lights: lights)
         }
 
-        /// What `LightsProvider.render` does.
-        mutating func reload(_ seconds: TimeInterval) {
-            let now = LightsOrderHoldTests.at(seconds), snap = snapshot
-            let result = lightsPagedPanel(snap, hidden: hidden, pending: pending, stored: stored, size: size, now: now)
+        mutating func reload(_ seconds: TimeInterval) { land(snapshot, from: seconds, to: seconds) }
+
+        /// What `LightsProvider.render` does with lights read `from` a time `to` another; taps in between are stored already.
+        mutating func land(_ lights: LightsSnapshot, from began: TimeInterval, to ended: TimeInterval) {
+            let result = lightsDrawings(lights, hidden: hidden, size: size, readAt: LightsOrderHoldTests.at(began),
+                                        load: { (stored, pending) }, clock: { LightsOrderHoldTests.at(ended) })
             stored = result.page
             pending = result.remaining
-            drawings = [(date: now, panel: result.panel)]
-            for date in lightsDrawDates(page: result.page, remaining: result.remaining, after: now) {
-                drawings.append((date: date, panel: lightsPagedPanel(snap, hidden: hidden, pending: result.remaining, stored: result.page,
-                                                                     size: size, readAt: now, now: date).panel))
-            }
+            drawings = result.drawings
         }
 
         func shown(_ seconds: TimeInterval) -> LightsPagedPanel {
@@ -128,6 +126,43 @@ struct LightsOrderHoldTests {
         #expect(ids(widget, 60) == before)
     }
 
+    /// The app or the timer asked for a reload; the tap comes while Home Assistant is read, and the reading lands after it.
+    @Test("A tap made while the lights are read keeps its order and its wait")
+    func tapDuringARead() {
+        var widget = Widget(.medium)
+        let before = ids(widget, 0), read = widget.snapshot
+        #expect(widget.tap(2, 10.2) == Self.id(1))
+        widget.land(read, from: 10, to: 10.4)
+        #expect(widget.stored?.hold?.tapped == Self.id(1))
+        #expect(ids(widget, 10.5) == before)
+        #expect(widget.shown(10.5).pending == [Self.id(1)])
+        #expect(widget.shown(20.3).tiles[2].reading == "No answer")
+        widget.answer(1, on: true, 10.6)
+        #expect(ids(widget, 10.7) == before)
+        #expect(widget.tap(2, 11) == Self.id(1))
+    }
+
+    @Test("Two quick taps with the first one's redraw landing after the second: the third reaches the same light")
+    func readOfTheFirstTapLandsAfterTheSecond() {
+        var widget = Widget(.medium)
+        let before = ids(widget, 0)
+        #expect(widget.tap(2, 1) == Self.id(1))
+        widget.on.insert(1)
+        let read = widget.snapshot
+        #expect(widget.tap(2, 1.35) == nil)   // the same again on the old drawing: a repeat
+        widget.land(read, from: 1.28, to: 1.5)
+        #expect(ids(widget, 1.6) == before)
+        #expect(widget.tap(2, 1.7) == Self.id(1))
+    }
+
+    @Test("The records are loaded before the clock is asked")
+    func loadsBeforeTheClock() {
+        var calls: [String] = []
+        _ = lightsDrawings(Widget(.medium).snapshot, hidden: [], size: .medium, readAt: Self.start,
+                           load: { calls.append("load"); return (nil, [:]) }, clock: { calls.append("clock"); return Self.start })
+        #expect(calls == ["load", "clock"])
+    }
+
     // MARK: The lights change by themselves
 
     @Test("Every light goes off, by a tap or elsewhere: the header says so, the tiles stay", arguments: [PanelSize.medium, .large])
@@ -156,6 +191,23 @@ struct LightsOrderHoldTests {
             #expect(widget.tap(4, 3) == nil)
             #expect(widget.tap(1, 4) != nil)
         }
+    }
+
+    @Test("The only light of page 2 disappears: its tile on page 1 is another light and sends nothing, until a page key",
+          arguments: [(size: PanelSize.medium, count: 7), (size: .large, count: 11)])
+    func lastPageDisappears(house: (size: PanelSize, count: Int)) {
+        var widget = Widget(house.size)
+        widget.count = house.count
+        widget.reload(0)
+        widget.turn(to: 1, 1)
+        #expect(widget.shown(1).tiles.count == 1)
+        let tapped = widget.tap(0, 2)
+        #expect(tapped == Self.id(house.count))
+        widget.missing = [house.count]
+        widget.reload(2.5)
+        #expect(widget.shown(3).page == 0)
+        #expect(widget.tap(0, 3) == nil)
+        #expect(widget.tap(1, 4) != nil)
     }
 
     @Test("After 30 seconds a spot whose light disappeared takes a tap again")
@@ -283,6 +335,34 @@ struct LightsOrderHoldTests {
         }
     }
 
+    /// Lights 1 and 2 are on; Light 7 is the first tile of page 2. Sorted anew, the widget is back on page 1.
+    @Test("Just before the end on page 2: no tile of the page 1 that came too soon switches another light")
+    func tapJustBeforeTheEndOnPageTwo() {
+        for tile in 0..<6 {
+            var widget = Widget(.medium)
+            widget.on = [1, 2]
+            widget.reload(0)
+            widget.turn(to: 1, 0.5)
+            #expect(widget.tap(0, 1) == Self.id(7))
+            widget.answer(7, on: true, 1.5)
+            let before = ids(widget, 120)
+            #expect(widget.tap(0, 120.8) == Self.id(7))
+            #expect(widget.shown(121.2).page == 0)
+            #expect(widget.tap(tile, 121.2) == nil, "tile \(tile)")
+            widget.reload(121.5)
+            #expect(ids(widget, 121.5) == before)
+        }
+    }
+
+    @Test("A tap after a page key works on the tile tapped before it")
+    func tapAfterAPageKey() {
+        var widget = Widget(.medium)
+        #expect(widget.tap(0, 1) == Self.id(8))
+        widget.answer(8, on: false, 1.5)
+        widget.turn(to: 1, 3)
+        #expect(widget.tap(0, 4) == Self.id(5))
+    }
+
     @Test("A tap means the drawing it was made on: a held one drawn late starts the two minutes again")
     func lateDrawing() throws {
         var widget = Widget(.medium)
@@ -330,7 +410,9 @@ struct LightsOrderHoldTests {
         let view = try source("Shared/Panels/LightsPagedPanelView.swift")
         #expect(view.contains("LightToggleIntent(tile.tile.id, on: tile.tile.turnOn, drawn: drawn)"))
         let provider = try source("HearthWidgets/HearthWidgetBundle.swift")
-        #expect(provider.contains("LightsPageStore.save(result.page, ifStill: stored,"))
-        #expect(provider.contains("lightsDrawDates(page: result.page, remaining: result.remaining, after: now)"))
+        #expect(provider.contains("LightsPageStore.save(result.page, ifStill: result.stored,"))
+        let begun = try #require(provider.range(of: "let readAt = Date.now\n        let snap = await fetch()"))
+        let loaded = try #require(provider.range(of: "let result = lightsDrawings(snap,"))
+        #expect(begun.upperBound < loaded.lowerBound)
     }
 }
