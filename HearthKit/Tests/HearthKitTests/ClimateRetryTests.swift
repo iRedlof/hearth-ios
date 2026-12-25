@@ -334,6 +334,12 @@ struct ClimateRetryTests {
         let retry = try WidgetNoOpenSourceTests.source("Shared/ClimateIntents.swift")
         let picker = try WidgetNoOpenSourceTests.source("Shared/ClimateInlineIntents.swift")
         #expect(retry.contains("climateKeyTapped("))
+        // Check again on the failure's own key too, before the card's origin is checked; the header's key doesn't.
+        let refresh = try WidgetNoOpenSourceTests.source("Shared/WidgetRefreshIntent.swift")
+        let noted = try #require(refresh.range(of: "if isFailureKey {")), origin = try #require(refresh.range(of: "origin.matches(context)"))
+        #expect(noted.lowerBound < origin.lowerBound)
+        #expect(try WidgetNoOpenSourceTests.source("Shared/ThermostatBeaconView.swift").contains("isFailureKey: true"))
+        #expect(try !WidgetNoOpenSourceTests.source("Shared/BeaconFreshness.swift").contains("isFailureKey"))
         #expect(picker.contains(".opening(kind, at: tapped)") && picker.contains("climateKeyTap?.isTooSoon(at: tapped)"))
         #expect(try WidgetNoOpenSourceTests.source("HearthWidgets/HearthWidgetBundle.swift").contains("noteThermostatDrawn("))
     }
