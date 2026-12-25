@@ -96,19 +96,25 @@ struct DisarmComesBackTests {
 
     // MARK: Every way in, every state
 
-    @Test("Still on: Disarm is back, the warning stays, nothing is sent until a new tap", arguments: Way.allCases, on)
-    func comesBack(way: Way, state: String) async throws {
+    @Test("Still on: Disarm is back, the warning stays, nothing is sent until a new tap", arguments: Way.allCases)
+    func comesBack(way: Way) async throws {
         let (home, id) = try await failed(way)
-        home.set(Self.panel, state)
-        try home.draw(at: 100)
-        #expect(home.key(.panel) == "disarm" && title(home) == nil)
-        #expect(home.card.actions == [.disarm] && home.card.actionSlots == [.disarm])
-        #expect(home.card.commandFeedback == way.warning && home.card.railDetailSpoken == way.warning, "\"Check again\" beside Disarm would be wrong")
-        let waiting = try #require(try operation(home))
-        #expect(waiting.id == id && !waiting.pending, "nothing began by itself")
-        let again = try #require(try home.tap(.panel, at: 102))
-        #expect(try again != id && operation(home)?.pending == true)
-        #expect(try home.tap(.panel, at: 104) == nil, "one tap, one Disarm")
+        var unanswered: [String: Any] = [:]
+        try home.editFile { unanswered = $0 }
+        for state in Self.on {
+            let which: Comment = "\(way) \(state)"
+            try home.editFile { $0 = unanswered }       // each state from the same fresh, unanswered Disarm; one home for all, as 72 were slow
+            home.set(Self.panel, state)
+            try home.draw(at: 100)
+            #expect(home.key(.panel) == "disarm" && title(home) == nil, which)
+            #expect(home.card.actions == [.disarm] && home.card.actionSlots == [.disarm], which)
+            #expect(home.card.commandFeedback == way.warning && home.card.railDetailSpoken == way.warning, "\(way) \(state): \"Check again\" beside Disarm would be wrong")
+            let waiting = try #require(try operation(home), which)
+            #expect(waiting.id == id && !waiting.pending, "\(way) \(state): nothing began by itself")
+            let again = try home.tap(.panel, at: 102)
+            #expect(try again != nil && again != id && operation(home)?.pending == true, which)
+            #expect(try home.tap(.panel, at: 104) == nil, "\(way) \(state): one tap, one Disarm")
+        }
     }
 
     @Test("A refresh, the app or a planned read brings it back without a tap on the key", arguments: ["", "panel"])
