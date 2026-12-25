@@ -60,8 +60,8 @@ enum CpBrainCommands {
         if earlier != nil { logger.notice("brain command \(request.word, privacy: .public) repeats the last one: looked for first") }
         let requestId = requestId ?? earlier ?? CpBrainCommandRequest.newRequestId()
         record("begin") {
-            try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, sent: sent,
-                         before: CpBrainViewCache.current()?.state, at: Date())
+            try $0.begin(scope: context.scope, command: request.feedbackName,
+                         requestId: requestId, sent: sent, at: Date(), before: CpBrainViewCache.current()?.state)
         }
         // The card shows it running: the intent's (or the app's) own reload.
         await CpWidgetOperation.reload(.intent)

@@ -145,12 +145,12 @@ import Testing
     /// Try again sends the same request again: the offer's end is still the one from before the first try.
     @Test func theSameRequestAgainKeepsTheOffersOwnEnd() throws {
         let store = Self.store(), snoozed = Self.inLine("PASS", from: 5, to: 905)
-        try store.begin(scope: F.scope, command: "snooze", requestId: Self.id, before: F.offered, at: Self.sentAt)
+        try store.begin(scope: F.scope, command: "snooze", requestId: Self.id, at: Self.sentAt, before: F.offered)
         #expect(store.latest(scope: F.scope)?.deadlineBefore == Self.offerEnds)
-        try store.begin(scope: F.scope, command: "snooze", requestId: Self.id, before: snoozed, at: Self.sentAt.addingTimeInterval(60))
+        try store.begin(scope: F.scope, command: "snooze", requestId: Self.id, at: Self.sentAt.addingTimeInterval(60), before: snoozed)
         #expect(store.latest(scope: F.scope)?.deadlineBefore == Self.offerEnds)
         #expect(store.latest(scope: F.scope)?.isShown(by: Self.reading(snoozed, asked: 80)) == true)
-        try store.begin(scope: F.scope, command: "snooze", requestId: "another", before: snoozed, at: Self.sentAt.addingTimeInterval(90))
+        try store.begin(scope: F.scope, command: "snooze", requestId: "another", at: Self.sentAt.addingTimeInterval(90), before: snoozed)
         #expect(store.latest(scope: F.scope)?.deadlineBefore == Self.sentAt.addingTimeInterval(905))
     }
 

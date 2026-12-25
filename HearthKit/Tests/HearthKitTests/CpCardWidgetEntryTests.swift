@@ -79,6 +79,24 @@ struct CpCardWidgetEntryTests {
         }
     }
 
+    /// The card asks the snapshot's flag, never its words: other words with the flag say it, the same words without it don't.
+    @Test("No answer is told by its flag, not by its words")
+    func unansweredIsAFlag() throws {
+        let s = CpCardSurfaceParityTests.state("CHARGING", charging: Self.session)
+        var flagged = Self.snap(s), worded = Self.snap(s)
+        flagged.unanswered = true
+        worded.sub = cpCardNoAnswerCaption
+        let says = try #require(CpCardModel.widget(flagged, stage: Self.stage(s), now: Self.now))
+        let silent = try #require(CpCardModel.widget(worded, stage: Self.stage(s), now: Self.now))
+        let usual = try #require(CpCardModel.widget(Self.snap(s), stage: Self.stage(s), now: Self.now))
+        #expect(says.caption == CpCardCaption(text: cpCardNoAnswerCaption, warn: true))
+        #expect(silent.caption == usual.caption && usual.caption != says.caption)
+        // Never on the wire unless it is so, and a card kept by an older Hearth still reads.
+        let plain = try JSONEncoder().encode(Self.snap(s))
+        #expect(!String(decoding: plain, as: UTF8.self).contains("unanswered"))
+        #expect(try JSONDecoder().decode(CpSnapshot.self, from: plain).unanswered == nil)
+    }
+
     // MARK: The header's freshness (BeaconPanelHeader's states)
 
     @Test("A settled card: Checked, no dot")

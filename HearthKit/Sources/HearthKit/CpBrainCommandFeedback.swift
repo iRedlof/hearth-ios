@@ -194,6 +194,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// Nobody knows how the command ended (QA-416): the open step's own words stay, never "Didn't …".
     private func unanswered(on display: CpSnapshot, why: String) -> CpSnapshot {
         var value = display
+        value.unanswered = true
         if value.deadline != nil {
             value.statusLine = cpCardNoAnswerCaption
             value.railNotes = [why]
@@ -245,7 +246,7 @@ public struct CpBrainCommandFeedbackStore: Sendable {
     /// card keeps whatever it shows.
     /// `before`: the card's state as it is sent. The same request sent again keeps the first one's.
     public func begin(scope: String, command: String, requestId: String, sent: CpBrainCommandFeedback.Sent? = nil,
-                      before: CpState? = nil, at date: Date) throws {
+                      at date: Date, before: CpState? = nil) throws {
         guard !CpBrainCommandRequest.settingsOnlyWords.contains(command) else { return }
         try storage.update { stored in
             // An unreadable record is only one with nothing to keep.
