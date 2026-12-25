@@ -374,7 +374,6 @@ struct CpLiveIslandCardKeys: View {
                         }
                         ForEach(Array(island.keys.enumerated()), id: \.offset) { index, key in
                             CpCardKeyButton(action: key.action) { CpLiveIslandKey(title: key.title, main: index == main) }
-                                .modifier(CpCardKeySpoken(label: key.spoken))
                         }
                     }
                 }

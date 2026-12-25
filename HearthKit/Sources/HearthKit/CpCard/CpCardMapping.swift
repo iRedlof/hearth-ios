@@ -22,7 +22,7 @@ public extension CpCardModel {
                                          warn: true)
             card.keys = cpCardStepKeys(failed.buttons, autoOn: c.autoOn) { button in
                 button.isChoice ? .liveAnswer(token: failed.token, answer: button.answer) : .liveCancel(token: failed.token)
-            }.map { spokenWithLength($0, repeats: step) }
+            }
             card.body.note = nil
         } else if let step = c.pendingStep, let buttons = cpLiveStepButtons(c),
                   let kind = CpConfirmKind(rawValue: cpLiveStepKind(step)) {
@@ -138,18 +138,10 @@ public extension CpCardModel {
 private func settledKeys(_ step: CpPendingConfirm, _ phase: CpConfirmSendPhase, autoOn: Bool,
                          action: (CpPendingConfirmButton) -> CpCardKeyAction) -> [CpCardKey] {
     guard step.kind == .snooze else { return cpCardStepKeys(cpPendingConfirmButtons(step.content), autoOn: autoOn, action: action) }
-    return cpCardStepKeys(cpPendingConfirmSendingButtons(step, phase: phase), autoOn: autoOn, action: action)
-        .map { spokenWithLength($0, repeats: step.sentStep) }
-}
-
-/// "Try again" after a Snooze, on either surface: VoiceOver also says the length it repeats. Every other key as it is.
-private func spokenWithLength(_ key: CpCardKey, repeats step: CpConfirmStep?) -> CpCardKey {
-    guard case .perform("snooze", let minutes?)? = step else { return key }
-    switch key.action {
-    case .widgetAnswer, .liveAnswer:
+    return cpCardStepKeys(cpPendingConfirmSendingButtons(step, phase: phase), autoOn: autoOn, action: action).map { key in
+        guard case .widgetAnswer = key.action, case .perform("snooze", let minutes?)? = step.sentStep else { return key }
         return CpCardKey(title: key.title, command: key.command, style: key.style, action: key.action,
                          spoken: "\(key.title), snooze \(minutes) minutes")
-    default: return key
     }
 }
 

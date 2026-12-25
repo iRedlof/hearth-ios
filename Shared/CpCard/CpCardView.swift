@@ -381,7 +381,7 @@ struct CpCardView: View {
 }
 
 /// VoiceOver's words for a key whose title doesn't say it all; nil leaves the key's own.
-struct CpCardKeySpoken: ViewModifier {
+private struct CpCardKeySpoken: ViewModifier {
     let label: String?
 
     func body(content: Content) -> some View {
