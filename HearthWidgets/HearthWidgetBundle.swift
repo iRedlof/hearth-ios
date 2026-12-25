@@ -113,7 +113,12 @@ struct ActivityWidget: Widget {
 
 // MARK: - Lights
 
-struct LightsEntry: TimelineEntry { let date: Date; let panel: LightsPagedPanel }
+struct LightsEntry: TimelineEntry {
+    let date: Date
+    let panel: LightsPagedPanel
+    /// The loading card's and the widget gallery's: its keys are only drawn (`drawsKeysOnly`).
+    var isSample = false
+}
 
 /// One page of lights for the widget's family: the lights Home Assistant reported, less the hidden
 /// ones, with the taps still pending and the page stored for this family (`LightsPageStore`). A
@@ -143,7 +148,7 @@ struct LightsProvider: TimelineProvider {
 
     private static func sample(_ size: PanelSize) -> LightsEntry {
         let panel = lightsPagedPanel(.sample, hidden: [], pending: [:], stored: nil, size: size, now: .now).panel
-        return LightsEntry(date: .now, panel: panel)
+        return LightsEntry(date: .now, panel: panel, isSample: true)
     }
 
     /// The page now, again when a held order ends, and as each waiting tap runs out (`lightsDrawings`): its tile takes no tap while
@@ -177,6 +182,7 @@ struct LightsWidget: Widget {
             CardStyledContent(beacon: .lights) {
                 ParityWidgetContent(prefix: "lights") { LightsPanelView(entry.panel) }
             }
+            .environment(\.drawsKeysOnly, entry.isSample)
         }
         .configurationDisplayName("Lights")
         .description("Your lights, on first. Tap to switch, page with the arrows.")
@@ -187,12 +193,17 @@ struct LightsWidget: Widget {
 
 // MARK: - Quick
 
-struct QuickEntry: TimelineEntry { let date: Date; let snap: QuickSnapshot }
+struct QuickEntry: TimelineEntry {
+    let date: Date
+    let snap: QuickSnapshot
+    /// The loading card's and the widget gallery's: its keys are only drawn (`drawsKeysOnly`).
+    var isSample = false
+}
 
 struct QuickProvider: TimelineProvider {
-    func placeholder(in context: Context) -> QuickEntry { QuickEntry(date: .now, snap: .sample) }
+    func placeholder(in context: Context) -> QuickEntry { QuickEntry(date: .now, snap: .sample, isSample: true) }
     func getSnapshot(in context: Context, completion: @escaping (QuickEntry) -> Void) {
-        if context.isPreview { completion(QuickEntry(date: .now, snap: .sample)); return }
+        if context.isPreview { completion(QuickEntry(date: .now, snap: .sample, isSample: true)); return }
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
@@ -232,6 +243,7 @@ struct QuickWidget: Widget {
             CardStyledContent(beacon: .quick) {
                 ParityWidgetContent(prefix: "quick") { QuickPanelView(entry.snap) }
             }
+            .environment(\.drawsKeysOnly, entry.isSample)
         }
         .configurationDisplayName("Quick")
         .description("Run your scripts and scenes.")
@@ -242,12 +254,17 @@ struct QuickWidget: Widget {
 
 // MARK: - Favourites
 
-struct FavouritesEntry: TimelineEntry { let date: Date; let snap: FavSnapshot }
+struct FavouritesEntry: TimelineEntry {
+    let date: Date
+    let snap: FavSnapshot
+    /// The loading card's and the widget gallery's: its keys are only drawn (`drawsKeysOnly`).
+    var isSample = false
+}
 
 struct FavouritesProvider: TimelineProvider {
-    func placeholder(in context: Context) -> FavouritesEntry { FavouritesEntry(date: .now, snap: .sample) }
+    func placeholder(in context: Context) -> FavouritesEntry { FavouritesEntry(date: .now, snap: .sample, isSample: true) }
     func getSnapshot(in context: Context, completion: @escaping (FavouritesEntry) -> Void) {
-        if context.isPreview { completion(FavouritesEntry(date: .now, snap: .sample)); return }
+        if context.isPreview { completion(FavouritesEntry(date: .now, snap: .sample, isSample: true)); return }
         nonisolated(unsafe) let completion = completion
         Task {
             let snap = await Self.fetch()
@@ -287,6 +304,7 @@ struct FavouritesWidget: Widget {
             CardStyledContent(beacon: .favourites) {
                 ParityWidgetContent(prefix: "favourites") { FavouritesPanelView(entry.snap) }
             }
+            .environment(\.drawsKeysOnly, entry.isSample)
         }
         .configurationDisplayName("Favourites")
         .description("Your pinned switches, lights, fans and scripts.")
