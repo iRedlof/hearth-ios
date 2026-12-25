@@ -707,7 +707,7 @@ struct GoodnightAlertTests {
         let remove = try #require(source("Shared/HouseNotify.swift").components(separatedBy: "static func remove(id: String) {").last)
         #expect(remove.prefix(200).contains("cancel(ids: [id])") && remove.prefix(200).contains("removeDeliveredNotifications(withIdentifiers: [id])"))
         let card = try #require(source("Shared/AlarmActionRuntime.swift").components(separatedBy: "store.beginAlarmOperation(").last)
-        #expect(card.prefix(500).contains("if let disarm { disarm.began() } else { await GoodnightShared.superseded() }"))
+        #expect(card.prefix(700).contains("if let disarm { disarm.began() } else { await GoodnightShared.superseded() }"))
         let tap = try #require(source("Hearth/CpPushCenter.swift").components(separatedBy: "didReceive response: UNNotificationResponse").last)
         #expect(tap.prefix(500).contains("[GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {\n            await MainActor.run { AlarmPageRequest.shared.request = UUID() }"))
         let app = try #require(source("Hearth/HearthApp.swift").components(separatedBy: ".onChange(of: alarmPage.request, initial: true) {").last)

@@ -23,6 +23,7 @@ struct LockCheckAgainIntent: AppIntent {
 
     private func change() async throws -> some IntentResult {
         guard !scope.isEmpty, !operation.isEmpty, let store = HaConfigStore.store else { return .result() }
+        AlarmLiveSnapshot.noteTap(in: .door, at: .now)
         _ = try store.recheckLockOperation(expectedScope: scope, operationID: operation)
         RefreshTurnsStore.bump(kind: LockStepRuntime.kind)
         await MainActor.run { RefreshSignal.shared.bump() }
@@ -53,11 +54,13 @@ enum LockStepRuntime {
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         jammedRetry: Bool) async throws {
         StepTiming.mark("intent.start")
+        let tappedAt = Date.now
         // After device auth (a gated Unlock reaches here only once iOS has authenticated): the
         // dispatch clock and a jammed Unlock's window both start now.
         let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store,
               LockAction(rawValue: action) != nil else { return }
+        let lastTap = AlarmLiveSnapshot.noteTap(in: .door, at: tappedAt)
         _ = try store.expireAlarmOperation()
         let awake = CpProcessAwake(reason: "Lock command")
         // Write the pending step, hand the step (its live read, its one call, its wait) to its
@@ -65,7 +68,7 @@ enum LockStepRuntime {
         // between the tap and the ring. A second tap while the first runs is refused (one send).
         let begun = try widgetStepPerform(begin: { () throws -> (HaStoreSnapshot, AlarmOperation, HaConfig)? in
             guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                    entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
+                    entityID: entityID, action: action, jammedRetry: jammedRetry, tappedAt: tappedAt, lastTap: lastTap), let config = started.config,
                   let operation = started.alarmOperation else { return nil }
             LockSafety.notifier.replaced()   // an earlier Lock's alert
             StepTiming.mark("pending.written", operation.id)
@@ -84,7 +87,11 @@ enum LockStepRuntime {
                       isCurrent: isCurrent, clock: clock)
             awake.end()
         }, handedOff: { task in awake.onExpiry { task.cancel() } })
-        guard let begun else { awake.end(); return }
+        guard let begun else {
+            awake.end()
+            _ = AlarmLiveSnapshot.refusedAsNew(action, in: .door, tapped: tappedAt, lastTap: lastTap)
+            return
+        }
         StepTiming.mark("intent.return", begun.1.id)
     }
 

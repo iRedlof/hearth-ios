@@ -124,7 +124,7 @@ public struct AlarmBeaconView: View {
     /// While the panel can't be reached, its reading is old or it is unavailable: one real key
     /// that reads it again (`WidgetRefreshIntent`), never arming or disarming on a stale state.
     private var checkAgainKey: some View {
-        Button(intent: WidgetRefreshIntent(Self.kind)) { BeaconPanelKey(title: AlarmKeyText.checkAgain) }
+        Button(intent: WidgetRefreshIntent(Self.kind, in: .panel)) { BeaconPanelKey(title: AlarmKeyText.checkAgain) }
             .buttonStyle(.plain)
     }
 
@@ -342,7 +342,7 @@ public struct AlarmBeaconView: View {
                 } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
                           snap.operation?.action == action.rawValue {
                     // Its send's delivery is unknown: Check again re-reads only, never a second send.
-                    GrownKey(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
+                    GrownKey(intent: WidgetRefreshIntent(Self.kind, in: .panel)) { actionLabel(action) }
                 } else if action.needsConfirm {
                     GrownKey(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
                 } else {                    // Arm home / Arm away → in place
