@@ -205,24 +205,64 @@ struct CpCardStepAnswersTests {
         }
     }
 
-    /// The brain confirmed the choice and still reads its result (`.finding`, at most `cpConfirmFindingFor`): nothing is
-    /// taken then, so no choice may be drawn as a key. OPEN, for every command, and older than QA-464: the card asks its
-    /// question again. What it says there instead isn't decided; when it is, this fails until the known issue is taken out.
-    @Test("While a confirmed choice is being read, no choice is a key")
+    // MARK: After ChargePoint said yes (QA-466)
+
+    /// The step whose choice the brain confirmed at 5 s, over its card; `after`: seconds since then.
+    private static func confirmed(_ kind: CpConfirmKind, _ status: String, _ choice: CpConfirmStep, after: TimeInterval)
+        throws -> (step: CpPendingConfirm, phase: CpConfirmSendPhase, card: CpCardModel, at: Date) {
+        let doneAt = now.addingTimeInterval(5), at = doneAt.addingTimeInterval(after)
+        let step = try opened(kind).sending(choice, runId: "r", requestIds: [firstId], now: now.addingTimeInterval(2)).doneSending(at: doneAt)
+        let phase = try #require(cpPendingConfirmPhase(step, feedback: nil, now: at, readingAfter: firstId))
+        return (step, phase, try card(status, step, phase, at: at), at)
+    }
+
+    private static let confirmedWords: [CpConfirmKind: String] = [
+        .accept: "Accepted", .snooze: "Snoozed", .leave: "Left the waitlist", .unsnooze: "Back in line", .stop: "Stopped", .done: "Done"]
+
+    @Test("While the brain reads a confirmed choice's result: what went through, no question and no command key")
     func whileTheResultIsRead() throws {
         for (kind, status) in Self.kinds {
-            let asking = try Self.opened(kind), choice = try #require(asking.content.choices.first?.step)
-            let step = asking.sending(choice, runId: "r", requestIds: [Self.firstId], now: Self.now.addingTimeInterval(2))
-                .doneSending(at: Self.now.addingTimeInterval(5))
-            let at = Self.now.addingTimeInterval(6)
-            let phase = try #require(cpPendingConfirmPhase(step, feedback: nil, now: at, readingAfter: Self.firstId))
-            #expect(phase == .finding)
-            let refused = try Self.card(status, step, phase, at: at).keys.filter {
-                Self.answer($0) != .cancel && !Self.taken(step, Self.answer($0), at: at)
+            for choice in try Self.opened(kind).content.choices.map(\.step) {
+                for after in [0, 1, cpConfirmFindingFor - 1] {
+                    let (step, phase, card, _) = try Self.confirmed(kind, status, choice, after: after)
+                    #expect(phase == .finding)
+                    #expect(card.keys.isEmpty && card.caption == nil, "\(kind): \(card.keys.map(\.title)), \(card.caption?.text ?? "")")
+                    #expect(card.working?.title == (try #require(Self.confirmedWords[kind])))
+                    #expect(card.working?.ring?.upperBound == step.sending.flatMap(cpConfirmFindingEnds))
+                    #expect(card.freshness == .settled, "the refresh key is drawn as usable")
+                }
             }
-            withKnownIssue("the card asks again while the brain reads the result") {
-                #expect(refused.isEmpty, "\(kind): \(refused.map(\.title))")
+        }
+    }
+
+    @Test("Nothing came back in time: the brain's own line and Check again, never the question")
+    func whenNothingCameBack() throws {
+        for (kind, status) in Self.kinds {
+            for choice in try Self.opened(kind).content.choices.map(\.step) {
+                let (_, phase, card, _) = try Self.confirmed(kind, status, choice, after: cpConfirmFindingFor)
+                #expect(phase == .done)
+                #expect(card.caption == CpCardCaption(text: "Couldn't confirm with ChargePoint · check the card", warn: true), "\(kind)")
+                #expect(card.keys == [CpCardKey(title: "Check again", command: cpCheckAgainCommand, style: .orange,
+                                                action: .widgetRoute(.checkAgain, origin: Self.origin))], "\(kind)")
+                #expect(card.working == nil && card.freshness == .settled)
             }
+        }
+    }
+
+    @Test("The confirmed word is never drawn before ChargePoint said yes")
+    func noConfirmedWordTooEarly() throws {
+        for (kind, status) in Self.kinds {
+            let word = try #require(Self.confirmedWords[kind]), choice = try #require(try Self.opened(kind).content.choices.first?.step)
+            let running = try Self.opened(kind).sending(choice, runId: "r", requestIds: [Self.firstId], now: Self.now.addingTimeInterval(2))
+            // The brain names the request already, but no row says it is done.
+            let at = Self.now.addingTimeInterval(4)
+            let phase = try #require(cpPendingConfirmPhase(running, feedback: nil, now: at, readingAfter: Self.firstId))
+            var cards = [try Self.card(status, running, phase, at: at)]
+            for end in End.allCases {
+                let (_, step, phase, at) = try Self.ended(kind, choice, end)
+                cards.append(try Self.card(status, step, phase, at: at))
+            }
+            for card in cards { #expect(card.working?.title != word && card.caption?.text.contains(word) != true, "\(kind)") }
         }
     }
 }
