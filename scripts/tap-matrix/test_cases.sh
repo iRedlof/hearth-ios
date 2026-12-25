@@ -156,7 +156,7 @@ assert makers == {"Shared/CpNotify.swift": 1, "Shared/HouseNotify.swift": 4}, ("
 # alarm: a tap opens the Alarm page, which reads them again. The lock's and the alarm's open Hearth, as every safety alert (N-SAFETY).
 ALARM_PAGE = {"GoodnightAlert.id", "GoodnightAlert.disarmID", "GoodnightGarageAlert.id"}
 def unknown_alerts(found):
-    return set(found) - ALARM_PAGE - {"LockSafetyText.alertID", "ArmSafetyText.alertID"}
+    return set(found) - ALARM_PAGE - {"LockSafetyText.alertID", "LockSafetyText.secondID", "ArmSafetyText.alertID"}
 def opens_alarm_page(source):
     """The ids whose tap asks for the Alarm page, read from the app's tap rule; nothing when the rule isn't the known one."""
     rule = re.search(r"UNNotificationDefaultActionIdentifier, \[([\w., ]+)\]\.contains\(request\.identifier\) \{\s*await MainActor\.run \{ AlarmPageRequest\.shared\.request = UUID\(\) \}\s*return", source)
