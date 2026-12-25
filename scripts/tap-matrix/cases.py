@@ -261,9 +261,9 @@ CP_FAIL_FLOWS = {
 # The other commands' working word, failure and no answer: the row of the answer each one repeats (same key, command and
 # outcome); its working word is CPW-ALL-WORKING's. (stage, the key, its answer, command, minutes, the retry key, the rows)
 # A failed or unanswered snooze's retry says "Try again" (it has no key word of its own: one of three lengths), and no length is
-# a key then: only the one that was sent would be taken (QA-464). It sends that length, once.
+# a key then: only the one that was sent would be taken (QA-464). It sends that length, once, and its spoken name says it.
 CPW_COMMANDS = [
-    ("04-offer", "Snooze", "10 min", "snooze", 10, "Try again", "CPW-16-10", "CPW-16-NOTYET"),
+    ("04-offer", "Snooze", "10 min", "snooze", 10, "Try again, snooze 10 minutes", "CPW-16-10", "CPW-16-NOTYET"),
     ("07-offer-no-snoozes", "Leave", "Leave", "leave", None, "Leave", "CPW-17-LEAVE", "CPW-17-NOTYET"),
     ("19-snoozed", "Rejoin", "Rejoin", "unsnooze", None, "Rejoin", "CPW-X-REJOIN-STEP", "CPW-X-REJOIN-STEP"),
     ("23-charging", "Stop", "Stop", "stop", None, "Stop", "CPW-23-STOPANS", "CPW-X-STOP-STEP"),
