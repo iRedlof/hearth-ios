@@ -12,6 +12,8 @@ version.
 2. Deploy from `main` with `ha/deploy.sh` (see "Deploying" below), update the sandbox add-on in
    Home Assistant, then run `scripts/brain-e2e.sh --write-record` against it (see "Running the
    E2E"). When every check passes, it writes `ha/releases/<version>.json`. Commit that file.
+   When Auto and the leave that names its target don't fit into one place in line, do the trial in two
+   parts instead: `--part a`, then `--part b` (see "A trial in two parts").
 3. `scripts/brain-promote.sh <version>` checks the record and GHCR, changes only production's
    `version:` and commits `chore(brain): promote <version> to production`. It refuses a record
    that is not committed, or that has uncommitted changes: the promote commit sits on top of the
@@ -59,6 +61,24 @@ exception is a rollback to the pre-gate version (see "Rolling back").
   a check was added no longer passes. (`ha/tests/test_brain_promote.py` checks this example
   against the script.)
 
+### A trial in two parts
+
+`scripts/brain-e2e.sh --part a` does everything and leaves plainly. `--part b`, 32 minutes to 24 hours later,
+joins and does only the leave that names its target. B writes one record for both, and only when every check
+of both passed. If either part failed or was `NOT TESTED`, both run again. In place of `checks` the record has
+`scriptCommit` and `parts`, exactly `a` then `b`:
+
+- `version`, `imageDigest`, `sandboxE2E`, `runner`: as above. `runAt`: the end of part B.
+- `scriptCommit`: the full commit both parts ran from. It must be in the history of the branch that is
+  checked, so merge the pull request it came from with a merge commit (no squash, no rebase).
+- each part: `part`, `version`, `imageDigest`, `scriptCommit` (all the same in both), `joinSentAt` and
+  `runAt` (UTC, to the second), `dataSha256` (of the file the part saved on the machine that ran it), and
+  `checks`: exactly `PART_A_CHECKS` or `PART_B_CHECKS` of `scripts/brain-e2e.sh`, in order, all passed.
+
+No other field is allowed. A complete single run and this are the only two records the gate accepts.
+`scripts/brain-promote.sh <version>` also refuses when `scripts/brain-e2e.sh` or `scripts/brain-e2e/`
+changed since `scriptCommit`.
+
 A record never holds an email, password, token, install id or account id.
 
 ## The gate
@@ -71,6 +91,8 @@ filter, so it reports on every pull request and is a required check on `main`. I
 - production's version has no record here;
 - the record is not a complete pass (any field above missing or different, or `checks` not
   exactly the E2E's list in order);
+- a two-part record isn't exactly as described above, its joins are less than 32 minutes or more than
+  24 hours apart, or its `scriptCommit` isn't in the history (a shallow clone fails too);
 - `scripts/brain-e2e.sh` has no readable `CHECKS` list, or the list disagrees with its
   `CHECK_COUNT` (the gate fails closed);
 - GHCR has no readable image for that tag (not published, or GHCR can't be reached: the gate

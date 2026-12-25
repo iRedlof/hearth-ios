@@ -16,8 +16,8 @@ public enum HomeRowText {
     static let off = "Off"
     static let goodnightDetail = "close, lights off, lock, arm"
     static let routinesDetail = "suggests what you repeat"
-    static let leaveByDetail = "checks the house before events"
-    static let travelDetail = "asks at 8 PM before a trip"
+    static let leaveByDetail = "reminds you before events"
+    static let travelDetail = "reminds you at 8 PM before a trip"
     static let safetyDetail = "when a close, lock or arm fails"
     /// More names than this in the paused line fold into "and N more", so the banner stays short.
     static let pausedNamesShown = 4
@@ -89,12 +89,12 @@ public func routinesRowSubtitle(enabled: Bool, learned: Int) -> String {
     enabled && learned > 0 ? onOff(true, "\(learned) learned") : onOff(enabled, HomeRowText.routinesDetail)
 }
 
-/// "On · 20 min before events" / "Off · checks the house before events".
+/// "On · 20 min before events" / "Off · reminds you before events".
 public func leaveByRowSubtitle(enabled: Bool, minutes: Int) -> String {
     enabled ? onOff(true, "\(minutes) min before events") : onOff(false, HomeRowText.leaveByDetail)
 }
 
-/// "<On/Off> · asks at 8 PM before a trip".
+/// "<On/Off> · reminds you at 8 PM before a trip".
 public func travelDaysRowSubtitle(enabled: Bool) -> String {
     onOff(enabled, HomeRowText.travelDetail)
 }

@@ -139,10 +139,21 @@ public struct GoodnightAlert: Sendable {
         return result.summary
     }
 
-    /// `result`, with the person's Disarm if the card has confirmed it.
+    /// `result`, with the person's Disarm if the card has confirmed it, or if it left after this run's Arm and a later reading of
+    /// the run's found the alarm off: the card may be a moment behind.
     private func disarmed(_ result: GoodnightResult, _ id: UUID?, _ store: GoodnightRunStore?) -> GoodnightResult {
         guard let store, let id else { return result }
-        do { if case .off(let at) = try store.disarm(during: id) { return result.disarmed(at: at) } } catch { Self.log(error) }
+        do {
+            switch try store.disarm(during: id) {
+            case .off(let at): return result.disarmed(at: at)
+            // Without a reading from before it, it never left (`GoodnightRunStore.neverSent`): the card reads before it sends.
+            case .sent(let at, _?):
+                guard result.alarm == .armedOther(GoodnightResult.isNotArmed), let arm = result.arm, let off = arm.seenOff,
+                      arm.sentAt < at, at < off else { return result }
+                return result.disarmed(at: off)
+            case .sent, .asked, .on, nil: return result
+            }
+        } catch { Self.log(error) }
         return result
     }
 
@@ -236,6 +247,11 @@ public struct GoodnightAlert: Sendable {
         do { try store.disarmSent(before: before, now: now) } catch { Self.log(error) }
     }
 
+    /// How it ended, for the Goodnight that is going. Its notification follows with `disarmEnded`.
+    func disarmRead(_ end: GoodnightDisarm, store: GoodnightRunStore) {
+        do { try store.disarmRead(end) } catch { Self.log(error) }
+    }
+
     enum Teller { case told, runGoing, nobody }
 
     /// `end` nil: nothing readable says. `arm`: the Arm of Hearth's own it came after; its failure is then told even with
@@ -253,6 +269,8 @@ public struct GoodnightAlert: Sendable {
         }
         if ended != nil, let store { await waitAtMost(scheduleLimit) { await putUp(store, now: now) }; return .told }
         guard let arm else { return .nobody }
+        // One that began since has its own notice up: that stays.
+        if let store { do { if try store.isGoing(now: now) { return .nobody } } catch { Self.log(error) } }
         await waitAtMost(scheduleLimit) { await show((end ?? .asked).notice(target: arm.target), nil) }
         return .told
     }
