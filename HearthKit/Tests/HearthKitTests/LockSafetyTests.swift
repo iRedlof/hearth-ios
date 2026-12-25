@@ -13,8 +13,20 @@ struct LockSafetyTests {
         private let lock = NSLock()
         private var _due: Date?, _showing: String?, _posts = 0, _removes = 0, _schedules = 0
         var enabled = true
+        /// Every one it showed, each of them a sound.
+        var alerts: [String] { lock.withLock { _alerts } }
+        private var _alerts = [String]()
+        /// iOS takes none for later.
+        var refusesLater = false
         /// A newer command's alert gets to iOS.
         func gets(_ date: Date) { lock.withLock { _due = date } }
+        /// All still to come, and all showing (QA-492).
+        var waiting: [Date] { lock.withLock { _due.map { [$0] } ?? [] } }
+        var notices: [String] { lock.withLock { _showing.map { [$0] } ?? [] } }
+        /// How often iOS was left without any, as Hearth asked for it.
+        var gaps: Int { lock.withLock { _gaps } }
+        private var _gaps = 0
+        private func change(_ change: () -> Void) { lock.withLock { change(); if _due == nil && _showing == nil { _gaps += 1 } } }
         /// What iOS does with one to show at once, before Hearth hears of it. By default it has it.
         var takes: (_ taken: @escaping @Sendable () -> Void) -> Void = { $0() }
         var due: Date? { lock.withLock { _due } }
@@ -22,13 +34,14 @@ struct LockSafetyTests {
         var posts: Int { lock.withLock { _posts } }
         var removes: Int { lock.withLock { _removes } }
         var schedules: Int { lock.withLock { _schedules } }
-        func pass() { lock.withLock { if _due != nil { _due = nil; _showing = "Couldn't confirm Front Door locked" } } }
+        func pass() { lock.withLock { if _due != nil { _due = nil; _showing = "Couldn't confirm Front Door locked"; _alerts.append("Couldn't confirm Front Door locked") } } }
 
         var notifier: LockSafetyNotifier {
-            LockSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date; self._schedules += 1 } },
-                               post: { alert, taken in self.lock.withLock { self._showing = alert.title; self._posts += 1 }; self.takes(taken) },     // one still to come stays (QA-478)
-                               cancelScheduled: { self.lock.withLock { self._due = nil } },
-                               remove: { self.lock.withLock { self._due = nil; self._showing = nil; self._removes += 1 } },
+            // For later, it takes one that is showing away too, as the app's (`NoticeHandover.replace`).
+            LockSafetyNotifier(schedule: { _, date in self.change { self._showing = nil; self._schedules += 1; if !self.refusesLater { self._due = date } } },
+                               post: { alert, taken in self.change { self._showing = alert.title; self._alerts.append(alert.title); self._posts += 1 }; self.takes(taken) },     // one still to come stays (QA-478)
+                               cancelScheduled: { self.change { self._due = nil } },
+                               remove: { self.change { self._due = nil; self._showing = nil; self._removes += 1 } },
                                enabled: { self.enabled }, failed: { Issue.record($0) })
         }
     }
@@ -40,11 +53,16 @@ struct LockSafetyTests {
 
         /// A tap on Lock or Unlock, up to before its send.
         func tap(_ action: String = "lock", at seconds: TimeInterval = 0) async throws -> AlarmOperation {
+            let operation = try begins(action, at: seconds)
+            await phone.notifier.begin(operation, name: "Front Door", scope: "home", store: store, now: now + seconds)
+            return operation
+        }
+        /// Its record, as the app writes it before anything else.
+        func begins(_ action: String = "lock", at seconds: TimeInterval = 0) throws -> AlarmOperation {
             let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
-                                                      entityID: action.hasPrefix("arm") ? panel : door, action: action, now: now + seconds)
+                                                      entityID: LockAction(rawValue: action) == nil ? panel : door, action: action, now: now + seconds)
             let operation = try #require(begun?.alarmOperation)
             if LockAction(rawValue: action) != nil { phone.notifier.replaced() }
-            await phone.notifier.begin(operation, name: "Front Door", scope: "home", store: store, now: now + seconds)
             return operation
         }
         func send(_ operation: AlarmOperation, at seconds: TimeInterval = 1) throws {
