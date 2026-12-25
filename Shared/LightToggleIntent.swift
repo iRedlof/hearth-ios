@@ -12,9 +12,11 @@ struct LightToggleIntent: AppIntent {
 
     @Parameter(title: "Light") var id: String
     @Parameter(title: "Turn on") var turnOn: Bool
+    /// The drawing the tile belongs to (`LightsDrawn`); empty on a tile from before the update.
+    @Parameter(title: "Drawn", default: "") var drawn: String
 
     init() {}
-    init(_ id: String, on turnOn: Bool) { self.id = id; self.turnOn = turnOn }
+    init(_ id: String, on turnOn: Bool, drawn: String) { self.id = id; self.turnOn = turnOn; self.drawn = drawn }
 
     func perform() async throws -> some IntentResult {
         try await WidgetChange.perform(kind: LightsPageStore.widgetKind) { try await change() }
@@ -24,6 +26,12 @@ struct LightToggleIntent: AppIntent {
     /// nothing while an intent runs. Without one the redraw after it says "Turning off…", and the step redraws at its end.
     private func change() async throws -> some IntentResult {
         let clock = WidgetDispatchClock()
+        // Before anything is sent: the order and page stay as they were tapped, so a second tap here means the same light. If
+        // another light got there all the same, nothing is sent, and the redraw after this shows the held order (QA-367).
+        guard LightsPageStore.tapped(id, drawn: drawn, now: .now) else {
+            Self.logger.notice("light tap sends nothing: another light was there")
+            return .result()
+        }
         guard let context = HaConfigStore.context(), let config = context.config else { return .result() }
         let id = id, turnOn = turnOn, scope = context.scope
         guard id.hasPrefix("light.") else { return .result() }

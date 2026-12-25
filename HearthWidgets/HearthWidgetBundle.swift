@@ -146,7 +146,7 @@ struct LightsProvider: TimelineProvider {
         return LightsEntry(date: .now, panel: panel)
     }
 
-    /// The page now, and again as each waiting tap runs out: its tile takes no tap while it waits (`lightsRedrawDates`), and
+    /// The page now, again when a held order ends, and as each waiting tap runs out: its tile takes no tap while it waits (`lightsRedrawDates`), and
     /// if iOS then refuses the redraw its step asks for, it says "No answer" until the next one.
     private static func render(size: PanelSize, now: Date, persists: Bool)
         async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
@@ -157,12 +157,10 @@ struct LightsProvider: TimelineProvider {
         let result = lightsPagedPanel(snap, hidden: hidden, pending: pending, stored: stored, size: size, now: now)
         // Nothing read yet (a fixture capture's stand-in): the stored page and taps stay as they are.
         if persists && snap.state != .loading {
-            if result.page != stored {
-                LightsPageStore.save(result.page, kind: LightsPageStore.widgetKind, size: size)
-            }
+            LightsPageStore.save(result.page, ifStill: stored, kind: LightsPageStore.widgetKind, size: size)
             LightsPendingStore.drop(Set(pending.keys).subtracting(result.remaining.keys), evaluated: pending)
         }
-        let later = lightsRedrawDates(remaining: result.remaining, after: now).map { date in
+        let later = lightsDrawDates(page: result.page, remaining: result.remaining, after: now).map { date in
             LightsEntry(date: date, panel: lightsPagedPanel(snap, hidden: hidden, pending: result.remaining, stored: result.page,
                                                             size: size, readAt: now, now: date).panel)
         }
