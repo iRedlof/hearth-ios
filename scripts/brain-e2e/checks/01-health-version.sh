@@ -27,9 +27,10 @@ check_health_version() {
     esac
     IMAGE_DIGEST="$(registry_digest "$repository" "$BRAIN_VERSION")"
     [ -n "$IMAGE_DIGEST" ] || { problem "GHCR has no digest for $repository:$BRAIN_VERSION"; return 1; }
-    if [ "$WRITE_RECORD" = 1 ] && [ -e "$RELEASES_DIR/$BRAIN_VERSION.json" ]; then
+    if { [ "$WRITE_RECORD" = 1 ] || [ -n "$PART" ]; } && [ -e "$RELEASES_DIR/$BRAIN_VERSION.json" ]; then
         problem "ha/releases/$BRAIN_VERSION.json already exists; remove it to record a new pass"
         return 1
     fi
+    same_image_as_part_a || return 1
     say "    sandbox $BRAIN_VERSION, $IMAGE_DIGEST"
 }

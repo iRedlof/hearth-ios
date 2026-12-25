@@ -187,6 +187,27 @@ final class CpWidgetRailFitTests: XCTestCase {
         XCTAssertEqual(cpFitLine("Hi there", rule: rule, wrap: wrap(width: 3)), CpFittedLine(lines: ["Hi"], scale: 1))
     }
 
+    func testATitleIsWholeByItsRoomNeverByItsWords() {
+        // QA-399: the header gives up its time before its title breaks or shortens.
+        let rule = CpLineRule(scales: [1, 0.9, 0.8], wrapLines: 1, mustShow: true)
+        func whole(_ title: String, _ width: CGFloat) -> Bool {
+            cpShowsWhole(cpFitShown(title, rule: rule, wrap: wrap(width: width)), of: title, wrap: wrap(width: width))
+        }
+        // 11 characters: whole at full size, at a step and at the floor (7.7), then broken by its letters.
+        XCTAssertTrue(whole("ChargePoint", 11))
+        XCTAssertTrue(whole("ChargePoint", 9))
+        XCTAssertTrue(whole("ChargePoint", 8))
+        XCTAssertFalse(whole("ChargePoint", 7))
+        // No room even for that: it is drawn past its room, so it is not whole there.
+        XCTAssertFalse(whole("ChargePoint", 0.5))
+        // Cut to "Harbor" at the last step, although all of it would fit at the floor (8.4).
+        XCTAssertTrue(whole("Harbor Point", 10))
+        XCTAssertFalse(whole("Harbor Point", 9))
+        // Its short form, at full size.
+        XCTAssertTrue(whole("Harbor · Level 2", 13))
+        XCTAssertFalse(whole("Harbor · Level 2", 12))
+    }
+
     func testATitleWrapsBeforeItShrinks() {
         // The elapsed title takes its second line at full size before it steps down.
         let rule = CpLineRule(scales: [1, 0.85], wrapLines: 2, wrapsFirst: true)

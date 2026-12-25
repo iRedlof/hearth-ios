@@ -17,7 +17,7 @@ struct TravelDaysPage: View {
     }
 
     var body: some View {
-        HearthPage("Travel days", subtitle: "Asks before a trip on your calendar") {
+        HearthPage("Travel days", subtitle: "Reminds you before a trip on your calendar") {
             // Enable toggle
             HearthGroup {
                 HearthRow(
@@ -25,7 +25,7 @@ struct TravelDaysPage: View {
                     hue: .neutral,
                     title: "Travel days",
                     subtitle: calendarRowSubtitle(enabled: enabled, canRead: canRead,
-                                                  onDetail: nextTripText, offDetail: "asks at 8 PM before a trip")
+                                                  onDetail: nextTripText, offDetail: "reminds you at 8 PM before a trip")
                 ) {
                     // Off until Hearth can read the calendar; turning it on asks first. A trip count
                     // is only said once the calendar can be read.
@@ -67,7 +67,7 @@ struct TravelDaysPage: View {
             // Description sections (3 icon bullets)
             tripDefinitionSection
             notificationTimeSection
-            confirmationSection
+            HearthFootnote("Hearth reads your calendar when you open the app.", icon: "calendar")
 
             // Privacy note
             privacySection
@@ -112,11 +112,7 @@ struct TravelDaysPage: View {
     }
 
     private var notificationTimeSection: some View {
-        HearthFootnote("At 8 PM the night before, Hearth offers: arm Away, thermostat low.", icon: "suitcase.rolling.fill")
-    }
-
-    private var confirmationSection: some View {
-        HearthFootnote("Nothing runs until you confirm.", icon: "checkmark.circle.fill")
+        HearthFootnote("At 8 PM the night before, Hearth reminds you to turn on vacation mode.", icon: "suitcase.rolling.fill")
     }
 
     private var privacySection: some View {
