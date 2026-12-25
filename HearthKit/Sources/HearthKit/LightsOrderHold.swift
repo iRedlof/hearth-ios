@@ -4,7 +4,7 @@ import Foundation
 // switched the light that had moved there. After a tap the widget keeps its order and page for two minutes.
 
 /// How long after a tap the Lights widget keeps its order and page, in seconds.
-public let lightsOrderHoldTime: TimeInterval = 120
+public let lightsOrderHoldTime: TimeInterval = 0
 
 /// How long after a tap its spot, or an order drawn too soon, takes no tap for another light, in seconds. The tap's answer
 /// may still be on the way until then.
