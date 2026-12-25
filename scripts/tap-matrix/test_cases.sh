@@ -11,6 +11,15 @@ def g(*items): return [{"id": "g", "cases": [{"row": r, "target": t, "expect": e
 k = lambda l: {"kind": "key", "label": l}
 assert cases.lint_specific(cases.cases()) == [], cases.lint_specific(cases.cases())
 print("ok   the real cases are all specific")
+# The Alarm panel's keys by the exact names the Home Screen gives them: each single name that made ten methods fail for good is refused.
+assert cases.lint_alarm_names(cases.cases()) == [], cases.lint_alarm_names(cases.cases())
+def named(steps=(), gallery="Home Alarm", **expect): return cases.lint_alarm_names([{"id": "g", "seed": {"gallery": gallery}, "cases": [{"target": {"kind": "flow", "steps": list(steps)}, "expect": expect}]}])
+wrong = [named([{"tap": w}]) for w in ("Disarm", "Try again: Arm home", "Try again: Disarm", cases.WORKING_ARM_HOME, "Check again: Disarm, Check again: Disarm")] + [
+    named([{"waitDrawn": "Working…"}]), named([{"newKey": "disarm", "running": "Working…"}]), named([{"tapTwice": "Check again", "slots": [["Check again", 0.5], ["Disarm", 0.5]]}]),
+    named([{"tapWhenRead": ["Disarm", 0.5]}]), named(outcome="sends", then=["Try again: Arm home"]), named(outcome="drawn", all=["Disarm"])]
+assert all(len(w) == 1 for w in wrong), wrong
+assert named([{"tap": cases.DISARM}, {"waitDrawn": cases.WORKING_ARM_HOME}], outcome="drawn", all=[cases.DISARM]) == [] and named([{"tap": "Disarm"}], gallery="Car") == []
+print("ok   an Alarm key is named as a stored card list has it, at every place a case names one")
 import symptoms
 assert symptoms.EXCEPTION_ROWS == () and cases.EXCEPTIONS == {} and "N-GOODNIGHT" not in cases.NOT_AUTOMATED, "a row goes out untapped: every row has its case or its substitute"
 said = {"by": "x", "date": "2026-12-23", "until": "2026-12-27", "ruling": "one release"}   # how an exception works, on a row of its own
@@ -491,8 +500,9 @@ for gid, g in seeds.items():
             if "waitKey" in s and set(s) != {"waitKey"}: assert "wait" in steps[i - 1] and steps[i - 2] == {"tap": s["waitKey"]} == steps[-1] and s["within"] <= 240, ("a key waited for is tapped again", gid, c["row"]); s = {"waitKey": s["waitKey"]}
             if "within" in s: assert g["surface"] != "cp-lock" and set(s) in ({"tap", "within"}, {"tapPending", "within"}) and i, ("within limits a tap after another", gid, c["row"]); s = {k: v for k, v in s.items() if k != "within"}
             if "tapTwice" in s: assert set(s) - {"nth", "slots"} == {"tapTwice", "apart"} and 0.3 <= s["apart"] < 0.7 and (c["expect"].get("count") == 1 or c["expect"].get("quiet") is True), ("two taps, one command at most", gid, c["row"]); s = {"tapTwice": s["tapTwice"]}
-            if "tapWhenRead" in s: assert set(s) == {"tapWhenRead", "entity", "delay"} and "stub" in steps[i - 1] and "newKey" in steps[i + 1], ("a blind tap follows the change it waits for, and is judged at once", gid, c["row"]); s = {"tapWhenRead": s["tapWhenRead"]}
-            if "newKey" in s: assert set(s) - {"running"} == {"newKey", "after", "want", "service"} and ("running" in s) == (gid == "ws:alarm-own-arm") and ("running" not in s or {"waitDrawn": s["running"]} == steps[i - 3]) and any(k in steps[i - 1] for k in ("tap", "tapTwice", "tapWhenRead", "times")), ("a new key is judged right after its tap", gid, c["row"]); s = {"newKey": s["newKey"]}
+            if "sinceTap" in s: assert gid.startswith("ws:thermo-double-") and s["sinceTap"] is True and steps[i - 1] == {"tap": s["tapWhenRead"][0]} and s["entity"] == cases.HALLWAY, ("only the row that the tap before asks for is tapped blind after a tap", gid, c["row"])
+            if "tapWhenRead" in s: assert set(s) - {"sinceTap", "picture"} == {"tapWhenRead", "entity", "delay"} and ("picture" in s) == (gid == "ws:alarm-own-arm") and ("sinceTap" in s or "stub" in steps[i - 1]) and "newKey" in steps[i + 1], ("a blind tap follows the change it waits for, and is judged at once", gid, c["row"]); s = {"tapWhenRead": s["tapWhenRead"]}
+            if "newKey" in s: assert set(s) == {"newKey", "after", "want", "service"} | ({"said", "entity", "sent", "list", "lands"} if gid.startswith("ws:thermo-double-") else {"arm", "list"} if gid == "ws:alarm-own-arm" else set()) and any(k in steps[i - 1] for k in ("tap", "tapTwice", "tapWhenRead", "times")), ("a new key is judged right after its tap", gid, c["row"]); s = {"newKey": s["newKey"]}
             if "times" in s: assert set(s) <= {"appSaid", "times", "gapFrom"} and s["times"] == 2 and "tapTwice" in steps[i - 1], ("two log lines are a double tap's", gid, c["row"]); s = {"appSaid": s["appSaid"]}
             if "alertSaid" in s: assert set(s) == {"alertSaid", "lookFor", "never"} and "tap" in steps[i - 1], ("a notification is looked for right after the tap it is about", gid, c["row"]); s = {"alertSaid": s["alertSaid"]}
             if "appSaid" in s: assert any(k in steps[i - 1] for k in ("tap", "tapTwice")) or "times" in steps[i - 1], ("the app's log is read right after the tap it is about", gid, c["row"])
@@ -502,10 +512,11 @@ for gid, g in seeds.items():
 # Keys that take another's place (QA-273): every such case starts at rest, whatever the one before it left, before its first tap or change; its
 # timing is judged by the engine's one rule, 0.1 s clear of the app's own second; no such case asks for a card's own read, which could draw a key again.
 fresh = [(gid, c, c["target"]["steps"]) for gid, g in seeds.items() for c in g["cases"] if any("newKey" in s for s in c["target"].get("steps") or [])]
-assert {gid for gid, _, _ in fresh} == {"ws:garage-double-open", "ws:garage-double-close", "ws:alarm-double-check"} | {f"ws:{d[0]}" for d in cases.DOUBLE_TAPS}, sorted({gid for gid, _, _ in fresh})
+assert {gid for gid, _, _ in fresh} == {"ws:garage-double-open", "ws:garage-double-close", "ws:alarm-double-check"} | {f"ws:{d[0]}" for d in cases.DOUBLE_TAPS + cases.THERMO_DOUBLE_TAPS}, sorted({gid for gid, _, _ in fresh})
 for gid, c, steps in fresh + [(gid, c, c["target"]["steps"]) for gid in ("ws:garage-double-old",) for c in seeds[gid]["cases"]]:
     rest = steps.index({"restCard": True})
-    assert rest == 0 or steps[:rest] == cases.OLD_READING, ("something is done before the card is at rest", gid, steps[:rest])
+    held_first = {"ws:lock-double-check": ("Lock Front Door", 33, "lock.lock"), "ws:garage-double-check": ("Close Garage", 63, "cover.close_cover")}.get(gid)
+    assert rest == 0 or steps[:rest] == cases.OLD_READING or held_first and steps[:rest] == [{"tap": held_first[0]}, {"wait": held_first[1]}, cases.SENT(held_first[2])], ("something is done before the card is at rest", gid, steps[:rest])
     assert "due" not in json.dumps(steps), ("a card's own read may draw a key again", gid)
 window = float(re.search(r"widgetDoubleTapWindow: TimeInterval = ([\d.]+)", "".join(swift[f] for f in swift if f.startswith("HearthKit/Sources/"))).group(1))
 held, free = (float(re.search(rf"\b{n} = ([\d.]+)", engine[engine.index("static let newKeyHeld"):]).group(1)) for n in ("newKeyHeld", "newKeyFree"))
@@ -513,6 +524,96 @@ assert window == 1.0 and (held, free) == (0.9, 1.1), (window, held, free)
 rested = engine[engine.index("    private func restCard("):]; rested = rested[:rested.index("\n    }\n")]
 assert float(re.search(r"restLook: TimeInterval = ([\d.]+)", engine).group(1)) > free and "tap(" not in rested, "the look at rest is no longer than the app's second, or taps"
 assert 'StepTiming.mark("key.double-tap", action)' in swift["Shared/AlarmLiveSnapshot.swift"], "Hearth doesn't log a refused new key in these words"
+assert 'StepTiming.mark("choice.double-tap")' in swift["Shared/ClimateInlineIntents.swift"], "Hearth doesn't log a refused choice in these words"
+# "Check again" and the choices write no mark of their own tap: after them a new key's age counts from its drawing, or the read that brought it.
+# The four of 2026-12-24 (#359): each with the one tap it is there to catch, and each fault it could have refused here.
+def new_key_fault(gid, c):
+    s, e = c["target"]["steps"], c["expect"]; at = next(i for i, x in enumerate(s) if "newKey" in x); key, two = s[at], s[at - 1]
+    if str(two.get("tapTwice", "")).startswith("Check again") and key["after"] != "drawn": return "judged from a tap that leaves no mark"
+    if gid not in FOUR: return None
+    first, service, after, entity, said, change = FOUR[gid]
+    if entity:
+        if s[at - 2] != {"tap": first} or two.get("tapWhenRead", [None])[0] != first or two.get("sinceTap") is not True or two.get("entity") != entity: return "not a tap on " + first + " and a blind one in its row"
+        if not two["delay"] < 0.9 - 0.5 or key.get("list") is not True: return "too late for the row's first second, or its list isn't kept"
+        if s[1:at - 2] != [{"standIn": entity}]: return "the home isn't proven to be the stand-in before the first tap"
+        if key.get("lands") != LANDS[gid]: return "nobody looks where the second tap fell"
+    elif two.get("tapTwice") != first or two["apart"] != cases.APART: return "not a double tap on " + first
+    if (key["want"], key["after"], key["service"]) != ("held", "drawn", service): return "the new key isn't judged as held"
+    if key.get("said") != said or key.get("entity") != entity or key.get("sent") != ([service] if entity else None): return "the choice's own mark, read or possible command is missing"
+    if change is not None and s[at - 2] != change: return "the house didn't do it: the new key would be another"
+    if s[at + 1:] != [{"waitDrawn": after}] + ([{"landed": True}] if entity else []): return "nobody looks whether it is still there"
+    if e.get("outcome") != "drawn" or e.get("quiet") is not True: return "a command would pass"
+LANDS = {"ws:thermo-double-mode": "^Set mode to ", "ws:thermo-double-fan": "^Set fan to On$"}
+FOUR = {"ws:lock-double-check": ("Check again Front Door", "lock.unlock", "Unlock Front Door", None, None, cases.HOUSE(cases.LOCK, "locked")),
+        "ws:garage-double-check": ("Check again Garage", "cover.open_cover", "Open Garage", None, None, cases.HOUSE(cases.GARAGE, "closed")),
+        "ws:thermo-double-mode": ("Mode, Heat", "climate.set_hvac_mode", "Set mode to Cool", cases.HALLWAY, "STEP choice.double-tap", None),
+        "ws:thermo-double-fan": ("Fan, Auto", "climate.set_fan_mode", "Set fan to On", cases.HALLWAY, "STEP choice.double-tap", None)}
+assert FOUR.keys() <= {gid for gid, _, _ in fresh} and [x for x in (new_key_fault(gid, c) for gid, c, _ in fresh) if x] == [], [(gid, new_key_fault(gid, c)) for gid, c, _ in fresh]
+def spoilt(c, change):
+    c = json.loads(json.dumps(c)); s = c["target"]["steps"]; at = next(i for i, x in enumerate(s) if "newKey" in x); change(c, s, at); return c
+caught = 0
+for gid, c, _ in [x for x in fresh if x[0] in FOUR]:
+    faults = [lambda c, s, at: s[at].update(want="free"), lambda c, s, at: s[at].update(want="always"), lambda c, s, at: s[at].update(after="tap"), lambda c, s, at: s[at].update(service="light.turn_on"),
+              lambda c, s, at: s.__setitem__(at - 1, {"tap": "Arm home"}), lambda c, s, at: s[at - 1].update({"tapWhenRead": ["Arm home", 0.5]} if "tapWhenRead" in s[at - 1] else {"tapTwice": "Arm home"}), lambda c, s, at: s.pop(at + 1), lambda c, s, at: c["expect"].pop("quiet"), lambda c, s, at: c["expect"].update(outcome="noop")]
+    faults += [lambda c, s, at: s[at].pop("said"), lambda c, s, at: s[at].pop("entity"), lambda c, s, at: s[at].pop("sent"), lambda c, s, at: s[at].pop("list"), lambda c, s, at: s[at - 1].pop("sinceTap"), lambda c, s, at: s[at - 1].update(delay=0.45), lambda c, s, at: s.pop(at - 2), lambda c, s, at: s.pop(at - 3), lambda c, s, at: s[at].pop("lands"), lambda c, s, at: s.pop(at + 2)] if FOUR[gid][3] else [lambda c, s, at: s.pop(at - 2)]
+    for i, f in enumerate(faults): assert new_key_fault(gid, spoilt(c, f)), ("a planted fault passes", gid, i); caught += 1
+assert caught == 2 * 10 + 2 * 19, caught
+# The one name without a stored card list (main, 2026-12-24): looked for, and its frame compared with the tap's place; no step taps it by its name.
+FAN_ON = "Set fan to On"; places = [(gid, k) for gid, g in seeds.items() for c in g["cases"] for s in [*(c["target"].get("steps") or []), c["target"], c["expect"]] for k, v in s.items() if k != "steps" and "set fan" in json.dumps(v).lower()]
+assert places == [("ws:thermo-double-fan", "lands"), ("ws:thermo-double-fan", "waitDrawn")] and FOUR["ws:thermo-double-fan"][2] == FAN_ON and seeds["ws:thermo-double-fan"]["cases"][0]["target"]["steps"][-2] == {"waitDrawn": FAN_ON}, places
+fan = swift["HearthKit/Sources/HearthKit/ThermostatInlinePicker.swift"]
+assert ': "Set \\(control) to \\(option.label)"' in fan and '["Fan Auto, current. Close", "Set fan to On"]' in open("HearthKit/Tests/HearthKitTests/ThermostatInlinePickerTests.swift", encoding="utf-8").read(), "the name's only source has changed"
+# Not found is red, in words red-watch.py stops on: the step's own, and it never says NOT PROVEN.
+looked = engine[engine.index('step["waitDrawn"] as? String'):engine.index('step["waitText"] as? String')]
+assert looked.count("lastAmbiguity = ") == 1 and "lastAmbiguity = \"'\\(word)' wasn't drawn in 12 s\"; return false" in looked and "NOT PROVEN" not in looked and "tap(" not in looked, "a name that isn't found isn't red"
+# The second tap falls on a choice that would change something: Off, and On; each chip an equal share of the row (the demo house's own lists).
+demo = swift["Hearth/DemoHouse/DemoHouseCatalog.swift"]; row = (142.0, 336.7); at = {"mode": 142.0 + 61.0 * 0.5, "fan": 209.0 + 60.7 * 0.85}   # testWidgetState08's list on f8958eef
+for kind, name, now, lands in (("mode", "hvac_modes", "heat", "off"), ("fan", "fan_modes", "auto", "on")):
+    options = re.findall(r'"(\w+)"', re.search(rf'"{name}": \[([^\]]*)\]', demo)[1]); step = (row[1] - row[0]) / len(options); place = (at[kind] - row[0]) / step
+    assert options[int(place)] == lands != now and 0.15 < place % 1 < 0.85, (kind, options, place)
+# The engine reads what the step names: Hearth's words for the refusal, and the read that brought the row.
+judged_key = engine[engine.index("    private func whyNewKeyFails("):]; judged_key = judged_key[:judged_key.index("\n    }\n")]
+assert "refused = said(mark, from)" in judged_key and judged_key.index("} else if let entity {") < judged_key.index("source = .read") < judged_key.index("Self.firstRead(before.lowerBound, entity, ") < judged_key.index("source = .start")
+judging = engine[engine.index('step["newKey"] as? String'):engine.index('step["appSaid"] as? [String]')]
+assert 'mark: step["said"] as? String ?? "STEP key.double-tap \\(action)", entity: step["entity"] as? String)' in judging
+assert judging.index("let why = whyNewKeyFails(") < judging.index('step["list"] as? Bool == true') < judging.index("listSeen += ") < judging.index("if let why { lastAmbiguity = why; return false }"), "the list isn't kept when the tap isn't proven"
+assert "detail + earlyGap + linksCame + listSeen" in engine and engine.count('listSeen = ""') == 2, "the list isn't in the result, or stays for the next one"
+blind = engine[engine.index('step["tapWhenRead"] as? [Any]'):engine.index('step["newKey"] as? String')]
+assert "Self.readsFrom(sinceTap: own, touches: touches, now: " in blind and "let read = Self.firstRead(from, entity, entries)" in blind and "own ? Self.blindWait(read: read, delay: delay, now: " in blind and "tap(" in blind[blind.index("blindWait"):], "the blind tap isn't counted from the read of the tap before"
+assert blind.index("Self.blindWait(") < blind.index("if own, let why = Self.tooLate(read: read, now: ") < blind.index("blindAt = at") < blind.index("                    tap(at)"), "a late second tap is made, or its place isn't kept"
+stand = engine[engine.index('step["standIn"] as? String'):engine.index('step["landed"] as? Bool')]
+assert "Self.standInFault(config.stub, read: Self.readSince(launchedAt, entity, entries))" in stand and "lastAmbiguity = why; return false" in stand and "tap(" not in stand, "a home that isn't the stand-in is tapped"
+assert "if let landingFault { lastAmbiguity = landingFault; return false }" in engine and "Self.landing(blindAt, on: labels(in: frame).filter(\\.isButton)" in judging, "nobody looks where the blind tap fell"
+# A choice that was sent comes before every other reason, whatever kept the case from its verdict; with a verdict, `quiet` makes it red.
+notMade = engine[engine.index("guard perform(target, frame: f) else {"):]; notMade = notMade[:notMade.index("facts: facts(")]
+assert "?? Self.choiceSent(steps, services: log.services)" in notMade and "detail: Self.led(by: first, words) ?? words" in notMade and "provenLog(since: seq)" in notMade, "a sent choice isn't said first"
+# Disarm after Hearth's own Arm: the stub's log proves that Arm, never a word on the card, whose missing progress is only written down (QA-462).
+own_arm = next(c for gid, c, _ in fresh if gid == "ws:alarm-own-arm")
+def own_arm_fault(c):
+    want = [cases.REST, cases.TAP("Arm home"), {"waitSinceTap": 1.5}, cases.SENT("alarm_control_panel.alarm_arm_home"), {"armRuns": cases.ALARM}, cases.HOUSE(cases.ALARM, "armed_home"),
+            {"tapWhenRead": ["Arm home", 0.5], "entity": cases.ALARM, "delay": 0.4, "picture": True},
+            {"newKey": "disarm", "after": "drawn", "want": "held", "service": "alarm_control_panel.alarm_disarm", "arm": cases.ALARM, "list": True}, {"waitDrawn": cases.DISARM}]
+    if c["target"]["steps"] != want: return "other steps"
+    if c["expect"] != {"outcome": "drawn", "all": [cases.DISARM], "quiet": True}: return "another verdict"
+assert own_arm_fault(own_arm) is None and seeds["ws:alarm-own-arm"]["cases"] == [own_arm], own_arm
+for i, f in enumerate([lambda c, s, at: s.pop(at - 3), lambda c, s, at: s[at].pop("arm"), lambda c, s, at: s[at].pop("list"), lambda c, s, at: s[at - 1].pop("picture"), lambda c, s, at: s[at].update(want="always"), lambda c, s, at: c["expect"].pop("quiet")]):
+    assert own_arm_fault(spoilt(own_arm, f)), ("a planted fault passes", i)
+def arm_unproven(eng):
+    step = eng[eng.index('step["armRuns"] as? String'):eng.index('step["newKey"] as? String')]
+    key = eng[eng.index("    private func whyNewKeyFails("):]; key = key[:key.index("\n    }\n")]
+    verdict = eng[eng.index("    static func newKeyFault("):]; verdict = verdict[:verdict.index("\n    }\n")]
+    for part, words in ((step, ("changed: false)", "if let fault { lastAmbiguity = fault; return false }", "drawn = labelDump(frame)", "keepImage(picture, ", "listSeen = Self.armShown(drawn)", "guard picture != nil, !drawn.isEmpty")),
+                        (key, ("if let arm {", "Self.armFault(log.entries, alarm: arm, tapped: before.lowerBound, changed: true)", "from: source, unproven: unproven)")),
+                        (verdict, ("if sent > 1 {", "if let unproven { return unproven }", "if young, want != .always, sent > 0 {"))):
+        at = [part.find(w) for w in words]
+        if -1 in at or at != sorted(at): return words
+    if "tap(" in step: return "the step taps"
+    if 'if step["picture"] as? Bool == true { keepImage(XCUIScreen.main.screenshot()' not in eng: return "no picture after the tap"
+    if "static let armLasts = 15.0, armAnswered = 10.0, readAlone = 0.3\n" not in eng: return "another limit"
+assert arm_unproven(engine) is None, arm_unproven(engine)
+for name, old, new in (("QA-462 left out", "listSeen = Self.armShown(drawn)", ""), ("the proof not used", "from: source, unproven: unproven)", "from: source)"), ("the proof not judged", "if let unproven { return unproven }", ""),
+                       ("no picture before", 'keepImage(picture, "before-armed-home-', 'print("before-armed-home-'), ("a longer limit", "armLasts = 15.0", "armLasts = 25.0"), ("the change not needed", "tapped: before.lowerBound, changed: true)", "tapped: before.lowerBound, changed: false)")):
+    assert engine.count(old) == 1 and arm_unproven(engine.replace(old, new)), ("a planted fault passes", name)
 print("ok   a key that takes another's place: from rest, under 0.9 s refused, over 1.1 s sent")
 # A page's own link is waited for before its verdict (the small Thermostat's "°", 2026-12-22), in both judges by one function, and only once
 # the expected page has been read: a page that comes late stays late (review of 1b0b087a). A link that never comes fails, and the log is read again at the seal.

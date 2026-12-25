@@ -137,7 +137,7 @@ CARD_RULES = [
 
 # F-110a (glimpse-82, 2026-12-21; its reason corrected 2026-12-24): ChargePoint can't be installed on the Simulator. A widget's or Live
 # Activity's Link always opens Hearth first, and Hearth hands it on (5f35aaf7): to ChargePoint's app, or, as here, to its App Store page. The
-# case asserts exactly that, once: these links in this order, another app in front, nothing sent, the card stays. NOT proven: that
+# case asserts exactly that, once: these links, the first two in either order, another app in front, nothing sent, the card stays. NOT proven: that
 # ChargePoint's own app opens; the app in front here is Safari or the App Store page. The key itself is pinned by coverage.py. The rows are approved substitutes with that reason.
 OPEN_CP = expect("openAppKey", links=[["chargepoint://", "onOpenURL"], ["chargepoint://", "openFirst"], ["https://apps.apple.com/app/id356866743", "openFirst"]])
 # Hearth hands these on too: to the brain's page in Home Assistant (stub: the test home's own address), and to Hearth's TestFlight page.
@@ -881,7 +881,8 @@ SIGNED_OUT_CASES = {"Home Alarm": [("W-ALL-SETUP", key("Sign in", nth=n), expect
 STUB = lambda **control: {"stub": dict({"id": "B-idle"}, **control)}
 unlocked = {LOCK: {"state": "unlocked"}}
 OLD_READING = [STUB(ha=500), {"tapNth": ["Check again", 0]}, WAIT(5), SENT("checkPlugs")]
-TWICE = lambda label: {"tapTwice": label, "apart": 0.4}
+APART = 0.3   # asked for between two taps; what the Simulator made of it is in each result ("N s apart")
+TWICE = lambda label: {"tapTwice": label, "apart": APART}
 # The garage's double tap (QA-252). A quick second tap lands on whatever is drawn there by then: the old Open/Close key, or
 # the new Stop. Either way one command; both taps are proven by Hearth's own log. SOON is the Stop key tapped the moment it's
 # drawn, the case where the fix has to refuse; REAL_STOP is one tapped 1.5 s after it was seen drawn.
@@ -889,12 +890,13 @@ BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2, "gapFro
 # The second tap was refused as a double tap. Without that line it hit the old key, and says nothing about the new one. One
 # line for every key from fix/qa273-new-key on.
 REFUSED = lambda action: {"appSaid": ["StepTiming", f"STEP {'stop' if action == 'stop' else 'opposite'}.double-tap{'' if action == 'stop' else ' ' + action}|STEP key.double-tap {action}"]}
-ALARM_BACK = [*OLD_READING, {"restCard": True}, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": 0.4, "nth": 1}]
+ALARM_BACK = [*OLD_READING, {"restCard": True}, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": APART, "nth": 1}]
 # A key that takes another's place on the Alarm card. REST: the card at rest, the last tap in every place over 1 s ago, however the case before
 # ended. NEWKEY judges the last tap by Hearth's own marks: under 0.9 s it must be refused ("held"), over 1.1 s it must be sent ("free"), between
 # them nothing is proven. "always": Disarm and Stop go through in their first second too, unless the same place was tapped within a second.
 REST = {"restCard": True}
-NEW_KEYS = {"stop": "cover.stop_cover", "unlock": "lock.unlock", "armHome": "alarm_control_panel.alarm_arm_home", "disarm": "alarm_control_panel.alarm_disarm"}
+# "Check again" writes no mark of its tap, so a key that comes after it is judged from its drawing, never from "tap".
+NEW_KEYS = {"stop": "cover.stop_cover", "unlock": "lock.unlock", "armHome": "alarm_control_panel.alarm_arm_home", "disarm": "alarm_control_panel.alarm_disarm", "open": "cover.open_cover"}
 NEWKEY = lambda action, after, want: {"newKey": action, "after": after, "want": want, "service": NEW_KEYS[action]}
 QUICK = lambda key: flow(REST, TWICE(key), BOTH_TAPS, NEWKEY("stop", "tap", "held"), {"waitDrawn": "Stop Garage"})
 SOON = lambda key, sent: flow(REST, TAP(key), {"waitDrawn": "Stop Garage"}, {"waitSinceTap": 1.2}, SENT(sent), TAP("Stop Garage"), NEWKEY("stop", "tap", "free"))
@@ -912,6 +914,15 @@ def PAGES(*tiles):
     return steps
 
 
+# The Alarm panel's keys as the Home Screen names them, each copied from a stored list of a card. A key drawn with its icon is named twice
+# (QA-239), one without it once, so none is to be guessed. The words of a command under way are a text, named once: no key then.
+DISARM = "Disarm, Disarm"                                       # testNearReadCards, near:AlarmArmed:Read
+RETRY_ARM_HOME = "Try again: Arm home, Try again: Arm home"     # testWidgetState00, ws:alarm-unconfirmed#0
+RETRY_DISARM = "Try again: Disarm, Try again: Disarm"           # testWidgetState05, ws:alarm-double-check#0
+WORKING_ARM_HOME = "Working…: Arm home"                         # testSelfWorking, alarm-pending_arm (the same view, drawn by the test)
+ALARM_KEYS = (DISARM, RETRY_ARM_HOME, RETRY_DISARM, "Arm home", "Arm away",   # the last two: testWidgetState03, the keys at its reset
+              "Check again: Arm home")                          # testWidgetState00, ws:alarm-noanswer#0
+ALARM_WORDS = (WORKING_ARM_HOME,)
 # Safety alerts on (#333): an Arm the panel never confirms is sent once more by Hearth itself; a Disarm never is. The panel stays as it was
 # all the time (the stub confirms nothing). From #333's code: ten looks 2 s apart, then the second Arm at once, so 20 s after the first at
 # the earliest; it may leave up to 90 s after the tap (armRetryMaySend), and its request gives up after 10 s. So 100 s after the tap no Arm
@@ -921,10 +932,10 @@ SAFETY_STATES = [
     ("alarm-safety-arm", {}, [
         ("W-ALARM-SAFETY-ARM", flow(TAP("Arm home"), {"alertSaid": "Home alarm won't arm (Home)", "lookFor": 70, "never": "Couldn't confirm the alarm armed"},
                                     {"waitSinceTap": SAFETY_WATCH}),
-         ONE("alarm_control_panel.alarm_arm_home", ALARM, count=2, secondAfter=[10 * 2, SAFETY_WATCH], then=["Try again: Arm home"]))]),
+         ONE("alarm_control_panel.alarm_arm_home", ALARM, count=2, secondAfter=[10 * 2, SAFETY_WATCH], then=[RETRY_ARM_HOME]))]),
     ("alarm-safety-disarm", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
-        ("W-ALARM-SAFETY-DISARM", flow(TAP("Disarm"), {"waitSinceTap": SAFETY_WATCH}),
-         ONE("alarm_control_panel.alarm_disarm", ALARM, count=1, then=["Try again: Disarm"]))]),
+        ("W-ALARM-SAFETY-DISARM", flow(TAP(DISARM), {"waitSinceTap": SAFETY_WATCH}),
+         ONE("alarm_control_panel.alarm_disarm", ALARM, count=1, then=[RETRY_DISARM]))]),
 ]
 # N-GOODNIGHT: the three notices whose tap opens the Alarm page, made by the app itself (`-tapMatrixGoodnight` runs its own action; the
 # Disarm is the card's key), each with Hearth in the background and ended, one also over another page of Hearth. A Home Alarm card is on the
@@ -956,7 +967,7 @@ def night(kind, title, then, sent, look, never=(), after=None, args=None, **more
 def disarmed(hearth):
     step, want = notice("disarm", ARMED_STILL, ["alarm_control_panel.alarm_disarm"], hearth, 130,
                         ("Couldn't confirm the alarm is disarmed", "Goodnight"), refused="alarm_control_panel.alarm_disarm")
-    return [("N-GOODNIGHT", flow({"hearthTo": hearth}, TAP("Disarm"), step), want)]
+    return [("N-GOODNIGHT", flow({"hearthTo": hearth}, TAP(DISARM), step), want)]
 
 
 NOTICES = [
@@ -995,8 +1006,10 @@ DOOR_STATES = [
 HOUSE = lambda entity, state: STUB(haPatch={entity: {"state": state}})
 AWAY = [*OLD_READING, REST]   # the home out of reach: the panel says "Check again"
 BACK_AS = lambda state: STUB(ha=200, haPatch={ALARM: {"state": state}})
-CHECK = lambda first, second, nth=1: {"tapTwice": "Check again", "apart": 0.4, "nth": nth, "slots": [first, second]}   # 0 is the header's arrow
-ARMING = [REST, TAP("Arm home"), WAIT_DRAWN("Working…"), {"waitSinceTap": 1.5}, SENT("alarm_control_panel.alarm_arm_home")]   # its Arm is out, and the home hasn't confirmed it
+CHECK = lambda first, second, nth=1: {"tapTwice": "Check again", "apart": APART, "nth": nth, "slots": [first, second]}   # 0 is the header's arrow
+ARMING = [REST, TAP("Arm home"), WAIT_DRAWN(WORKING_ARM_HOME), {"waitSinceTap": 1.5}, SENT("alarm_control_panel.alarm_arm_home")]   # its Arm is out, and the home hasn't confirmed it
+# The same Arm proven by the stub's log alone, whatever the card shows of it (QA-462): sent once and answered, then the alarm read alone, still disarmed.
+OWN_ARM = [REST, TAP("Arm home"), {"waitSinceTap": 1.5}, SENT("alarm_control_panel.alarm_arm_home"), {"armRuns": ALARM}]
 WHEN_READ = {"tapWhenRead": ["Arm home", 0.5], "entity": ALARM, "delay": 0.4}
 DOUBLE_TAPS = [
     # (id, method, seed extras, cases)
@@ -1010,25 +1023,51 @@ DOUBLE_TAPS = [
         ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("disarmed"), CHECK(["Arm home", 0.5], ["Arm home", 0.5]), NEWKEY("armHome", "drawn", "held"), WAIT_DRAWN("Arm home")),
          expect("drawn", all=["Arm home"], quiet=True))]),
     ("alarm-own-arm", "testDoubleTapOwnArm", {}, [
-        ("W-ALARM-NEWKEY", flow(*ARMING, WAIT_DRAWN("Working…"), HOUSE(ALARM, "armed_home"), WHEN_READ, dict(NEWKEY("disarm", "drawn", "held"), running="Working…"), WAIT_DRAWN("Disarm")),
-         expect("drawn", all=["Disarm"], quiet=True))]),
+        ("W-ALARM-NEWKEY", flow(*OWN_ARM, HOUSE(ALARM, "armed_home"), dict(WHEN_READ, picture=True), dict(NEWKEY("disarm", "drawn", "held"), arm=ALARM, list=True), WAIT_DRAWN(DISARM)),
+         expect("drawn", all=[DISARM], quiet=True))]),
     ("alarm-siren", "testDoubleTapSiren", {}, [
         ("W-ALARM-NEWKEY", flow(*ARMING, HOUSE(ALARM, "triggered"), WHEN_READ, NEWKEY("disarm", "drawn", "always")),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1))]),
     ("alarm-double-arrow", "testDoubleTapArrow", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
         # The arrow is in no place: the Disarm its read brings goes through at once.
-        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), CHECK(["Check again", 0.5], ["Disarm", 0.5], 0), NEWKEY("disarm", "drawn", "always")),
+        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), CHECK(["Check again", 0.5], [DISARM, 0.5], 0), NEWKEY("disarm", "drawn", "always")),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1)),
         # "Check again" at one end of the panel, Disarm at the other: the same place all the same.
-        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), CHECK(["Disarm", 0.2], ["Disarm", 0.8]), NEWKEY("disarm", "tap", "held"), WAIT_DRAWN("Disarm")),
-         expect("drawn", all=["Disarm"], quiet=True))]),
+        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), CHECK([DISARM, 0.2], [DISARM, 0.8]), NEWKEY("disarm", "drawn", "held"), WAIT_DRAWN(DISARM)),
+         expect("drawn", all=[DISARM], quiet=True))]),
+    # The row's own "Check again", after a command nobody answered: the house has done it by now, so the key its read brings does the opposite.
+    # The worse direction of each: Unlock, Open.
+    ("lock-double-check", "testDoubleTapCheckDoor", {"haPatch": unlocked}, [
+        ("W-ALARM-NEWKEY", flow(TAP("Lock Front Door"), WAIT(33), SENT("lock.lock"), REST, HOUSE(LOCK, "locked"), TWICE("Check again Front Door"),
+                                NEWKEY("unlock", "drawn", "held"), WAIT_DRAWN("Unlock Front Door")),
+         expect("drawn", all=["Unlock Front Door"], quiet=True))]),
+    ("garage-double-check", "testDoubleTapCheckGarage", {"haPatch": {GARAGE: {"state": "open"}}}, [
+        ("W-ALARM-NEWKEY", flow(TAP("Close Garage"), WAIT(63), SENT("cover.close_cover"), REST, HOUSE(GARAGE, "closed"), TWICE("Check again Garage"),
+                                NEWKEY("open", "drawn", "held"), WAIT_DRAWN("Open Garage")),
+         expect("drawn", all=["Open Garage"], quiet=True))]),
 ]
+# The Thermostat's row of choices, tapped in its first second (QA-253): the second tap of a double tap on Mode or Fan. The app logs no drawing of
+# this card, so the row's age counts from the read its first tap makes: the row can't be older. A choice sent all the same is WRONG
+# whenever it comes; the step names the command (`sent`) so that it is this case's own red and not another's. The row opens only after a read, a save and
+# a redraw, so the second tap is made blind, 0.25 s after that read (from 0.4 s on it isn't made: it could end too late), at the place of Off, and of On: never on the choice in effect, which would send
+# nothing anyway. The row is still open after the refusal; it closes by itself after 20 s. `list`: the card's whole list goes into the result.
+# "Set fan to On" has no stored card list yet (main's one exception, 2026-12-24). Its source is the app's code and its unit test
+# (ThermostatInlinePickerTests.testAccessibilityNamesTheActionOfEachChip). No step taps it by its name; not found is red. The home is proven
+# to be the stand-in before the first tap (`standIn`), and the second tap proven to have fallen inside its key (`lands`, `landed`).
+CHOICE = lambda service, lands: {"newKey": "choice", "after": "drawn", "want": "held", "service": service, "said": "STEP choice.double-tap", "entity": HALLWAY, "sent": [service], "list": True, "lands": lands}
+CHOICE_TWICE = lambda key, share: [TAP(key), {"tapWhenRead": [key, share], "entity": HALLWAY, "delay": 0.25, "sinceTap": True}]
+THERMO_DOUBLE_TAPS = [
+    (f"thermo-double-{kind}", f"testDoubleTap{kind.capitalize()}", {}, [
+        ("W-THERMO-NEWCHOICE", flow(REST, {"standIn": HALLWAY}, *CHOICE_TWICE(key, share), CHOICE(service, lands), WAIT_DRAWN(other), {"landed": True}), expect("drawn", all=["Raise heat setpoint, now "], quiet=True))])
+    # Mode's second tap falls on Off, whose name no stored list has: any choice of a mode will do there, and the result says which it was.
+    for kind, key, share, service, other, lands in (("mode", "Mode, Heat", 0.5, "climate.set_hvac_mode", "Set mode to Cool", "^Set mode to "),
+                                                     ("fan", "Fan, Auto", 0.85, "climate.set_fan_mode", "Set fan to On", "^Set fan to On$"))]
 
 
 def door_cases(rows, said, never, line):
     armed = [TAP("Arm home"), WAIT(26), dict({"rows": rows, "waitLabels": [said]}, **({"never": never} if never else {})), SENT(ARM_HOME)]
     return [("W-ALARM-DOOR", flow(*armed, {"tapText": line, "atRest": True}), expect("noop")),
-            ("W-ALARM-RETRY", flow(*armed, TAP("Try again: Arm home")), ONE(ARM_HOME, ALARM))]
+            ("W-ALARM-RETRY", flow(*armed, TAP(RETRY_ARM_HOME)), ONE(ARM_HOME, ALARM))]
 
 
 # LA-21-KEEP a second time: the first got no answer. The brain is asked for that request first, and gets it again under the same id only if it
@@ -1042,7 +1081,7 @@ STATE_ALONE = {"lock-jammed", "garage-double-open", "garage-double-old"}
 WIDGET_STATES = [
     # (id, gallery, family, marker, seed extras, cases)
     ("alarm-unconfirmed", "Home Alarm", "medium", "Front door", {}, [
-        ("W-ALARM-RETRY", flow(TAP("Arm home"), WAIT(26), SENT("alarm_control_panel.alarm_arm_home"), TAP("Try again: Arm home")),
+        ("W-ALARM-RETRY", flow(TAP("Arm home"), WAIT(26), SENT("alarm_control_panel.alarm_arm_home"), TAP(RETRY_ARM_HOME)),
          ONE("alarm_control_panel.alarm_arm_home", ALARM))]),
     ("alarm-noanswer", "Home Alarm", "medium", "Front door", {"serviceMode": "fail"}, [
         ("W-ALARM-CHECK", flow(TAP("Arm home"), WAIT(26), SENT("alarm_control_panel.alarm_arm_home"), TAP("Check again: Arm home")), expect("reads"))]),
@@ -1078,8 +1117,8 @@ WIDGET_STATES = [
          ONE("cover.open_cover", GARAGE, count=1))]),
     # "Check again" turning into Disarm under the finger (QA-273): armed, the home gone and back; 0 is the header's ↻, 1 the key.
     ("alarm-double-check", "Home Alarm", "medium", "Front door", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
-        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, NEWKEY("disarm", "tap", "held"), {"waitDrawn": "Disarm"}), expect("drawn", all=["Disarm"], quiet=True)),
-        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, NEWKEY("disarm", "tap", "held"), {"waitDrawn": "Disarm"}, WAIT(1.5), SENT("checkPlugs"), TAP("Disarm"), NEWKEY("disarm", "drawn", "free")),
+        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, NEWKEY("disarm", "drawn", "held"), WAIT_DRAWN(DISARM)), expect("drawn", all=[DISARM], quiet=True)),
+        ("W-ALARM-NEWKEY", flow(*ALARM_BACK, NEWKEY("disarm", "drawn", "held"), WAIT_DRAWN(DISARM), WAIT(1.5), SENT("checkPlugs"), TAP(DISARM), NEWKEY("disarm", "drawn", "free")),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1))]),
     ("thermo-choices", "Thermostat", "medium", "Hallway", {}, [
         ("W-THERMO-CHOICE", flow(TAP("Mode, Heat"), WAIT(2.5), MARK, TAP("Set mode to Cool")), ONE("climate.set_hvac_mode", HALLWAY, mode="cool")),
@@ -2105,6 +2144,9 @@ def cases():
     for sid, method, extra, items in DOUBLE_TAPS:
         add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), items,
                   extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
+    for sid, method, extra, items in THERMO_DOUBLE_TAPS:
+        add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Thermostat", "family": "medium", "marker": "Hallway"}, **extra), items,
+                  extra={"tellApart": WIDGETS["Thermostat"]["identity"]})
     for sid, method, extra, *words in DOOR_STATES:
         add_group(f"ws:{sid}", method, "widget", dict({"gallery": "Home Alarm", "family": "medium", "marker": "Front door"}, **extra), door_cases(*words),
                   extra={"tellApart": WIDGETS["Home Alarm"]["identity"]})
@@ -2261,6 +2303,27 @@ def remaining(rows, groups):
 
 
 GENERIC_WORDS = {"Not yet", "Cancel"}
+
+
+def lint_alarm_names(groups):
+    """Every place where a Home Alarm case names a panel key exactly has one of ALARM_KEYS (or, where a text will do, ALARM_WORDS)."""
+    panel = re.compile(r"((Try again|Check again|Working…): )?(Arm (home|away|night)|Disarm)(, .*)?|Working…")
+    bad = []
+    for g in groups:
+        if g.get("seed", {}).get("gallery") != "Home Alarm":
+            continue
+        for c in g["cases"]:
+            keys, words = [], []
+            for s in c["target"].get("steps") or []:
+                keys += [s.get("tap"), s.get("tapTwice"), *[at[0] for at in s.get("slots", [])], *s.get("tapWhenRead", [])[:1]]
+                words += [s.get("waitDrawn"), s.get("running")]
+            keys += [c["target"].get("label"), *c["expect"].get("then", [])]
+            if c["expect"].get("outcome") == "drawn":
+                words += c["expect"].get("all", [])
+            for name, known in [(k, ALARM_KEYS) for k in keys] + [(w, ALARM_KEYS + ALARM_WORDS) for w in words]:
+                if name and panel.fullmatch(name) and name not in known:
+                    bad.append(f"{g['id']}: '{name}' is no name from a stored card list")
+    return bad
 
 
 def lint_specific(groups):
@@ -2433,8 +2496,8 @@ final class TapMatrixTests: XCTestCase {{
         XCTAssertTrue(TapMatrix.isDoubleTap(0.4) && TapMatrix.isDoubleTap(1.0)); XCTAssertFalse(TapMatrix.isDoubleTap(0.2), "too quick"); XCTAssertFalse(TapMatrix.isDoubleTap(1.1), "too slow")
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's
         // start) or too low (from the first look) blames nobody in that direction.
-        func newKey(_ want: TapMatrix.NewKeyWant, _ refused: Int?, _ sent: Int?, _ age: ClosedRange<Double>?, _ from: TapMatrix.NewKeySource = .tap, ran: Bool? = nil) -> String {{
-            TapMatrix.newKeyFault(want, refused: refused, sent: sent, age: age, from: from, ranBefore: ran).map {{ $0.hasPrefix("WRONG") ? "wrong" : $0.hasPrefix("NOT PROVEN") ? "open" : "?" }} ?? "ok"
+        func newKey(_ want: TapMatrix.NewKeyWant, _ refused: Int?, _ sent: Int?, _ age: ClosedRange<Double>?, _ from: TapMatrix.NewKeySource = .tap, unproven: String? = nil) -> String {{
+            TapMatrix.newKeyFault(want, refused: refused, sent: sent, age: age, from: from, unproven: unproven).map {{ $0.hasPrefix("WRONG") ? "wrong" : $0.hasPrefix("NOT PROVEN") ? "open" : "?" }} ?? "ok"
         }}
         let ages = [0.5, 0.89, 0.9, 1.0, 1.1, 1.11, 3], open3 = ["open", "open", "open"]
         for (from, sentYoung, refusedGrown) in [(TapMatrix.NewKeySource.tap, "wrong", "wrong"), (.start, "wrong", "open"), (.look, "open", "wrong")] {{
@@ -2445,13 +2508,58 @@ final class TapMatrixTests: XCTestCase {{
             XCTAssertEqual(ages.map {{ newKey(.always, 0, 1, $0...$0, from) }}, ["ok", "ok"] + open3 + ["open", "open"], "Disarm in its first second, from \\(from)")
             XCTAssertEqual(ages.map {{ newKey(.always, 1, 0, $0...$0, from) }} + [newKey(.always, 1, 0, nil, from)], Array(repeating: "wrong", count: 8), "that Disarm refused, at any age, from \\(from)")
         }}
-        XCTAssertEqual([true, false].map {{ newKey(.held, 0, 1, 0.5...0.5, .start, ran: $0) }}, ["wrong", "open"], "Disarm sent after Hearth's own Arm: a fault only if the card showed that Arm until then")
-        XCTAssertEqual([true, false].map {{ newKey(.held, 1, 0, 0.5...0.5, .start, ran: $0) }}, ["ok", "ok"], "Disarm refused after it: only that Arm can be the reason")
-        XCTAssertTrue(TapMatrix.shownUntil(10, look: 8, dones: [6.9, 10.5])); XCTAssertFalse(TapMatrix.shownUntil(10, look: 8, dones: [7.5]), "it may not have been drawn yet at the look")
-        XCTAssertFalse(TapMatrix.shownUntil(10, look: 8, dones: [9]), "another drawing between"); XCTAssertFalse(TapMatrix.shownUntil(10, look: 10.2, dones: []), "looked too late"); XCTAssertFalse(TapMatrix.shownUntil(nil, look: 8, dones: []))
+        // Disarm after Hearth's own Arm: that Arm is proven by the stub's log, never by the card (QA-462).
+        let ownPanel = "{ALARM}", fromWidget = ["User-Agent": "HearthWidgets/1"]
+        let state = {{ (t: Double, id: String, by: [String: String]) -> [String: Any] in ["kind": "request", "method": "GET", "path": "/api/states/" + id, "t": t, "headers": by] }}
+        let sentArm = {{ (t: Double) -> [String: Any] in ["kind": "request", "method": "POST", "path": "/api/services/alarm_control_panel/alarm_arm_home", "t": t] }}
+        let change = {{ (t: Double) -> [String: Any] in ["kind": "control", "stage": "B-idle", "t": t] }}
+        let ownArm = {{ (log: [[String: Any]]) in TapMatrix.armFault(log, alarm: ownPanel, tapped: 10, changed: true) }}
+        let whole = [change(8), state(10.2, ownPanel, fromWidget), sentArm(10.5), state(10.7, ownPanel, fromWidget), state(12.7, ownPanel, fromWidget), change(16), state(16.7, ownPanel, fromWidget)]
+        XCTAssertNil(ownArm(whole), "one Arm, answered, then a read of the alarm alone, and armed in time")
+        XCTAssertNil(ownArm([sentArm(10.5), state(10.7, ownPanel, fromWidget), change(25.5)]), "15 s are in time")
+        XCTAssertNil(TapMatrix.armFault([sentArm(10.5), state(10.7, ownPanel, fromWidget)], alarm: ownPanel, tapped: 10, changed: false), "before the house changes")
+        let short: [(String, [[String: Any]])] = [
+            ("no Arm", [state(10.7, ownPanel, fromWidget), change(16)]), ("an Arm of the case before", [sentArm(9), state(10.7, ownPanel, fromWidget), change(16)]),
+            ("no read", [sentArm(10.5), change(16)]), ("read before the Arm alone", [state(10.2, ownPanel, fromWidget), sentArm(10.5), change(16)]),
+            ("read after the change alone", [sentArm(10.5), change(16), state(16.7, ownPanel, fromWidget)]), ("read by the app", [sentArm(10.5), state(10.7, ownPanel, ["User-Agent": "Hearth/1"]), change(16)]),
+            ("a redraw's read", [sentArm(10.5), state(10.7, ownPanel, fromWidget), state(10.8, "{LOCK}", fromWidget), change(16)]), ("no answer", [sentArm(10.5), state(20.6, ownPanel, fromWidget), change(22)]),
+            ("too late", [sentArm(10.5), state(10.7, ownPanel, fromWidget), change(25.6)]), ("no change", [sentArm(10.5), state(10.7, ownPanel, fromWidget)])]
+        for (name, log) in short {{
+            XCTAssertTrue(ownArm(log)?.hasPrefix("NOT PROVEN") == true, name)
+            XCTAssertEqual([newKey(.held, 0, 1, 0.5...0.5, .start, unproven: ownArm(log)), newKey(.held, 1, 0, 0.5...0.5, .start, unproven: ownArm(log))], ["open", "open"], "Disarm sent, and refused, with \\(name)")
+        }}
+        let twoArms = ownArm([sentArm(10.5), sentArm(11), state(11.7, ownPanel, fromWidget), change(16)])
+        XCTAssertEqual([newKey(.held, 1, 0, 0.5...0.5, .start, unproven: twoArms), newKey(.held, 0, 1, 0.5...0.5, .start, unproven: twoArms)], ["wrong", "wrong"], "two Arms for one tap")
+        XCTAssertEqual([newKey(.held, 0, 1, 0.5...0.5, .start, unproven: ownArm(whole)), newKey(.held, 1, 0, 0.5...0.5, .start, unproven: ownArm(whole))], ["wrong", "ok"], "with that Arm proven: Disarm sent, and refused")
+        XCTAssertTrue(TapMatrix.armShown(["Home", "[b] Arm home"]).hasPrefix(" QA-462: "), "no progress is said"); XCTAssertTrue(TapMatrix.armShown([]).hasPrefix(" QA-462: "))
+        for word in ["Working…: Arm home", "[b] Working…: Arm home", "Arming…"] {{ XCTAssertFalse(TapMatrix.armShown([word]).contains("QA-462"), word) }}
         XCTAssertEqual([newKey(.held, 1, 0, 0.5...0.95), newKey(.free, 0, 1, 1.05...1.4), newKey(.held, 0, 1, 0.5...1.5)], open3, "an age that reaches into the open range")
         XCTAssertEqual([newKey(.held, 0, 0, 0.4...0.5), newKey(.free, 0, 0, 2...2), newKey(.held, nil, 0, 0.4...0.5), newKey(.held, 1, nil, 0.4...0.5), newKey(.held, 1, 0, nil)], Array(repeating: "open", count: 5), "a tap that met nothing, an unread log, an unknown age")
         XCTAssertEqual([newKey(.free, 0, 2, 2...2), newKey(.held, 1, 1, 0.5...0.5)], ["wrong", "wrong"], "two commands; refused and sent")
+        // A choice of the Thermostat's row: its age counts from the read that brought the row, so the row may be younger, never older.
+        XCTAssertEqual([newKey(.held, 1, 0, 0.3...0.8, .read), newKey(.held, 0, 1, 0.3...0.8, .read)], ["ok", "wrong"], "refused, and sent, in the row's first second")
+        XCTAssertEqual([newKey(.held, 0, 1, 0.5...0.95, .read), newKey(.held, 0, 1, 1.2...1.6, .read), newKey(.held, 1, 0, 1.2...1.6, .read), newKey(.held, 0, 0, 0.3...0.8, .read), newKey(.held, 1, 0, nil, .read)],
+                       Array(repeating: "open", count: 5), "a late choice, sent or refused, no choice at all, and no read: nothing proven")
+        let hall = "climate.hallway", get = {{ (t: Double, path: String) -> [String: Any] in ["method": "GET", "path": path, "t": t] }}
+        let reads = [get(9, "/api/states/" + hall), get(12, "/api/states/" + hall), get(11, "/api/states/climate.upstairs"), get(11.5, "/api/states/" + hall), ["method": "POST", "path": "/api/states/" + hall, "t": 10.5]]
+        XCTAssertEqual(TapMatrix.firstRead(10, hall, reads), 11.5, "the first read since the tap, of this thermostat"); XCTAssertNil(TapMatrix.firstRead(12.5, hall, reads))
+        XCTAssertEqual([TapMatrix.readsFrom(sinceTap: true, touches: [1...2, 10...10.6], now: 10.7), TapMatrix.readsFrom(sinceTap: false, touches: [10...10.6], now: 10.7), TapMatrix.readsFrom(sinceTap: true, touches: [], now: 10.7)],
+                       [10, 10.7, nil], "the read the tap before asked for may be over when its touch returns")
+        XCTAssertEqual([TapMatrix.blindWait(read: 10.25, delay: 0.5, now: 10.5), TapMatrix.blindWait(read: 10, delay: 0.5, now: 11), TapMatrix.blindWait(read: nil, delay: 0.5, now: 11)], [0.25, 0, 0.5], "counted from the read, never less than nothing")
+        XCTAssertNil(TapMatrix.tooLate(read: 10, now: 10.25), "in time"); XCTAssertTrue(TapMatrix.tooLate(read: 10, now: 10.45)?.hasPrefix("NOT PROVEN") == true, "past the cut-off")
+        XCTAssertTrue(TapMatrix.tooLate(read: nil, now: 10)?.hasPrefix("NOT PROVEN") == true, "no read")
+        XCTAssertNil(TapMatrix.standInFault(URL(string: "https://127.0.0.1:18400")!, read: true))
+        for (home, read) in [("https://192.0.2.7:8123", true), ("http://127.0.0.1:18400", true), ("https://127.0.0.1.example.com", true), ("https://127.0.0.1:18400", false)] {{
+            XCTAssertTrue(TapMatrix.standInFault(URL(string: home)!, read: read)?.hasPrefix("NOT TAPPED") == true, "no stand-in: \\(home), read \\(read)")
+        }}
+        let on = "^Set fan to On$", chips = [(label: "Fan Auto, current. Close", frame: CGRect(x: 168, y: 210, width: 97, height: 40)), (label: "Set fan to On", frame: CGRect(x: 265, y: 210, width: 97, height: 40))]
+        XCTAssertNil(TapMatrix.landing(CGPoint(x: 286, y: 230), on: chips, meant: on).fault, "inside"); XCTAssertTrue(TapMatrix.landing(CGPoint(x: 286, y: 230), on: chips, meant: on).note.contains("(286.0, 230.0)"), "the point is said")
+        for (at, keys, why) in [(CGPoint(x: 264, y: 230), chips, "on the key beside it"), (CGPoint(x: 286, y: 251), chips, "just under it"), (CGPoint(x: 363, y: 230), chips, "just right of it"), (CGPoint(x: 286, y: 230), [chips[0]], "no frame"), (nil, chips, "no tap")] as [(CGPoint?, [(label: String, frame: CGRect)], String)] {{
+            XCTAssertTrue(TapMatrix.landing(at, on: keys, meant: on).fault?.hasPrefix("NOT PROVEN") == true, why)
+        }}
+        let fanStep: [[String: Any]] = [["tap": "Fan, Auto"], ["newKey": "choice", "service": "climate.set_fan_mode", "sent": ["climate.set_fan_mode"]]]
+        XCTAssertNil(TapMatrix.choiceSent(fanStep, services: ["climate.set_temperature"])); XCTAssertNil(TapMatrix.choiceSent([["newKey": "stop", "service": "cover.stop_cover"]], services: ["cover.stop_cover"]), "another key's own rule")
+        XCTAssertTrue(TapMatrix.choiceSent(fanStep, services: ["climate.set_fan_mode"])?.hasPrefix("WRONG") == true, "a choice sent, whenever it came")
         XCTAssertEqual(TapMatrix.newKeyAge(from: 10...10.2, tapped: 10.5...10.75), 0.3000000000000007...0.75); XCTAssertNil(TapMatrix.newKeyAge(from: nil, tapped: 1...2)); XCTAssertNil(TapMatrix.newKeyAge(from: 5...5, tapped: 1...2), "tapped before it")
         XCTAssertEqual(TapMatrix.firstDrawing(from: 10, starts: [10.4, 10.9], dones: [11.2]), 10.4, "of two drawings the earlier"); XCTAssertNil(TapMatrix.firstDrawing(from: 10, starts: [10.4], dones: []), "not ended")
         XCTAssertNil(TapMatrix.firstDrawing(from: 10, starts: [9.8, 10.4], dones: [10.3, 11]), "one begun before and still under way")
@@ -2769,6 +2877,19 @@ final class TapMatrixTests: XCTestCase {{
                 }}
                 XCTAssertNotNil(T.linksFault(links, log(right), stub: "https://127.0.0.1:18481") ?? (outcome == "openAppKey" ? "" : nil), "another test home's page")
             }}
+            // "Open app" alone: its first two links in either order, each once, its own way and by this tap; the store's page last, and no fourth.
+            let named = T.links(["links": [cp, tried, store].map {{ [$0.0, $0.1] }}]) ?? []
+            func came(_ links: [(String, String)], _ times: [Double] = [10.1, 10.2, 10.3, 10.4]) -> T.StubLog {{
+                T.StubLog(entries: zip(links, times).map {{ l, t in ["kind": "event", "t": t, "event": ["kind": "open", "url": l.0, "via": l.1]] }})
+            }}
+            for right in [[cp, tried, store], [tried, cp, store]] {{ XCTAssertNil(T.linksFault(named, came(right), stub: stub, openAppTap: 10), "\\(right)") }}
+            for wrong in [[cp, store], [tried, store], [tried, cp], [cp, cp, store], [tried, tried, store], [store, cp, tried], [cp, store, tried], [tried, store, cp],
+                          [tried, cp, tried, store], [tried, cp, store, store], [tried, cp, store, other], [other, cp, store], [tried, other, store], [tried, cp, other]] {{
+                XCTAssertNotNil(T.linksFault(named, came(wrong), stub: stub, openAppTap: 10), "\\(wrong)")
+            }}
+            for times in [[9.1, 9.2, 10.3], [9.9, 10.1, 10.2]] {{ XCTAssertNotNil(T.linksFault(named, came([tried, cp, store], times), stub: stub, openAppTap: 10), "links of the tap before") }}
+            XCTAssertNotNil(T.linksFault(named, log([tried, cp, store]), stub: stub, openAppTap: 10), "links at no known time")
+            XCTAssertNotNil(T.linksFault(named, came([tried, cp, store]), stub: stub), "another key's links swapped")
             XCTAssertTrue(T.isHandedOver(front: "safari", fault: nil)); XCTAssertFalse(T.isHandedOver(front: "hearth", fault: nil), "Hearth stayed in front")
             XCTAssertFalse(T.isHandedOver(front: "springboard", fault: nil), "no app came"); XCTAssertFalse(T.isHandedOver(front: "safari", fault: "LINKS"))
         }}

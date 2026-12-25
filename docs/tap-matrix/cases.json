@@ -25810,7 +25810,7 @@
         ]
        },
        {
-        "tap": "Try again: Arm home"
+        "tap": "Try again: Arm home, Try again: Arm home"
        }
       ]
      }
@@ -26222,7 +26222,7 @@
         "restCard": true
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Open Garage"
        },
        {
@@ -26351,7 +26351,7 @@
         "restCard": true
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Close Garage"
        },
        {
@@ -26496,7 +26496,7 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Close Garage"
        },
        {
@@ -26537,7 +26537,7 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Close Garage"
        },
        {
@@ -26586,7 +26586,7 @@
     {
      "expect": {
       "all": [
-       "Disarm"
+       "Disarm, Disarm"
       ],
       "outcome": "drawn",
       "quiet": true
@@ -26632,18 +26632,18 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "nth": 1,
         "tapTwice": "Check again"
        },
        {
-        "after": "tap",
+        "after": "drawn",
         "newKey": "disarm",
         "service": "alarm_control_panel.alarm_disarm",
         "want": "held"
        },
        {
-        "waitDrawn": "Disarm"
+        "waitDrawn": "Disarm, Disarm"
        }
       ]
      }
@@ -26696,18 +26696,18 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "nth": 1,
         "tapTwice": "Check again"
        },
        {
-        "after": "tap",
+        "after": "drawn",
         "newKey": "disarm",
         "service": "alarm_control_panel.alarm_disarm",
         "want": "held"
        },
        {
-        "waitDrawn": "Disarm"
+        "waitDrawn": "Disarm, Disarm"
        },
        {
         "wait": 1.5
@@ -26719,7 +26719,7 @@
         ]
        },
        {
-        "tap": "Disarm"
+        "tap": "Disarm, Disarm"
        },
        {
         "after": "drawn",
@@ -27226,7 +27226,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Bedroom, Off"
        }
       ]
@@ -27472,7 +27472,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Coffee maker, Off"
        },
        {
@@ -27696,7 +27696,7 @@
       "kind": "flow",
       "steps": [
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Movie time, Never run"
        },
        {
@@ -28356,7 +28356,7 @@
         "sent": []
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Corner lamp, Off"
        }
       ]
@@ -28764,7 +28764,7 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "tapTwice": "Lock Front Door"
        },
        {
@@ -28899,7 +28899,7 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "nth": 1,
         "slots": [
          [
@@ -28944,7 +28944,7 @@
     {
      "expect": {
       "all": [
-       "Disarm"
+       "Disarm, Disarm"
       ],
       "outcome": "drawn",
       "quiet": true
@@ -28961,9 +28961,6 @@
         "tap": "Arm home"
        },
        {
-        "waitDrawn": "Working…"
-       },
-       {
         "waitSinceTap": 1.5
        },
        {
@@ -28973,7 +28970,7 @@
         ]
        },
        {
-        "waitDrawn": "Working…"
+        "armRuns": "alarm_control_panel.home_alarm"
        },
        {
         "stub": {
@@ -28988,6 +28985,7 @@
        {
         "delay": 0.4,
         "entity": "alarm_control_panel.home_alarm",
+        "picture": true,
         "tapWhenRead": [
          "Arm home",
          0.5
@@ -28995,13 +28993,14 @@
        },
        {
         "after": "drawn",
+        "arm": "alarm_control_panel.home_alarm",
+        "list": true,
         "newKey": "disarm",
-        "running": "Working…",
         "service": "alarm_control_panel.alarm_disarm",
         "want": "held"
        },
        {
-        "waitDrawn": "Disarm"
+        "waitDrawn": "Disarm, Disarm"
        }
       ]
      }
@@ -29041,7 +29040,7 @@
         "tap": "Arm home"
        },
        {
-        "waitDrawn": "Working…"
+        "waitDrawn": "Working…: Arm home"
        },
        {
         "waitSinceTap": 1.5
@@ -29143,7 +29142,7 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "nth": 0,
         "slots": [
          [
@@ -29151,7 +29150,7 @@
           0.5
          ],
          [
-          "Disarm",
+          "Disarm, Disarm",
           0.5
          ]
         ],
@@ -29169,7 +29168,7 @@
     {
      "expect": {
       "all": [
-       "Disarm"
+       "Disarm, Disarm"
       ],
       "outcome": "drawn",
       "quiet": true
@@ -29215,28 +29214,28 @@
         }
        },
        {
-        "apart": 0.4,
+        "apart": 0.3,
         "nth": 1,
         "slots": [
          [
-          "Disarm",
+          "Disarm, Disarm",
           0.2
          ],
          [
-          "Disarm",
+          "Disarm, Disarm",
           0.8
          ]
         ],
         "tapTwice": "Check again"
        },
        {
-        "after": "tap",
+        "after": "drawn",
         "newKey": "disarm",
         "service": "alarm_control_panel.alarm_disarm",
         "want": "held"
        },
        {
-        "waitDrawn": "Disarm"
+        "waitDrawn": "Disarm, Disarm"
        }
       ]
      }
@@ -29258,6 +29257,294 @@
    "surface": "widget",
    "tellApart": [
     "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Unlock Front Door"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:lock-double-check#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Lock Front Door"
+       },
+       {
+        "wait": 33
+       },
+       {
+        "mark": true,
+        "sent": [
+         "lock.lock"
+        ]
+       },
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "lock.front_door": {
+           "state": "locked"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.3,
+        "tapTwice": "Check again Front Door"
+       },
+       {
+        "after": "drawn",
+        "newKey": "unlock",
+        "service": "lock.unlock",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Unlock Front Door"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:lock-double-check",
+   "method": "testDoubleTapCheckDoor",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "lock.front_door": {
+      "state": "unlocked"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Open Garage"
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:garage-double-check#0",
+     "row": "W-ALARM-NEWKEY",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "tap": "Close Garage"
+       },
+       {
+        "wait": 63
+       },
+       {
+        "mark": true,
+        "sent": [
+         "cover.close_cover"
+        ]
+       },
+       {
+        "restCard": true
+       },
+       {
+        "stub": {
+         "haPatch": {
+          "cover.garage_door": {
+           "state": "closed"
+          }
+         },
+         "id": "B-idle"
+        }
+       },
+       {
+        "apart": 0.3,
+        "tapTwice": "Check again Garage"
+       },
+       {
+        "after": "drawn",
+        "newKey": "open",
+        "service": "cover.open_cover",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Open Garage"
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:garage-double-check",
+   "method": "testDoubleTapCheckGarage",
+   "ownRead": "^/api/states/alarm_control_panel\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Home Alarm",
+    "haPatch": {
+     "cover.garage_door": {
+      "state": "open"
+     }
+    },
+    "marker": "Front door"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Arm home$"
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Raise heat setpoint, now "
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:thermo-double-mode#0",
+     "row": "W-THERMO-NEWCHOICE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "restCard": true
+       },
+       {
+        "standIn": "climate.hallway"
+       },
+       {
+        "tap": "Mode, Heat"
+       },
+       {
+        "delay": 0.25,
+        "entity": "climate.hallway",
+        "sinceTap": true,
+        "tapWhenRead": [
+         "Mode, Heat",
+         0.5
+        ]
+       },
+       {
+        "after": "drawn",
+        "entity": "climate.hallway",
+        "lands": "^Set mode to ",
+        "list": true,
+        "newKey": "choice",
+        "said": "STEP choice.double-tap",
+        "sent": [
+         "climate.set_hvac_mode"
+        ],
+        "service": "climate.set_hvac_mode",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Set mode to Cool"
+       },
+       {
+        "landed": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-double-mode",
+   "method": "testDoubleTapMode",
+   "ownRead": "^/api/states/climate\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
+   ]
+  },
+  {
+   "cases": [
+    {
+     "expect": {
+      "all": [
+       "Raise heat setpoint, now "
+      ],
+      "outcome": "drawn",
+      "quiet": true
+     },
+     "id": "ws:thermo-double-fan#0",
+     "row": "W-THERMO-NEWCHOICE",
+     "target": {
+      "kind": "flow",
+      "steps": [
+       {
+        "restCard": true
+       },
+       {
+        "standIn": "climate.hallway"
+       },
+       {
+        "tap": "Fan, Auto"
+       },
+       {
+        "delay": 0.25,
+        "entity": "climate.hallway",
+        "sinceTap": true,
+        "tapWhenRead": [
+         "Fan, Auto",
+         0.85
+        ]
+       },
+       {
+        "after": "drawn",
+        "entity": "climate.hallway",
+        "lands": "^Set fan to On$",
+        "list": true,
+        "newKey": "choice",
+        "said": "STEP choice.double-tap",
+        "sent": [
+         "climate.set_fan_mode"
+        ],
+        "service": "climate.set_fan_mode",
+        "want": "held"
+       },
+       {
+        "waitDrawn": "Set fan to On"
+       },
+       {
+        "landed": true
+       }
+      ]
+     }
+    }
+   ],
+   "id": "ws:thermo-double-fan",
+   "method": "testDoubleTapFan",
+   "ownRead": "^/api/states/climate\\.",
+   "seed": {
+    "family": "medium",
+    "gallery": "Thermostat",
+    "marker": "Hallway"
+   },
+   "surface": "widget",
+   "tellApart": [
+    "^Raise heat setpoint, now "
    ]
   },
   {
@@ -29330,7 +29617,7 @@
         ]
        },
        {
-        "tap": "Try again: Arm home"
+        "tap": "Try again: Arm home, Try again: Arm home"
        }
       ]
      }
@@ -29426,7 +29713,7 @@
         ]
        },
        {
-        "tap": "Try again: Arm home"
+        "tap": "Try again: Arm home, Try again: Arm home"
        }
       ]
      }
@@ -29525,7 +29812,7 @@
         ]
        },
        {
-        "tap": "Try again: Arm home"
+        "tap": "Try again: Arm home, Try again: Arm home"
        }
       ]
      }
@@ -30021,7 +30308,7 @@
       ],
       "service": "alarm_control_panel.alarm_arm_home",
       "then": [
-       "Try again: Arm home"
+       "Try again: Arm home, Try again: Arm home"
       ]
      },
      "id": "ws:alarm-safety-arm#0",
@@ -30067,7 +30354,7 @@
       "outcome": "sends",
       "service": "alarm_control_panel.alarm_disarm",
       "then": [
-       "Try again: Disarm"
+       "Try again: Disarm, Try again: Disarm"
       ]
      },
      "id": "ws:alarm-safety-disarm#0",
@@ -30076,7 +30363,7 @@
       "kind": "flow",
       "steps": [
        {
-        "tap": "Disarm"
+        "tap": "Disarm, Disarm"
        },
        {
         "waitSinceTap": 100
@@ -30503,7 +30790,7 @@
         "hearthTo": "background"
        },
        {
-        "tap": "Disarm"
+        "tap": "Disarm, Disarm"
        },
        {
         "hearth": "background",
@@ -30567,7 +30854,7 @@
         "hearthTo": "ended"
        },
        {
-        "tap": "Disarm"
+        "tap": "Disarm, Disarm"
        },
        {
         "hearth": "ended",
@@ -66099,5 +66386,5 @@
   "W-ALL-DISABLED": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened",
   "W-ALL-WORKING": "counted, but a read after the tap isn't judged: the flow's own command still runs, or its step has just opened"
  },
- "tableSha256": "d63c3fe4a5e90fddced6fd1cfdc81ea061c5fd3cc1a8e28c0c0dc6cbeeabee05"
+ "tableSha256": "841fefcf76a192c69a4cd0dd0cbbf699741e16b9fe05d90128358bdd5e9efe72"
 }

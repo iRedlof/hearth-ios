@@ -1792,13 +1792,13 @@
    "today": "the second tap could send Open"
   },
   {
-   "context": "Armed, home out of reach and back · Check again tapped twice (0.4 s)",
-   "expected": "no-op: the first tap reads, the second meets the new Disarm key and sends nothing. Disarm, tapped 1.5 s after it's drawn, sends one `alarm_disarm`",
+   "context": "Alarm card, panel, front door and garage · a key drawn in place of one that did something else (Check again tapped twice, home out of reach and back; a Lock or Close the house has done by now)",
+   "expected": "no-op: it takes no tap for the first 1 s after it is drawn in place of a key that did something else. After that one tap sends its one command. Disarm and Stop are held back only by a tap in the same place less than 1 s before, or Disarm by the card's own Arm; while the alarm is going off Disarm always goes through",
    "flag": "MISMATCH (QA-273)",
    "id": "W-ALARM-NEWKEY",
    "section": "6b. Widget-specific controls",
-   "target": "both taps",
-   "today": "the second tap could send Disarm"
+   "target": "a tap in the new key's first second",
+   "today": "the second tap could send Disarm, Unlock or Open"
   },
   {
    "context": "Garage · open",
@@ -1871,6 +1871,15 @@
    "section": "6b. Widget-specific controls",
    "target": "each option",
    "today": "`ClimateInlineChoiceIntent`"
+  },
+  {
+   "context": "Thermostat medium · Mode or Fan tapped twice, the row just open",
+   "expected": "no-op: nothing is sent and the row stays open. After that second a choice sends its one command (W-THERMO-CHOICE)",
+   "flag": "MISMATCH (QA-253)",
+   "id": "W-THERMO-NEWCHOICE",
+   "section": "6b. Widget-specific controls",
+   "target": "a choice in the row's first second",
+   "today": "the second tap could send a choice"
   },
   {
    "context": "Thermostat medium",
