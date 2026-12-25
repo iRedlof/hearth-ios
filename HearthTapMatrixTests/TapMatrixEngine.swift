@@ -605,6 +605,9 @@ final class TapMatrix {
                         if said ?? 0 < times { Thread.sleep(forTimeInterval: 1) }
                     } while said ?? 0 < times && Date() < until
                     guard said == times else {
+                        if let only = step["missed"] as? [String], let why = secondTapMissed(only, said: said, times: times, since: since) {
+                            lastAmbiguity = why + (seenNote ?? "") + " The card draws \(labelDump(frame))"; return false
+                        }
                         lastAmbiguity = "LANDING NOT SEEN: Hearth logged '\(words[1])' \(said.map { "\($0) times" } ?? "(its log can't be read)") after the tap, not \(times == 1 ? "once" : "\(times) times")" + (doubleTapGap.map { String(format: "; the two taps were %.2f s apart", $0) } ?? "")
                         return false
                     }
@@ -3104,6 +3107,23 @@ final class TapMatrix {
         var parts = URLComponents()
         parts.queryItems = [URLQueryItem(name: "category", value: category), URLQueryItem(name: "words", value: words), URLQueryItem(name: "since", value: "\(since)")]
         return stubGet("/_stub/said?" + (parts.percentEncodedQuery ?? ""))?["at"] as? [Double]
+    }
+
+    /// `only`: the commands that both taps together may have sent.
+    private func secondTapMissed(_ only: [String], said: Int?, times: Int, since: Double) -> String? {
+        let began = appSaid(category: "StepTiming", words: "STEP intent.start", since: since)?.count, log = stubLog(since: caseSeq), front = frontmost()
+        return Self.missFault(said: said, times: times, began: began, sent: log.readable && log.unproven == nil ? log.commandsBesidesRecheck.map(\.0) + log.services : nil, opened: log.opens + (front == "springboard" ? [] : [front]), only: only)   // an app in front counts, with or without a link
+    }
+
+    /// The second tap met no key, or the old one once more, and the app did nothing wrong (pure, self-tested): that proves nothing, and is no fault.
+    /// nil: it isn't known to be so, and the case stays red. Exactly the commands named, nothing opened, both logs read.
+    static func missFault(said: Int?, times: Int, began: Int?, sent: [String]?, opened: [String], only: [String]) -> String? {
+        guard let said, said < times, let began, let sent, sent == only, opened.isEmpty else { return nil }
+        switch began {
+        case 1: return "NOT PROVEN: Hearth began only one action."
+        case 2 where times == 1: return "NOT PROVEN: Hearth began two actions and refused neither as a double tap: the second tap met the old key."
+        default: return nil
+        }
     }
 
     /// From the first tap being written down to the second one's start (pure): negative when the second tap came first.

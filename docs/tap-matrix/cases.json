@@ -26232,6 +26232,9 @@
          "STEP intent.start"
         ],
         "gapFrom": "STEP pending.written",
+        "missed": [
+         "cover.open_cover"
+        ],
         "times": 2
        },
        {
@@ -26362,6 +26365,9 @@
          "STEP intent.start"
         ],
         "gapFrom": "STEP pending.written",
+        "missed": [
+         "cover.close_cover"
+        ],
         "times": 2
        },
        {
@@ -26505,7 +26511,8 @@
         "appSaid": [
          "StepTiming",
          "STEP opposite.double-tap open|STEP key.double-tap open"
-        ]
+        ],
+        "missed": []
        },
        {
         "waitDrawn": "Open Garage"
@@ -26546,7 +26553,8 @@
         "appSaid": [
          "StepTiming",
          "STEP opposite.double-tap open|STEP key.double-tap open"
-        ]
+        ],
+        "missed": []
        },
        {
         "waitDrawn": "Open Garage"

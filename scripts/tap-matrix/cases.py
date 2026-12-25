@@ -889,7 +889,9 @@ TWICE = lambda label: {"tapTwice": label, "apart": APART}
 BOTH_TAPS = {"appSaid": ["StepTiming", "STEP intent.start"], "times": 2, "gapFrom": "STEP pending.written"}
 # The second tap was refused as a double tap. Without that line it hit the old key, and says nothing about the new one. One
 # line for every key from fix/qa273-new-key on.
-REFUSED = lambda action: {"appSaid": ["StepTiming", f"STEP {'stop' if action == 'stop' else 'opposite'}.double-tap{'' if action == 'stop' else ' ' + action}|STEP key.double-tap {action}"]}
+REFUSED = lambda action, **more: dict({"appSaid": ["StepTiming", f"STEP {'stop' if action == 'stop' else 'opposite'}.double-tap{'' if action == 'stop' else ' ' + action}|STEP key.double-tap {action}"]}, **more)
+# `missed`: all that both taps may have sent if the second met no new key. Then the case is NOT PROVEN, never green; anything else sent or opened stays red.
+BOTH = lambda *sent: dict(BOTH_TAPS, missed=list(sent))
 ALARM_BACK = [*OLD_READING, {"restCard": True}, STUB(ha=200, haPatch={ALARM: {"state": "armed_home"}}), {"tapTwice": "Check again", "apart": APART, "nth": 1}]
 # A key that takes another's place on the Alarm card. REST: the card at rest, the last tap in every place over 1 s ago, however the case before
 # ended. NEWKEY judges the last tap by Hearth's own marks: under 0.9 s it must be refused ("held"), over 1.1 s it must be sent ("free"), between
@@ -899,7 +901,7 @@ REST = {"restCard": True}
 NEW_KEYS = {"stop": "cover.stop_cover", "unlock": "lock.unlock", "armHome": "alarm_control_panel.alarm_arm_home", "disarm": "alarm_control_panel.alarm_disarm", "open": "cover.open_cover"}
 NEWKEY = lambda action, after, want: {"newKey": action, "after": after, "want": want, "service": NEW_KEYS[action]}
 # Its second tap goes as soon as Stop is drawn, and after the pause at the latest: on 24 Dec a look found it, both times, 0.44 s after Hearth began.
-QUICK = lambda key: flow(REST, dict(TWICE(key), seen="Stop Garage"), BOTH_TAPS, NEWKEY("stop", "tap", "held"), {"waitDrawn": "Stop Garage"})
+QUICK = lambda key, sent: flow(REST, dict(TWICE(key), seen="Stop Garage"), BOTH(sent), NEWKEY("stop", "tap", "held"), {"waitDrawn": "Stop Garage"})
 SOON = lambda key, sent: flow(REST, TAP(key), {"waitDrawn": "Stop Garage"}, {"waitSinceTap": 1.2}, SENT(sent), TAP("Stop Garage"), NEWKEY("stop", "tap", "free"))
 REAL_STOP = lambda key, sent: flow(TAP(key), {"waitDrawn": "Stop Garage"}, WAIT(1.5), SENT(sent), TAP("Stop Garage"))
 TILE_USED = {"appSaid": ["TileRun", "tile tap sends nothing"]}   # Hearth's own log: a tap on a used drawing arrived, once
@@ -1103,18 +1105,18 @@ WIDGET_STATES = [
         ("W-GARAGE-STOP", flow(TAP("Open Garage"), WAIT(2.5), SENT("cover.open_cover"), TAP("Stop Garage")), ONE("cover.stop_cover", GARAGE)),
         ("W-GARAGE-CHECK", flow(TAP("Open Garage"), WAIT(63), SENT("cover.open_cover"), TAP("Check again Garage")), expect("reads"))]),
     ("garage-double-open", "Home Alarm", "medium", "Front door", {}, [
-        ("W-GARAGE-DOUBLETAP", QUICK("Open Garage"), ONE("cover.open_cover", GARAGE, count=1)),
+        ("W-GARAGE-DOUBLETAP", QUICK("Open Garage", "cover.open_cover"), ONE("cover.open_cover", GARAGE, count=1)),
         ("W-GARAGE-STOP", SOON("Open Garage", "cover.open_cover"), ONE("cover.stop_cover", GARAGE, count=1)),
         ("W-GARAGE-STOP", REAL_STOP("Open Garage", "cover.open_cover"), ONE("cover.stop_cover", GARAGE))]),
     ("garage-double-close", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
-        ("W-GARAGE-DOUBLETAP", QUICK("Close Garage"), ONE("cover.close_cover", GARAGE, count=1)),
+        ("W-GARAGE-DOUBLETAP", QUICK("Close Garage", "cover.close_cover"), ONE("cover.close_cover", GARAGE, count=1)),
         ("W-GARAGE-STOP", SOON("Close Garage", "cover.close_cover"), ONE("cover.stop_cover", GARAGE, count=1)),
         ("W-GARAGE-STOP", REAL_STOP("Close Garage", "cover.close_cover"), ONE("cover.stop_cover", GARAGE))]),
     # An old card (QA-269): drawn while the garage was open, shut since, not drawn again. Neither tap may send, least of all Open.
     ("garage-double-old", "Home Alarm", "medium", "Front door", {"haPatch": {GARAGE: {"state": "open"}}}, [
-        ("W-GARAGE-OLDCARD", flow(REST, STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}),
+        ("W-GARAGE-OLDCARD", flow(REST, STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open", missed=[]), {"waitDrawn": "Open Garage"}),
          expect("drawn", all=["Shut"], quiet=True)),
-        ("W-GARAGE-OLDCARD", flow(REST, STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open"), {"waitDrawn": "Open Garage"}, WAIT(1.5), SENT(), TAP("Open Garage")),
+        ("W-GARAGE-OLDCARD", flow(REST, STUB(haPatch={GARAGE: {"state": "closed"}}), TWICE("Close Garage"), REFUSED("open", missed=[]), {"waitDrawn": "Open Garage"}, WAIT(1.5), SENT(), TAP("Open Garage")),
          ONE("cover.open_cover", GARAGE, count=1))]),
     # "Check again" turning into Disarm under the finger (QA-273): armed, the home gone and back; 0 is the header's ↻, 1 the key.
     ("alarm-double-check", "Home Alarm", "medium", "Front door", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
@@ -2498,6 +2500,12 @@ final class TapMatrixTests: XCTestCase {{
         for (now, may) in [(0, true), (0.15, true), (0.2, true), (0.21, false), (0.35, false), (0.5, false)] {{ XCTAssertEqual(TapMatrix.mayLook(now, within: 0.4), may, "a look begun after \\(now) s") }}
         XCTAssertEqual(TapMatrix.restOfPause(seen: true, 0.15, of: 0.4), 0, "seen: at once"); XCTAssertEqual(TapMatrix.restOfPause(seen: false, 0.25, of: 0.5), 0.25, "not seen: the rest of the pause")
         XCTAssertEqual(TapMatrix.restOfPause(seen: false, 0.6, of: 0.4), 0, "a look that overran")
+        func miss(_ said: Int?, _ times: Int, _ began: Int?, _ sent: [String]?, _ only: [String], opened: [String] = []) -> Bool {{ TapMatrix.missFault(said: said, times: times, began: began, sent: sent, opened: opened, only: only)?.hasPrefix("NOT PROVEN") == true }}
+        let open = "cover.open_cover"
+        XCTAssertTrue(miss(1, 2, 1, [open], [open]), "one action, its one command"); XCTAssertTrue(miss(0, 1, 1, [], []), "an old card, no key"); XCTAssertTrue(miss(0, 1, 2, [], []), "an old card's key twice")
+        for (n, red) in [miss(1, 2, 1, [], [open]), miss(1, 2, 1, [open, open], [open]), miss(1, 2, 1, [open, "cover.stop_cover"], [open]), miss(1, 2, 1, ["cover.stop_cover"], [open]), miss(1, 2, 1, nil, [open]),
+                         miss(nil, 2, 1, [open], [open]), miss(1, 2, nil, [open], [open]), miss(0, 2, 0, [open], [open]), miss(3, 2, 3, [open], [open]), miss(1, 2, 2, [open], [open]), miss(2, 2, 1, [open], [open]), miss(0, 1, 3, [], []),
+                         miss(1, 2, 1, [open], [open], opened: ["hearth://home"]), miss(0, 1, 2, [open], []), miss(2, 1, 2, [], [])].enumerated() {{ XCTAssertFalse(red, "stays red: \\(n)") }}
         // A new key's tap (QA-273): under 0.9 s refused, over 1.1 s sent, 0.9 to 1.1 s nothing proven. An age that may be too high (from the drawing's
         // start) or too low (from the first look) blames nobody in that direction.
         func newKey(_ want: TapMatrix.NewKeyWant, _ refused: Int?, _ sent: Int?, _ age: ClosedRange<Double>?, _ from: TapMatrix.NewKeySource = .tap, unproven: String? = nil) -> String {{
