@@ -83,7 +83,7 @@ method)
   size="$(python3 -I -c '
 import json,sys
 d=json.load(open(sys.argv[1])); s={g["seed"].get("contentSize") for g in d["groups"] if g["method"]==sys.argv[2]}-{None}
-print(s.pop() if len(s)==1 else "large")' "$cases_path" "$m")"
+print(s.pop() if len(s)==1 else __import__("os").environ.get("RUN_TEXT_SIZE", "large"))' "$cases_path" "$m")"
   xcrun simctl ui "$udid" content_size "$size" >/dev/null 2>&1 || log "  $m: text size $size not set"
   # A probe is filmed, and the app's own log around it is kept (which intent ran, 2026-12-21).
   # A background job of a script ignores SIGINT, so the recorder never finalised its file (no .mp4 on

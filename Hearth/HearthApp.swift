@@ -23,6 +23,10 @@ struct HearthApp: App {
         // The tap matrix's loopback stub (`-tapMatrixStub https://127.0.0.1:<port>`), after the demo
         // house so a demo sign-out never clears it.
         TapMatrixSeams.applyLaunchArguments()
+        GarageRunSeam.apply()
+        IosEndsSeam.apply()
+        NoticeSlowSeam.apply()
+        NoticeOrderSeam.apply()
         probeSelection = CarRouteProbe.resolveLaunch(arguments: ProcessInfo.processInfo.arguments)
         if case .inactive = probeSelection,
            Self.settingsFixture() == nil,

@@ -97,7 +97,11 @@ enum HouseNotify {
         let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
         do {
+            #if DEBUG
+            try await NoticeSlowHook.adding(id) { try await UNUserNotificationCenter.current().add(request) }
+            #else
             try await UNUserNotificationCenter.current().add(request)
+            #endif
         } catch {
             logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
         }
