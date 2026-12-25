@@ -6,7 +6,7 @@ import Testing
 @Suite("Thermostat Try again sends the failed temperature once, or nothing (QA-469)")
 struct ClimateRetryTests {
     static let id = "climate.room"
-    static let start = Date(timeIntervalSince1970: 1_800_000_000)
+    static let start = Date.now
 
     static func json(_ mode: String = "heat", target: Double? = 70, low: Double? = nil, high: Double? = nil) -> String {
         let set = [target.map { "\"temperature\":\($0)" }, low.map { "\"target_temp_low\":\($0)" },
@@ -193,5 +193,56 @@ struct ClimateRetryTests {
             try await home.tap("heatUp", sendFails: error)
             #expect(thermostatFocusedContent(thermostatPresentation(try home.store.snapshot()), accessibility: true).recoveryTitle == title)
         }
+    }
+
+    // MARK: - How a failure ends (a1d5375's reading of 7c14f0cb)
+
+    @Test("Neither message outlives its time, with the thermostat unchanged", arguments: [400, 500])
+    func aFailureEnds(code: Int) async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: HaError("no", code: code))
+        try home.read()
+        #expect(try home.card.commandKey != nil)
+        home.now += 400
+        _ = try home.store.expireClimateOperation(now: home.now)
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+    }
+
+    @Test("A Try again drawn long ago sends nothing, refused by the store itself")
+    func anOldTryAgainIsRefused() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let failed = try home.failedID
+        home.now += 400
+        #expect(try await home.tap("heatUp", retryOf: failed) == false)
+        #expect(home.sent.count == 1)
+    }
+
+    @Test("A failure that ended doesn't come back when the old temperature does")
+    func anEndedFailureStaysEnded() async throws {
+        let home = try Home()
+        try await home.tap("heatUp", sendFails: Self.refusal)
+        let failed = try home.failedID
+        home.live = Self.json(target: 66)
+        try home.read()
+        home.live = Self.json(target: 70)
+        try home.read()
+        #expect(try home.card.commandKey == nil && home.card.commandFeedback == nil)
+        #expect(try await home.tap("heatUp", retryOf: failed) == false)
+        #expect(home.sent.count == 1)
+    }
+
+    @Test("A failed mode, fan or Resume promises no Try again it has no key for", arguments: ["mode", "fan", "resume"])
+    func otherChanges(action: String) throws {
+        let failed = ClimateOperation(entityID: Self.id, action: action, startedAt: Self.start, error: "no", mayHaveArrived: false)
+        let card = climateApplyingOperation(.compactSample, failed)
+        #expect(card.commandFeedback == "Didn't change")
+        #expect(card.commandKey == nil)
+    }
+
+    @Test("The row takes its keys' places from the snapshot, and Check again tells the store it was asked")
+    func drawnFromTheSnapshot() throws {
+        #expect(try WidgetNoOpenSourceTests.source("Shared/ThermostatBeaconView.swift").contains("ForEach(snap.controlSlots, id: \\.self)"))
+        #expect(try WidgetNoOpenSourceTests.source("Shared/WidgetRefreshIntent.swift").contains("noteClimateCheck("))
     }
 }
