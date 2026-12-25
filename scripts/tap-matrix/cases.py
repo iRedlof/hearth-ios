@@ -1034,11 +1034,13 @@ DOUBLE_TAPS = [
         ("W-ALARM-NEWKEY", flow(*OWN_ARM, HOUSE(ALARM, "triggered"), WHEN_REDRAWN, dict(NEWKEY("disarm", "drawn", "always"), arm=ALARM, list=True)),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1))]),
     ("alarm-double-arrow", "testDoubleTapArrow", {"haPatch": {ALARM: {"state": "armed_home"}}}, [
-        # The arrow is in no place: the Disarm its read brings goes through at once.
-        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), CHECK(["Check again", 0.5], [DISARM, 0.5], 0), NEWKEY("disarm", "drawn", "always")),
+        # The arrow is in no place: the Disarm its read brings goes through at once. 0.3 s between the two taps here, not 0.4: from the
+        # driver's call to Hearth's first sign of the tap it takes 0.29 to 0.36 s more, and with 0.4 Hearth had the tap by 0.86 to 0.94 s after the
+        # drawing began (2026-12-25), too close to the 0.9 s.
+        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), dict(CHECK(["Check again", 0.5], [DISARM, 0.5], 0), apart=0.3), NEWKEY("disarm", "drawn", "always")),
          ONE("alarm_control_panel.alarm_disarm", ALARM, count=1)),
         # "Check again" at one end of the panel, Disarm at the other: the same place all the same.
-        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), CHECK([DISARM, 0.2], [DISARM, 0.8]), NEWKEY("disarm", "drawn", "held"), WAIT_DRAWN(DISARM)),
+        ("W-ALARM-NEWKEY", flow(*AWAY, BACK_AS("armed_home"), dict(CHECK([DISARM, 0.2], [DISARM, 0.8]), apart=0.3), NEWKEY("disarm", "drawn", "held"), WAIT_DRAWN(DISARM)),
          expect("drawn", all=[DISARM], quiet=True))]),
     # The row's own "Check again", after a command nobody answered: the house has done it by now, so the key its read brings does the opposite.
     # The worse direction of each: Unlock, Open.
