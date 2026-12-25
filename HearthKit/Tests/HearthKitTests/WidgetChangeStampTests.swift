@@ -258,6 +258,7 @@ struct WidgetChangeSourceTests {
         "FavToggleIntent": "\"com.rohit.hearth.favourites\"", "QuickRunIntent": "\"com.rohit.hearth.quick\"",
         "ClimateInlinePickerIntent": "\"com.rohit.hearth.thermostat\"", "ClimateInlineChoiceIntent": "\"com.rohit.hearth.thermostat\"",
         "ClimateSetpointIntent": "\"com.rohit.hearth.thermostat\"", "ClimateModeIntent": "\"com.rohit.hearth.thermostat\"",
+        "ClimateRetryIntent": "\"com.rohit.hearth.thermostat\"",
         "AlarmGatedIntent": "\"com.rohit.hearth.alarm\"", "AlarmControlIntent": "\"com.rohit.hearth.alarm\"",
         "LockCheckAgainIntent": "LockStepRuntime.kind", "DoorOpenIntent": "DoorActionRuntime.kind",
         "DoorActionIntent": "DoorActionRuntime.kind", "DoorCloseIntent": "DoorActionRuntime.kind",
