@@ -13,6 +13,7 @@ public struct AlarmProgressTimeline: Equatable, Sendable {
     /// expected time (a phone may not keep the extension's own wait running after the intent
     /// returns, so this read is what closes the step there), then just after its deadline plus
     /// the store's grace, so a step nothing settled is ended once. At most two reads per step.
+    /// An Arm or Disarm that still runs: one read 96 s after its tap (QA-258).
     public let reloadAt: Date?
 }
 
