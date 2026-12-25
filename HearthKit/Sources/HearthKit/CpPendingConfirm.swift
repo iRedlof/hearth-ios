@@ -47,6 +47,9 @@ public struct CpPendingConfirm: Codable, Equatable, Sendable {
     /// The last choice refused as too soon: the double-tap guard runs again from it (QA-04). nil
     /// while none was (and in records written before it existed).
     public var earlyTapAt: Date? = nil
+    /// The time to act by on the Live Activity it was tapped on: a newer offer of the same charger
+    /// has another, and is never covered (QA-182). nil without one, and in records written before it.
+    public var deadline: Date? = nil
 
     /// When a choice is first taken: 1 s after the opening, and 0.5 s after the last early tap.
     public var answersFrom: Date {
