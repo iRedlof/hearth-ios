@@ -11,7 +11,11 @@ struct DisarmComesBackTests {
     enum Way: String, CaseIterable, Sendable {
         case timedOut, connectionLost, serverError, refusedThenChanged, refusedThenUnread, late, waitedForHearthsArm, iosEndedHearth
         var neverLeft: Bool { self == .late || self == .waitedForHearthsArm }
-        var warning: String { neverLeft ? "Disarm wasn't sent" : "No answer from the alarm" }
+        /// Beside the returned Disarm, and what VoiceOver reads there.
+        var warning: String { neverLeft ? "Disarm wasn't sent" : "No answer yet" }
+        var spoken: String { neverLeft ? warning : "No answer from the alarm yet." }
+        /// While the card has no Disarm.
+        var unread: String { neverLeft ? "Disarm wasn't sent" : "No answer from the alarm" }
     }
     static let on = ["armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass", "arming", "pending", "triggered", "disarming"]
     private static let tapped: TimeInterval = 0, ended: TimeInterval = 30
@@ -108,7 +112,7 @@ struct DisarmComesBackTests {
             try home.draw(at: 100)
             #expect(home.key(.panel) == "disarm" && title(home) == nil, which)
             #expect(home.card.actions == [.disarm] && home.card.actionSlots == [.disarm], which)
-            #expect(home.card.commandFeedback == way.warning && home.card.railDetailSpoken == way.warning, "\(way) \(state): \"Check again\" beside Disarm would be wrong")
+            #expect(home.card.commandFeedback == way.warning && home.card.railDetailSpoken == way.spoken, "\(way) \(state): \"Check again\" beside Disarm would be wrong")
             let waiting = try #require(try operation(home), which)
             #expect(waiting.id == id && !waiting.pending, "\(way) \(state): nothing began by itself")
             let again = try home.tap(.panel, at: 102)
@@ -261,7 +265,7 @@ struct DisarmComesBackTests {
         try expectOnlyChecks(home, id)
         try home.draw(at: 100.5)
         #expect(home.key(.panel) == "disarm" && title(home) == nil)
-        #expect(home.card.commandFeedback == way.warning)
+        #expect(home.card.commandFeedback == way.warning && home.card.railDetailSpoken == way.spoken)
         #expect(try operation(home)?.id == id)
         #expect(try home.tap(.panel, at: 102) != nil)
     }
@@ -360,6 +364,7 @@ struct DisarmComesBackTests {
         #expect(home.key(.panel) == "disarm")
         try home.draw(at: 130, unreachable: true)
         try expectOnlyChecks(home, id)      // as on any card
+        #expect(home.card.commandFeedback == way.unread)
         try home.draw(at: 140)
         #expect(home.key(.panel) == "disarm")
     }
@@ -371,6 +376,7 @@ struct DisarmComesBackTests {
         #expect(home.key(.panel) == "disarm")
         try home.draw(at: 100 + 901, reads: false)
         try expectOnlyChecks(home, id)
+        #expect(home.card.commandFeedback == Way.timedOut.unread)
     }
 
     @Test("While it runs its key sends nothing, and no second one gets in")

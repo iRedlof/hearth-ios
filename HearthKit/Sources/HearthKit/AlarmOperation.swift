@@ -85,6 +85,9 @@ func disarmShown(_ operation: AlarmOperation, reading: HaStateReading?, hearthAr
     return hearthArm?.entityID == operation.entityID && hearthArm?.mayLand(now: reading.checkedAt) == true ? nil : .off
 }
 
+/// The card's words while Disarm is back after one that may have been sent (main, 2026-12-25).
+private let disarmNoAnswerYet = "No answer yet"
+
 /// An alarm command stops by itself so long after its tap, and sends nothing any more.
 let alarmCommandLimit: TimeInterval = 90
 /// A record without its end, as TestFlight 101 wrote it: by then it was over, with the 10 s of its last request.
@@ -146,12 +149,15 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         result.commandFeedback = armLeftWords(left, action: operation.action)
     } else if operation.sendUncertain == true {
         // Its send's delivery is unknown: it may have gone through; Check again, never Try again.
-        result.commandFeedback = alarmNoAnswer
+        // Beside the returned Disarm: a second one may meet the first.
+        result.commandFeedback = operation.stillOn == true && snapshot.actions.contains(.disarm) ? disarmNoAnswerYet : alarmNoAnswer
     } else {
         result.commandFeedback = alarmFailureWord(operation.action)
     }
     // Beside its own key again nothing says "Check again" or "Refresh to check", for VoiceOver neither.
-    if operation.stillOn == true { result.commandError = result.commandFeedback }
+    if operation.stillOn == true {
+        result.commandError = result.commandFeedback == disarmNoAnswerYet ? "\(alarmNoAnswer) yet." : result.commandFeedback
+    }
     return result
 }
 
