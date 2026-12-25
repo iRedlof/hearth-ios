@@ -48,9 +48,9 @@ struct HomeRowTextTests {
         #expect(routinesRowSubtitle(enabled: true, learned: 2) == "On · 2 learned")
         #expect(routinesRowSubtitle(enabled: true, learned: 0).hasPrefix("On · "))
         #expect(routinesRowSubtitle(enabled: false, learned: 3).hasPrefix("Off · "))
-        #expect(leaveByRowSubtitle(enabled: false, minutes: 20) == "Off · checks the house before events")
+        #expect(leaveByRowSubtitle(enabled: false, minutes: 20) == "Off · reminds you before events")
         #expect(leaveByRowSubtitle(enabled: true, minutes: 20) == "On · 20 min before events")
-        #expect(travelDaysRowSubtitle(enabled: false) == "Off · asks at 8 PM before a trip")
+        #expect(travelDaysRowSubtitle(enabled: false) == "Off · reminds you at 8 PM before a trip")
     }
 
     @Test("Safety alerts warn in amber when notifications are off")
@@ -133,8 +133,8 @@ struct CpRowTextTests {
                 == "Off · needs calendar access, asks when you turn it on")
         #expect(calendarRowSubtitle(enabled: true, canRead: true, onDetail: "20 min before events", offDetail: "y")
                 == "On · 20 min before events")
-        #expect(calendarRowSubtitle(enabled: false, canRead: true, onDetail: "x", offDetail: "checks the house")
-                == "Off · checks the house")
+        #expect(calendarRowSubtitle(enabled: false, canRead: true, onDetail: "x", offDetail: "reminds you")
+                == "Off · reminds you")
     }
 }
 
@@ -150,7 +150,7 @@ struct WidgetPageWordsTests {
 
     @Test("Goodnight row on a widget page")
     func goodnight() {
-        #expect(widgetGoodnightSubtitle(enabled: true, hours: "9 PM–5 AM", keepOn: nil) == "On · 9 PM–5 AM · uses this widget's Home key")
+        #expect(widgetGoodnightSubtitle(enabled: true, hours: "9 PM–5 AM", keepOn: nil) == "On · 9 PM–5 AM · starts from Shortcuts")
         #expect(widgetGoodnightSubtitle(enabled: true, hours: "x", keepOn: ["Porch"]) == "On · keeps Porch on at night")
         #expect(widgetGoodnightSubtitle(enabled: false, hours: "x", keepOn: nil).hasPrefix("Off · "))
     }

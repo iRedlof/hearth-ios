@@ -28,7 +28,7 @@ public enum GoodnightOutcome: Sendable, Equatable {
     case leftArmed(String)
     /// The alarm was arming or going off: nothing was sent, and the sentence says so.
     case leftBusy(String)
-    /// The person disarmed it after this run's Arm, and the card confirmed that.
+    /// The person disarmed it after this run's Arm, and the card or a later reading confirmed that.
     case disarmed
 }
 

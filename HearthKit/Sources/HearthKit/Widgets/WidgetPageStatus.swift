@@ -97,9 +97,9 @@ public func pickedNamesSummary(_ names: [String], maxCharacters: Int = 36) -> St
 }
 
 /// The widget page's Goodnight key row: on/off and what it means for this widget.
-/// Alarm: "On · 9 PM–5 AM · uses this widget's Home key"; Lights: "On · keeps Porch on at night".
+/// Alarm: "On · 9 PM–5 AM · starts from Shortcuts"; Lights: "On · keeps Porch on at night".
 public func widgetGoodnightSubtitle(enabled: Bool, hours: String, keepOn: [String]?) -> String {
-    guard enabled else { return "Off · one tap for the night" }
-    guard let keepOn else { return "On · \(hours) · uses this widget's Home key" }
+    guard enabled else { return goodnightRowSubtitle(enabled: false, hours: hours) }
+    guard let keepOn else { return "On · \(hours) · starts from Shortcuts" }
     return keepOn.isEmpty ? "On · turns every light off" : "On · keeps \(pickedNamesSummary(keepOn, maxCharacters: 24)) on at night"
 }

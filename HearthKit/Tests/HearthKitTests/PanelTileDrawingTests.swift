@@ -5,7 +5,7 @@ import Testing
 
 /// QA-378: one drawing of a tile card is planned once and measures each text once, and is drawn exactly as if every plan
 /// measured everything again.
-@Suite("Favourites / Quick tiles: one drawing measures each text once (QA-378)")
+@Suite("Favourites / Quick tiles: one drawing measures each text once (QA-378)", .takesTurns)
 struct PanelTileDrawingTests {
     typealias Rig = TileCardRig
 
@@ -42,8 +42,11 @@ struct PanelTileDrawingTests {
         { asked.ask("hyphens \($0) in \($1)"); return PanelTilePlanTests.hyphens($0, $1) }
     }
 
+    /// `.takesTurns` on a suite reaches its tests: this one holds a turn while it runs.
+    @Test func theTraitIsApplied() { #expect(TakesTurns.held) }
+
     @Test("Header and tiles of one drawing: one plan, no text measured twice, and the same drawing as without")
-    func oneDrawingPlansOnce() {
+    func oneDrawingPlansOnce() async {
         // Two forms of "é" that Swift calls equal, emoji and CJK.
         let unlike = ["Café beleuchtung", "Cafe\u{301} beleuchtung", "🛋️ Living room lamp", "主卧室床头阅读灯"]
         for rig in Rig.all(texts: [1, 2, 3.4], sets: Rig.nameSets + [unlike]) {
@@ -54,6 +57,7 @@ struct PanelTileDrawingTests {
             var plans = 0
             let drawing = PanelTileDrawing(measure: Self.counting(base, asked), hyphens: Self.hyphens(asked)) { plans += 1; return Self.card(rig, $0, $1, $2) }
             for size in [header, tiles, header, tiles] {
+                await Task.yield()
                 let drawn = drawing(size)
                 let plain = Self.card(rig, size, Self.counting(base, every), Self.hyphens(every)).drawing()
                 #expect(drawn.body == plain.body && drawn.waiting == plain.waiting && drawn.coveredMessages == plain.coveredMessages, "\(rig.label)")
