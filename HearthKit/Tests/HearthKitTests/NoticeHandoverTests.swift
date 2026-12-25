@@ -37,7 +37,7 @@ struct NoticeHandoverTests {
                               enabled: { true }, failed: { Issue.record($0) })
         }
         var door: LockSafetyNotifier {
-            LockSafetyNotifier(schedule: { _, _ in await self.handOver() }, post: { $1() }, cancelScheduled: {}, remove: {},
+            LockSafetyNotifier(schedule: { _, _, _ in await self.handOver(); return true }, post: { $2() }, cancelScheduled: { _ in }, remove: { _ in },
                                enabled: { true }, failed: { Issue.record($0) })
         }
     }
@@ -149,13 +149,13 @@ struct NoticeHandoverTests {
         #expect(now.contains("let awake = CpProcessAwake(") && now.contains("{ error in\n            defer { awake.end() }"), "not paused before iOS has answered")
         #expect(now.contains("} else { taken() }"))
         #expect(source.components(separatedBy: "await add(id:").count == 3, "nothing else hands one over")
-        for (file, id) in [("ArmSafety", "ArmSafetyText.alertID"), ("LockSafety", "LockSafetyText.alertID")] {
+        for (file, words) in [("ArmSafety", "id: ArmSafetyText.alertID, title: $0.title, body: $0.body, taken: $1"), ("LockSafety", "id: $0, title: $1.title, body: $1.body, taken: $2")] {
             let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
-            #expect(code.contains("HouseNotify.postImmediate(id: \(id), title: $0.title, body: $0.body, taken: $1)"), "\(file)")
+            #expect(code.contains("HouseNotify.postImmediate(\(words))"), "\(file)")
         }
         let goodnight = try String(contentsOf: root.appendingPathComponent("Shared/GoodnightShared.swift"), encoding: .utf8)
         #expect(goodnight.contains("later: HouseNotify.later(id: GoodnightGarageAlert.id))"))
-        for (file, notices) in [("ArmSafety", 1), ("LockSafety", 1), ("GoodnightShared", 3)] {
+        for (file, notices) in [("ArmSafety", 1), ("LockSafety", 2), ("GoodnightShared", 3)] {
             let code = try String(contentsOf: root.appendingPathComponent("Shared/\(file).swift"), encoding: .utf8)
             #expect(code.components(separatedBy: "await HouseNotify.replace(id:").count == notices + 1, "\(file)")
         }

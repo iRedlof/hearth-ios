@@ -70,7 +70,7 @@ enum LockStepRuntime {
             guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                     entityID: entityID, action: action, jammedRetry: jammedRetry, tappedAt: tappedAt, lastTap: lastTap), let config = started.config,
                   let operation = started.alarmOperation else { return nil }
-            LockSafety.notifier.replaced()   // an earlier Lock's alert
+            if operation.stepAction == .unlock { LockSafety.notifier.replaced() }   // a new Lock leaves an earlier one's alert (QA-492)
             StepTiming.mark("pending.written", operation.id)
             return (started, operation, config)
         }, step: { begun in
