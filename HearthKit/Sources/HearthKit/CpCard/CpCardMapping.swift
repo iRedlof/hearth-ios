@@ -80,7 +80,8 @@ public extension CpCardModel {
         if let confirm { card.applyWidgetStep(confirm, phase: confirmPhase, autoOn: c.autoOn, brainMode: brainMode) }
         // The header's states, as `CpBeaconView`'s header has them: "Checking" while the card's own
         // command (or its step's choice) runs; the dot when the last check failed on a set-up card.
-        card.freshness = CpCardFreshness(checking: card.working != nil,
+        // A confirmed choice's result being read is not the card's own command: its ↻ stays a key to use (QA-466).
+        card.freshness = CpCardFreshness(checking: card.working != nil && !(confirm != nil && confirmPhase == .finding),
                                          checkFailed: snap.stale && snap.setupSentence == nil)
         return card
     }
@@ -105,13 +106,26 @@ public extension CpCardModel {
                             : .widgetCancel(token: step.token)
         }
         // The question takes the speed line's row; working changes nothing but the key row.
-        if phase != .loading { body.note = nil }
+        if phase != .loading, phase != .finding { body.note = nil }
         switch phase {
         case .loading?:
             let title = step.sentStep.map(cpConfirmWorkingLabel) ?? "Working…"
             working = CpCardWorking(title: title, ring: step.sending.map(cpConfirmLoadingRing))
             keys = []
             caption = nil
+        case .finding?:
+            // ChargePoint said yes and the brain reads what it left (QA-466): the working key says what went through, and
+            // nothing is asked or offered until the next state replaces it.
+            let ends = step.sending.flatMap(cpConfirmFindingEnds)
+            working = CpCardWorking(title: step.sentStep.map(cpConfirmDoneTitle) ?? "Working…",
+                                    ring: ends.map { $0.addingTimeInterval(-cpConfirmFindingFor)...$0 })
+            keys = []
+            caption = nil
+        case .done?:
+            // That read brought nothing in its time, and the widget hasn't been drawn afresh since: the brain's own line for
+            // it, and a fresh check. The card under it is still the one from before the command, so none of its keys.
+            caption = CpCardCaption(text: CpBrainText.confirmedNotRead, warn: true)
+            keys = cpCardKeys([cpCheckAgainCommand], autoOn: autoOn) { _ in .widgetRoute(.checkAgain, origin: step.origin) }
         case .failed(let why)?:
             caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)
             keys = settledKeys(step, .failed(why), autoOn: autoOn, action: action)
@@ -122,8 +136,8 @@ public extension CpCardModel {
             caption = cpPendingConfirmCaption(step).map { CpCardCaption(text: $0, warn: true) }
                 ?? CpCardCaption(text: cpCardStepCaption(step.kind, autoOn: autoOn), warn: false)
             keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
-        default:
-            // Join + Auto's later phases never cover a run card; keep the step's own words.
+        case .joinedWithoutAuto?:
+            // Join + Auto never covers a run card; keep the step's own words.
             caption = CpCardCaption(text: step.content.title, warn: false)
             keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
         }
