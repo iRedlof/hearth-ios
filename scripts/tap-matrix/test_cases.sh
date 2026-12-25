@@ -1728,9 +1728,21 @@ for sid, keys in cases.LA_STAGE_KEYS.items():
     want = {cases.OPEN if k == cases.LA_OPEN else k for k in keys}
     assert sid in no_keys or want <= first, ("island keys not tapped", sid, want - first)
 # A stage without discovery has its whole list of keys read before the first tap: an extra or a missing key fails.
-bare = [g for g in groups if g["id"].startswith("di:") and not g.get("discover")]
+# A picture (QA-426) reads no key list and taps no case; one without a step has "picture": "", so the entry is asked for, not its text.
+def key_list_faults(groups):
+    bare = [g for g in groups if g["id"].startswith("di:") and not g.get("discover") and "picture" not in g]
+    pictures = [g["id"] for g in groups if "picture" in g and (g["cases"] or g.get("onlyKeys") or g.get("discover") or g.get("compareOnly"))]
+    wrong = [g["id"] for g in bare if sorted(g.get("onlyKeys") or []) != sorted(cases.OPEN if k == cases.LA_OPEN else k for k in cases.LA_STAGE_KEYS[g["id"][3:]])]
+    return ([f"a picture taps no case and reads no key list: {pictures}"] if pictures else []) + ([f"not the stage's own keys: {wrong}"] if wrong else []) \
+        + ([f"{len(bare)} stages with a key list, not 9"] if len(bare) != 9 else [])
 assert not [g["id"] for g in groups if g.get("onlyKeys") and g.get("discover")], "a stage's keys are read as a whole list, or discovered: never both"
-assert len(bare) == 9 and all(sorted(g["onlyKeys"]) == sorted(cases.OPEN if k == cases.LA_OPEN else k for k in cases.LA_STAGE_KEYS[g["id"][3:]]) for g in bare), bare
+assert not key_list_faults(groups), key_list_faults(groups)
+for name, gid, change in (("a picture with a case", "di:02-in-line:picture", {"cases": [{"id": "x"}]}), ("a picture with a compare-only point", "di:02-in-line:picture", {"compareOnly": [{}]}),
+                          ("a stage without its key list", "di:22-unplugged", {"onlyKeys": None})):
+    assert sum(g["id"] == gid for g in groups) == 1, gid
+    found = key_list_faults([dict(g, **change) if g["id"] == gid else g for g in groups])
+    assert len(found) == 1 and gid in found[0], (name, found)
+    print(f"ok   planted: {name} is red: {found[0]}")
 b = fun("runIsland"); assert "Self.keyListFault(only, drawn: drawn)" in b and b.index("keyListFault") < b.index("runCase("), "the list isn't read before the first tap"
 print("ok   every key the island draws is tapped at least once on its stage")
 # A second tap while the first one's command runs (coordinator's ruling 2026-12-22): the case's only step, in a home that holds
