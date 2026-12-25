@@ -5638,6 +5638,19 @@
         ]
        },
        {
+        "waitDrawn": "Try again"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
+        ]
+       },
+       {
         "tap": "Try again"
        }
       ]
@@ -5674,6 +5687,19 @@
         "mark": true,
         "sent": [
          "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
         ]
        },
        {
@@ -5732,6 +5758,19 @@
         ]
        },
        {
+        "waitDrawn": "Try again"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
+        ]
+       },
+       {
         "tap": "Try again"
        }
       ]
@@ -5774,6 +5813,19 @@
         "mark": true,
         "sent": [
          "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "Try again"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
         ]
        },
        {
