@@ -114,10 +114,10 @@ public extension CpCardModel {
             caption = nil
         case .failed(let why)?:
             caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)
-            keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
+            keys = cpCardStepKeys(settledButtons(step, .failed(why)), autoOn: autoOn, action: action)
         case .noAnswer?:
             caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)
-            keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
+            keys = cpCardStepKeys(settledButtons(step, .noAnswer), autoOn: autoOn, action: action)
         case nil:
             caption = cpPendingConfirmCaption(step).map { CpCardCaption(text: $0, warn: true) }
                 ?? CpCardCaption(text: cpCardStepCaption(step.kind, autoOn: autoOn), warn: false)
@@ -128,6 +128,13 @@ public extension CpCardModel {
             keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
         }
     }
+}
+
+/// A step's buttons once its choice failed or got no answer. Only the choice that was sent is taken again
+/// (`cpPendingConfirmAnswer`), so Snooze draws one "Try again" in place of its three lengths, as the Live Activity does
+/// (QA-464). The other steps have one choice, which keeps its own word.
+private func settledButtons(_ step: CpPendingConfirm, _ phase: CpConfirmSendPhase) -> [CpPendingConfirmButton] {
+    step.kind == .snooze ? cpPendingConfirmSendingButtons(step, phase: phase) : cpPendingConfirmButtons(step.content)
 }
 
 /// A widget key's route: Sign in to the phone's sign-in (Hearth Brain's page in brain mode), every
