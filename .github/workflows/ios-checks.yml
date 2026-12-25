@@ -194,6 +194,30 @@ jobs:
             -quiet build
           echo "Build took $(( $(date +%s) - started )) s"
 
+      - name: QA-466 pictures (trial only)
+        timeout-minutes: 20
+        run: |
+          xcodebuild -project Hearth.xcodeproj -scheme CpCardRender -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-sim" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+          runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
+          type=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone 17 Pro$"))] | last | .identifier')
+          echo "$runtime $type"
+          udid=$(xcrun simctl create qa464 "$type" "$runtime")
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$RUNNER_TEMP/dd-sim/Build/Products/Debug-iphonesimulator/CpCardRender.app"
+          xcrun simctl launch "$udid" com.rohit.hearth.cardrender
+          docs="$(xcrun simctl get_app_container "$udid" com.rohit.hearth.cardrender data)/Documents/card-stages"
+          for _ in $(seq 1 150); do [ -s "$docs/status.txt" ] && break; sleep 2; done
+          cat "$docs/status.txt"
+          mkdir -p "$RUNNER_TEMP/pictures"; cp "$docs"/qa466__* "$docs/manifest.json" "$docs/status.txt" "$RUNNER_TEMP/pictures/"
+
+      - name: Keep the QA-466 pictures (trial only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa466-pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+
       # Main only, and only the week's first passing build: pull requests read it, never write.
       - name: Size the compilation cache
         id: size

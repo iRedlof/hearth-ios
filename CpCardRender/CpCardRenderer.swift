@@ -86,12 +86,48 @@ enum CpCardRenderer {
                 }
             }
         }
+        for (name, stage) in snoozeStages(now: now) {
+            manifest.append(["id": name, "widgetKeys": stage.widgetCard(now: now)?.keys.map(\.title) ?? []])
+            for (w, h) in [(292, 141), (350, 164)] {
+                for dark in [true, false] {
+                    for (word, type) in [("normal", DynamicTypeSize.large), ("xxxl", .xxxLarge), ("largest", .accessibility5)] {
+                        let file = "qa466__\(name)__\(w)x\(h)__\(dark ? "dark" : "light")__\(word).png"
+                        let drawn = widget(stage, now: now, dark: dark, size: CGSize(width: w, height: h))
+                            .environment(\.colorScheme, dark ? .dark : .light).environment(\.dynamicTypeSize, type)
+                        if write(drawn, to: dir.appendingPathComponent(file)) == nil { failures.append(file) }
+                    }
+                }
+            }
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("manifest.json"))
+        }
         let status = failures.isEmpty ? "card-stages-done count=\(manifest.count)"
                                       : "card-stages-failed \(failures.joined(separator: ","))"
         do { try status.write(to: dir.appendingPathComponent("status.txt"), atomically: true, encoding: .utf8) } catch {
             NSLog("[CpCardRender] cannot write status: \(error)")
         }
         return status
+    }
+
+    /// QA-466, trial only: every command confirmed and being read, and with nothing come back.
+    private static func snoozeStages(now: Date) -> [(String, CpCardStage)] {
+        let all = CpCardStageCatalog.stages(now: now)
+        let made: [(CpConfirmKind, String)] = [(.accept, "04-offer"), (.snooze, "04-offer"), (.leave, "02-in-line"),
+                                               (.unsnooze, "19-snoozed"), (.stop, "23-charging"), (.done, "21-not-charging")]
+        return made.flatMap { kind, id -> [(String, CpCardStage)] in
+            guard var stage = all.first(where: { $0.id == id }), let request = CpConfirmRequest(kind: kind, origin: "o", autoMode: nil) else { return [] }
+            let context = CpConfirmContext(site: stage.card.site, address: "", chargers: 43, snoozesLeft: 1, autoArmed: true,
+                                           charger: stage.card.goTo, siteChargers: 43)
+            let step = cpOpenPendingConfirm(request, surface: .widget, context: context, token: "t", now: now.addingTimeInterval(-20))
+            guard let choice = step.content.choices.first?.step else { return [] }
+            var sent = step.sending(choice, runId: "r", requestIds: ["q"], now: now.addingTimeInterval(-18))
+            sent.sending = sent.sending?.done(at: now.addingTimeInterval(-12))
+            stage.confirm = (sent, .finding)
+            var over = stage
+            over.confirm = (sent, .done)
+            return [("\(kind.rawValue)-confirmed", stage), ("\(kind.rawValue)-nothing-back", over)]
+        }
     }
 
     @ViewBuilder private static func view(_ surface: Surface, _ stage: CpCardStage, now: Date, dark: Bool) -> some View {
@@ -116,11 +152,11 @@ enum CpCardRenderer {
     /// the one card from the snapshot, the stage and its open step), in WidgetKit's slot.
     /// The widget in the light renders draws the light (snow) card style, in the dark ones the
     /// status style (F-100); the Lock Screen card is the Live Activity's own look in both.
-    private static func widget(_ stage: CpCardStage, now: Date, dark: Bool) -> some View {
+    private static func widget(_ stage: CpCardStage, now: Date, dark: Bool, size: CGSize = widgetMedium) -> some View {
         stage.widgetBody(now: now)
         .cardStyle(dark ? .default : CardStyle(background: .colour(.snow), textSize: .normal, smallPrint: true))
         .environment(\.panelSize, .medium)
-        .widgetContainer(size: widgetMedium)
+        .widgetContainer(size: size)
         .background(Color(argb: BeaconSurfaceColors.graphiteARGB))
         .clipShape(RoundedRectangle(cornerRadius: WidgetContainer.cornerRadius, style: .continuous))
     }
