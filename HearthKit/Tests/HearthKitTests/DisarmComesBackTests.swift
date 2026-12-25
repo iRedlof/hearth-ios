@@ -5,7 +5,8 @@ import Testing
 
 /// A Disarm that got no answer, or never left, turned its key into "Check again" for as long as the alarm stayed on:
 /// no reading gave it back (QA-500). Nothing here may send anything without a new tap (F-63).
-@Suite("A Disarm with no answer gets its key back once a later reading shows the alarm still on (QA-500)")
+/// Takes turns: every drawn card reads and writes the whole store file several times, and there are hundreds.
+@Suite("A Disarm with no answer gets its key back once a later reading shows the alarm still on (QA-500)", .takesTurns(within: .seconds(30)))
 struct DisarmComesBackTests {
     /// How a Disarm ends without anyone knowing whether the alarm heard it, or without leaving at all.
     enum Way: String, CaseIterable, Sendable {
@@ -102,6 +103,7 @@ struct DisarmComesBackTests {
 
     @Test("Still on: Disarm is back, the warning stays, nothing is sent until a new tap", arguments: Way.allCases)
     func comesBack(way: Way) async throws {
+        #expect(TakesTurns.held && TakesTurns.measured, "every case takes a turn, and the 30 s count")
         let (home, id) = try await failed(way)
         var unanswered: [String: Any] = [:]
         try home.editFile { unanswered = $0 }
@@ -118,6 +120,7 @@ struct DisarmComesBackTests {
             let again = try home.tap(.panel, at: 102)
             #expect(try again != nil && again != id && operation(home)?.pending == true, which)
             #expect(try home.tap(.panel, at: 104) == nil, "\(way) \(state): one tap, one Disarm")
+            await Task.yield()
         }
     }
 
@@ -166,28 +169,34 @@ struct DisarmComesBackTests {
 
     @Test("Cut off by iOS, a Disarm or an Arm: nothing until 90 s are over, then a good reading brings Disarm back, and only a tap sends",
           arguments: ["disarm", "armHome"], [false, true])
-    func cutOff(action: String, uncertain: Bool) throws {
+    func cutOff(action: String, uncertain: Bool) async throws {
+        let home = AlarmKeyHome(), store = home.store
+        home.set(Self.panel, action == "disarm" ? "armed_away" : "disarmed")
+        try home.draw(at: -600)
+        #expect(home.key(.panel) == action)
+        let id = try #require(try home.tap(.panel, at: 0))
+        if uncertain { try store.markLockSendUncertain(expectedScope: Self.scope, operationID: id) }
+        for early in [60.0, 90] {       // 90 s are not over at 90; the panel isn't read while it runs, so its state can't matter yet
+            #expect(try store.expireAlarmOperation(now: AlarmKeyHome.at(early)).alarmOperation?.pending == true)
+            try home.draw(at: early)
+            #expect(home.key(.panel) == "" && home.card.alarmKeyTitle(for: action) == "Working…")
+        }
+        var running: [String: Any] = [:]
+        try home.editFile { running = $0 }
         for state in ["armed_away", "pending", "triggered"] {
-            let home = AlarmKeyHome(), store = home.store
-            home.set(Self.panel, action == "disarm" ? "armed_away" : "disarmed")
-            try home.draw(at: -600)
-            #expect(home.key(.panel) == action)
-            let id = try #require(try home.tap(.panel, at: 0))
-            if uncertain { try store.markLockSendUncertain(expectedScope: Self.scope, operationID: id) }
+            let which: Comment = "\(action) \(uncertain) \(state)"
+            try home.editFile { $0 = running }      // each state from the same command, still running at 90
+            #expect(try operation(home)?.id == id && operation(home)?.pending == true, which)
             home.set(Self.panel, state)
-            for early in [60.0, 90] {       // 90 s are not over at 90
-                #expect(try store.expireAlarmOperation(now: AlarmKeyHome.at(early)).alarmOperation?.pending == true)
-                try home.draw(at: early)
-                #expect(home.key(.panel) == "" && home.card.alarmKeyTitle(for: action) == "Working…")
-            }
             _ = try store.expireAlarmOperation(now: AlarmKeyHome.at(91))
             try home.draw(at: 91)
-            #expect(home.key(.panel) == "disarm", "\(state)")
-            #expect(title(home) == (action == "disarm" && !uncertain ? "Try again" : nil))
-            #expect(try operation(home)?.id == id, "nothing began by itself")
-            let again = try #require(try home.tap(.panel, at: 93))
-            #expect(try again != id && operation(home)?.action == "disarm")
-            #expect(try home.tap(.panel, at: 95) == nil, "one tap, one Disarm")
+            #expect(home.key(.panel) == "disarm", which)
+            #expect(title(home) == (action == "disarm" && !uncertain ? "Try again" : nil), which)
+            #expect(try operation(home)?.id == id, "\(action) \(uncertain) \(state): nothing began by itself")
+            let again = try #require(try home.tap(.panel, at: 93), which)
+            #expect(try again != id && operation(home)?.action == "disarm", which)
+            #expect(try home.tap(.panel, at: 95) == nil, "\(action) \(uncertain) \(state): one tap, one Disarm")
+            await Task.yield()
         }
     }
 
@@ -195,19 +204,25 @@ struct DisarmComesBackTests {
 
     @Test("\"Disarming\" shows the keys it shows without a failed Disarm, and Disarm is there however it ends, unless off", arguments: Way.allCases)
     func disarming(way: Way) async throws {
-        for next in ["armed_away", "arming", "pending", "triggered"] {
-            let (home, id) = try await failed(way)
-            let plain = AlarmKeyHome()
-            for (at, state) in [(100.0, "disarming"), (110, next)] {
-                for house in [home, plain] {
-                    house.set(Self.panel, state)
-                    try house.draw(at: at)
-                }
-                #expect(home.key(.panel) == "disarm" && title(home) == nil)
-                #expect(home.card.actions == plain.card.actions && home.card.actionSlots == plain.card.actionSlots)
-                #expect(home.card.stateWord == plain.card.stateWord && home.card.tone == plain.card.tone && home.card.glyph == plain.card.glyph)
-                #expect(try operation(home)?.id == id && home.card.commandFeedback == way.warning)
+        let (home, id) = try await failed(way), plain = AlarmKeyHome()
+        func alike(_ state: String, at: TimeInterval, _ which: Comment) throws {
+            for house in [home, plain] {
+                house.set(Self.panel, state)
+                try house.draw(at: at)
             }
+            #expect(home.key(.panel) == "disarm" && title(home) == nil, which)
+            #expect(home.card.actions == plain.card.actions && home.card.actionSlots == plain.card.actionSlots, which)
+            #expect(home.card.stateWord == plain.card.stateWord && home.card.tone == plain.card.tone && home.card.glyph == plain.card.glyph, which)
+            #expect(try operation(home)?.id == id && home.card.commandFeedback == way.warning, which)
+        }
+        try alike("disarming", at: 100, "\(way) disarming")
+        var after: [[String: Any]] = []
+        for house in [home, plain] { try house.editFile { after.append($0) } }
+        for next in ["armed_away", "arming", "pending", "triggered"] {
+            try home.editFile { $0 = after[0] }     // each from the same "disarming" card
+            try plain.editFile { $0 = after[1] }
+            try alike(next, at: 110, "\(way) disarming, then \(next)")
+            await Task.yield()
         }
     }
 
