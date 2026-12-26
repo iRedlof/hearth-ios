@@ -11,7 +11,8 @@ public let lightsOrderHoldTime: TimeInterval = 120
 let lightsOtherLightLimit: TimeInterval = 30
 
 /// How soon after its last command a light's tile sends the next one, in seconds from that tap: a double tap is one command, though
-/// the light may have answered in between and its tile asks for the opposite by then. As `tileScriptRepeatAfter` for scripts.
+/// the light may have answered in between and its tile asks for the opposite by then. As `tileScriptRepeatAfter` for scripts. The
+/// lights, switches, fans and helpers on Favourites use it too (`TileRun.isDoubleTap`).
 let lightsDoubleTapLimit: TimeInterval = 1.5
 
 /// The order kept after a tap.

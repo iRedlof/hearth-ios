@@ -59,8 +59,9 @@ public let tileRunReadBackAfter: TimeInterval = 5
 public let tileRunEndingShownFor: TimeInterval = CpBrainCommandFeedback.failureShownFor
 
 /// How soon after its last accepted tap a script may start again: a double tap whose tile was redrawn
-/// between the two still runs it once. "Running…" stays up that long. Switches have no such wait: each
-/// tap asks for a state, and only a key that takes a wait's place is held (`TileRun.newKeyDrawn`).
+/// between the two still runs it once. "Running…" stays up that long. A switch shows its state at once, and
+/// takes the next tap after `lightsDoubleTapLimit` (`TileRun.isDoubleTap`), or later where a key took a wait's
+/// place (`TileRun.newKeyDrawn`).
 public let tileScriptRepeatAfter: TimeInterval = 3
 /// How soon after its last run ended a script may start again (QA-270): when Home Assistant answers late, the
 /// tile is redrawn under a finger already on its way, and a second run could undo the first (a garage pulse).
@@ -141,6 +142,12 @@ extension TileRun {
         endIsNews(now) || (endDrawn ?? [:]).values.contains { now < $0.addingTimeInterval(tileScriptRepeatAfter) }
     }
 
+    /// Whether a tap at `now` on a switch's own key is the second half of a double tap: when Home Assistant answers at once, the
+    /// tile asks for the opposite by then (QA-535). A clock set back never makes it one.
+    func isDoubleTap(_ now: Date) -> Bool {
+        !isScript && (0..<lightsDoubleTapLimit).contains(now.timeIntervalSince(startedAt))
+    }
+
     /// Whether the drawing made at `now`, for which this was read, is the first with the key that takes a wait's place.
     public func showsNewKey(from now: Date) -> Bool { newKeySince == now }
 
@@ -211,6 +218,8 @@ public func tileTapDecision(shown: String, last: TileRun?, now: Date) -> TileTap
     guard let token = TileTapToken(shown), token.opID == last?.opID ?? "" else { return .used }
     guard let last else { return .start }
     guard !widgetKeyIsNew(since: token.newSince, tapped: now) else { return .used }
+    // "Try again" and "Check again" are no second half: each says what became of the first tap.
+    if token.phase == .idle, last.isDoubleTap(now) { return .used }
     guard !last.holds(now) else { return .used }
     let phase = last.phase(now: now)
     // A failed or unanswered switch that then read as asked for is drawn plain: its tap is a new one.
