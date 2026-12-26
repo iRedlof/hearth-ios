@@ -8,7 +8,7 @@ enum ArmSafety {
 
     static let notifier = ArmSafetyNotifier(
         schedule: { await HouseNotify.replace(id: ArmSafetyText.alertID, title: $0.title, body: $0.body, after: $1.timeIntervalSinceNow) },
-        post: { HouseNotify.postImmediate(id: ArmSafetyText.alertID, title: $0.title, body: $0.body) },
+        post: { HouseNotify.postImmediate(id: ArmSafetyText.alertID, title: $0.title, body: $0.body, taken: $1) },
         cancelScheduled: { HouseNotify.cancel(ids: [ArmSafetyText.alertID]) },
         remove: { HouseNotify.remove(id: ArmSafetyText.alertID) },
         enabled: { HouseFeaturesStore.safetyEnabled },

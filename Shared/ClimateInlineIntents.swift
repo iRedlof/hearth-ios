@@ -66,6 +66,13 @@ struct ClimateInlineChoiceIntent: AppIntent {
     }
 
     @MainActor private func change() async throws -> some IntentResult {
+        let tappedAt = Date.now
+        // The second half of a double tap on Mode or Fan: nothing is sent and the row stays open (QA-253).
+        if let record = ThermostatInlinePickerStore.load(),
+           thermostatChoiceIsDoubleTap(record, drawn: ThermostatInlinePickerStore.drawn(), tapped: tappedAt) {
+            StepTiming.mark("choice.double-tap")
+            return .result()
+        }
         ThermostatInlinePickerOpening.retire()
         // Every exit redraws the row as it now is: closed after a choice, untouched for a chip of a replaced row.
         defer { ThermostatInlinePickerStore.reloadWidget() }

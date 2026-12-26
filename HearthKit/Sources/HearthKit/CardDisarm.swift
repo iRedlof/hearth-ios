@@ -97,7 +97,8 @@ public final class CardDisarm: @unchecked Sendable {
         guard let arm = kept(entityID), arm.mayLand(now: now()) || (looks < most && arm.ending != .refused) else { return nil }
         lock.withLock { metArm = arm }
         // Told by the Goodnight's own check now, or by the Disarm's with the time that Arm may still take.
-        let goodnights = runs.map { alert.disarmFollows(arm, home: home, store: $0, now: now()) } ?? .init()
+        let hasOwn = lock.withLock { own != nil }
+        let goodnights = runs.map { alert.disarmFollows(arm, home: home, hasOwn: hasOwn, store: $0, now: now()) } ?? .init()
         show(goodnights)
         if let alone, !goodnights.tells { put(alone.alert.disarmFollows(arm, home: home, alone: true, store: alone.runs, now: now()).show) }
         return LateArm(mayLand: { [now] in arm.mayLand(now: now()) })
