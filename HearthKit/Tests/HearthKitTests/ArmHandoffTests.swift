@@ -282,6 +282,52 @@ struct ArmHandoffTests {
         #expect(home.key(.panel) == "disarm" && home.card.commandFeedback == nil)
     }
 
+    // MARK: The card's read ends it while Hearth's own part still runs
+
+    /// An Arm sent just now, its alert owed, and the card's read has seen `state`. In real time, as the notifier reads the clock.
+    private func endedByTheCard(_ state: String) throws -> (home: AlarmKeyHome, operation: AlarmOperation) {
+        let home = AlarmKeyHome(), start = Date().addingTimeInterval(-7)
+        let id = try #require(try home.store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: home.store.snapshot().alarmRevision,
+            entityID: Self.panel, action: "armHome", now: start, tappedAt: start)?.alarmOperation?.id)
+        #expect(try home.store.beginFirstArmCheck(expectedScope: Self.scope, operationID: id, now: start))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: Self.scope, operationID: id, now: start.addingTimeInterval(0.5)) == .claimed)
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: Self.now(state)) != nil)
+        return (home, try #require(try home.store.snapshot().alarmOperation))
+    }
+    private static func now(_ state: String) -> HaStateReading {
+        HaStateReading(entityID: panel, json: #"{"entity_id":"\#(panel)","state":"\#(state)","attributes":{"supported_features":63}}"#, checkedAt: Date())
+    }
+
+    @Test("The card's read ends the Arm on the exit delay while the home hasn't answered: Hearth reads on, and no alert is left")
+    func followed() async throws {
+        let (home, operation) = try endedByTheCard("arming")
+        #expect(armEndedByCard(try home.store.snapshot(), scope: Self.scope, operationID: operation.id))
+        let log = Log(), reads = Log()
+        let notifier = ArmSafetyNotifier(schedule: { _, _ in }, post: { alert, _ in log.add(alert.title) }, cancelScheduled: {},
+                                         remove: { log.add("removed") }, enabled: { true }, failed: { Issue.record($0) })
+        await followArming(operation, scope: Self.scope, store: home.store, notifier: notifier, read: {
+            reads.add("")
+            return Self.now(reads.lines.count < 3 ? "arming" : "armed_home")
+        }, wait: {})
+        #expect(reads.lines.count == 3)
+        #expect(log.lines == ["removed"], "nothing told, the owed alert taken away")
+        #expect(try home.store.snapshot().armCheck == nil)
+    }
+
+    @Test("Nobody follows an Arm that still runs, that a Disarm has replaced, or of another account")
+    func notFollowed() throws {
+        let (home, operation) = try endedByTheCard("arming")
+        #expect(!armEndedByCard(try home.store.snapshot(), scope: "another", operationID: operation.id))
+        #expect(!armEndedByCard(nil, scope: Self.scope, operationID: operation.id))
+        let disarm = try #require(try home.store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: home.store.snapshot().alarmRevision,
+            entityID: Self.panel, action: "disarm")?.alarmOperation?.id)
+        #expect(!armEndedByCard(try home.store.snapshot(), scope: Self.scope, operationID: operation.id))
+        #expect(!armEndedByCard(try home.store.snapshot(), scope: Self.scope, operationID: disarm))
+        let (running, id, _) = try tapped()
+        #expect(try claim(running, id, at: 1) == .claimed)
+        #expect(!armEndedByCard(try running.store.snapshot(), scope: Self.scope, operationID: id))
+    }
+
     // MARK: A second tap on the same spot
 
     /// The Arm key `index` (0 Home, 1 Away) tapped at 0; its Arm over at `over` with the panel in `state`, that card handed to iOS at `drawn`.
@@ -393,6 +439,7 @@ struct ArmHandoffTests {
         #expect(runtime.contains("jammedRetry: jammedRetry, injectedRecord: injectedRecord, armSent: nil)"))
         let handed = try #require(runtime.range(of: "} handedOff: { arm in")), awake = try #require(runtime.range(of: "CpProcessAwake(reason: \"Arm command\")"))
         #expect(handed.upperBound < awake.lowerBound && runtime.contains("                arm.cancel()\n            }\n            Task { _ = await arm.result; awake.end() }"))
+        #expect(runtime.contains("if armSent != nil, armEndedByCard(HaConfigStore.context(), scope: scope, operationID: operation.id) {"))
         #expect(runtime.contains("endsWhileArming: armSent != nil,") && runtime.contains("disarmedSince: first.disarmedSince,"))
         #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell in { gone.set(); tell() } }"))
         #expect(runtime.contains("if Task.isCancelled, gone.value {\n                do { try store.markLockSendUncertain("))
