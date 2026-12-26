@@ -43,6 +43,11 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     /// would land on it (QA-462).
     static let ownArmHolds: TimeInterval = 4
 
+    /// QA-532: names only, nothing uses them yet.
+    static let armHolds: TimeInterval = 180
+    static let armHoldsAfterTap: TimeInterval = 30
+    static let armHeldRedraws: [TimeInterval] = [2, 10, 30, 60, 120]
+
     public init() {}
 
     /// The keys after a timeline is handed over: `cards` in order, the first drawn at `now`.

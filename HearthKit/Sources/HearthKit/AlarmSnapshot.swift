@@ -34,6 +34,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     /// Disarm is drawn dimmed, as it takes no tap yet after this card's own Arm (`alarmWidgetCards`). Only the look:
     /// the key can be tapped, and the store decides by the clock (`AlarmDrawnKeys.refuses`).
     public var disarmDimmed: Bool?
+    /// The Arm keys are drawn dimmed, as they take no tap yet after Disarm stood there (QA-532). Only the look, as above.
+    public var armDimmed: Bool?
     public var commandFeedback: String?
     public var commandError: String?
     public var operation: AlarmOperation?
