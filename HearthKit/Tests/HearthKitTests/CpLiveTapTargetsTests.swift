@@ -66,6 +66,14 @@ struct CpLiveTapTargetsTests {
         #expect(keys.map(\.action) == [.openApp])
     }
 
+    @Test("With no origin only Stop gives way to Open app: every other stage keeps its keys (QA-520)",
+          arguments: ["ACCEPT_PENDING", "PASS", "CHARGING_FAULT"])
+    func onlyStopGivesWay(_ status: String) throws {
+        let without = try Self.live(S.state(status), origin: "").keys.map(\.title)
+        #expect(without == (try Self.live(S.state(status)).keys.map(\.title)))
+        #expect(!without.contains(cpOpenAppKeyLabel))
+    }
+
     @Test("Charging with an origin keeps Stop, and the widget keeps its own with or without one (QA-520)",
           arguments: ["CHARGING", nil])
     func stopStaysElsewhere(_ status: String?) throws {
