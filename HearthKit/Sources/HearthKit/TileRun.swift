@@ -327,7 +327,7 @@ public struct TileRunStore: Sendable {
     /// The runs of `ids` as a drawing made at `now` shows them: a script whose end it is the first to show rests
     /// `tileScriptRepeatAfter` from then (QA-270). `place`: the widget and size drawn; nil: a snapshot, which
     /// rests too but starts nothing.
-    public func runs(of ids: [String], drawnIn place: String?, at now: Date) -> [String: TileRun] {
+    public func runs(of ids: [String], drawnIn place: String?, showing on: [String: Bool] = [:], at now: Date) -> [String: TileRun] {
         runs().filter { ids.contains($0.key) }.mapValues { run in
             guard run.endIsNews(now) || place.flatMap({ run.endDrawn?[$0] }) != nil else { return run }
             var drawn = run
