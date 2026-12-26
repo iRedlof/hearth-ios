@@ -45,8 +45,7 @@ enum AlarmLiveSnapshot {
     static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
         guard let context = HaConfigStore.context() else { return ([(now, snapshot)], nil) }
         let timeline = alarmProgressTimeline(context, now: now)
-        let later = timeline.redraws.map { ($0, alarmStoredSnapshot(context, now: $0)) }
-        return ([(now, snapshot)] + later, timeline.reloadAt)
+        return (alarmWidgetCards(snapshot, context, now: now).map { ($0.at, $0.card) }, timeline.reloadAt)
     }
 
     /// This timeline is about to be drawn: a key that takes another's place waits a second (`AlarmDrawnKeys`).

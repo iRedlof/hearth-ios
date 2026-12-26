@@ -10,6 +10,8 @@ final class AlarmKeyHome {
     private let url: URL
     private var states = [garage: "closed", lock: "locked", panel: "disarmed"]
     private(set) var card = AlarmSnapshot.sample
+    /// All cards of the last timeline handed over.
+    private(set) var cards: [(at: Date, card: AlarmSnapshot)] = []
 
     init() {
         url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -39,9 +41,9 @@ final class AlarmKeyHome {
                 failures: unreachable ? Dictionary(uniqueKeysWithValues: ids.map { ($0, "Can't reach home") }) : [:], checkedAt: now)
         }
         let context = try store.snapshot()
-        card = alarmStoredSnapshot(context, now: now)
-        let later = alarmProgressTimeline(context, now: now).redraws.map { (at: $0, card: alarmStoredSnapshot(context, now: $0)) }
-        try store.noteAlarmKeys([(at: now, card: card)] + later, now: Self.at(handedOver ?? seconds))
+        cards = alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now)
+        card = cards[0].card
+        try store.noteAlarmKeys(cards, now: Self.at(handedOver ?? seconds))
     }
 
     /// What the key in `place` sends on the card as drawn; "" when it sends nothing.

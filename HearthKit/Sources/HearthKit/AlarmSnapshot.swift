@@ -31,6 +31,9 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var needsSettings = false
     public var needsSignIn = false
     public var commandPending = false
+    /// Disarm is drawn dimmed, as it takes no tap yet after this card's own Arm (`alarmWidgetCards`). Only the look:
+    /// the key can be tapped, and the store decides by the clock (`AlarmDrawnKeys.refuses`).
+    public var disarmDimmed: Bool?
     public var commandFeedback: String?
     public var commandError: String?
     public var operation: AlarmOperation?

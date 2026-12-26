@@ -34,6 +34,11 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
         context.doorOperation, actionRevision: context.doorActionRevision, reading: garageReading, now: now)
 }
 
+/// The widget's cards from `now`: `first`, then the same record at each date it is drawn again.
+public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date) -> [(at: Date, card: AlarmSnapshot)] {
+    [(at: now, card: first)] + alarmProgressTimeline(context, now: now).redraws.map { (at: $0, card: alarmStoredSnapshot(context, now: $0)) }
+}
+
 /// Readings can change without a command revision changing; always rebuild at the display sink.
 public func alarmCurrentFeedback(_ snapshot: AlarmSnapshot, context: HaStoreSnapshot, now: Date = .now,
                                  zone: TimeZone = .current, locale: Locale = .current) -> AlarmSnapshot {
