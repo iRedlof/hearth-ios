@@ -24,10 +24,14 @@ enum CpBrainViewCache {
     }
 
     /// The brain's card as the app and the widget draw it in brain mode: keys that go to the
-    /// brain, and the running or failed command on it (`CpBrainCard`).
-    static func card(_ read: CpBrainReadResult) -> CpSnapshot {
-        guard let scope = CpBrainCommands.scope else { return read.display }
-        return CpBrainCard.actionable(read, scope: scope, feedback: CpBrainCommands.feedback(), now: Date())
+    /// brain, and the running or failed command on it (`CpBrainCard`). With the read, saying whether
+    /// that card has a command nobody knows the end of (QA-416), from the same feedback.
+    static func drawn(_ read: CpBrainReadResult) -> (card: CpSnapshot, read: CpBrainReadResult) {
+        guard let scope = CpBrainCommands.scope else { return (read.display, read) }
+        let feedback = CpBrainCommands.feedback(), now = Date()
+        var read = read
+        read.unanswered = CpBrainCard.unanswered(read.record, feedback: feedback, now: now)
+        return (CpBrainCard.actionable(read, scope: scope, feedback: feedback, now: now), read)
     }
 
     /// When this process last had a good brain answer, for a wake (`CpLiveWake`): a failed read
@@ -58,6 +62,7 @@ enum CpBrainViewCache {
         })
         let began = Date()
         let result = await session.read(scope: context.scope, calls: settling)
+        if let reading = result?.record { CpBrainCommands.note(reading) }
         if let result, result.failure == nil {
             lastRead.withLock { $0 = Date() }
             lastBegan.withLock { $0 = began }

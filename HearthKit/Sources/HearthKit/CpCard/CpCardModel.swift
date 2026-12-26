@@ -183,9 +183,11 @@ public struct CpCardKey: Equatable, Sendable {
     public let command: String
     public let style: CpCardKeyStyle
     public let action: CpCardKeyAction
+    /// What VoiceOver reads when the title alone doesn't say what the key does; nil: the title.
+    public let spoken: String?
 
-    public init(title: String, command: String, style: CpCardKeyStyle, action: CpCardKeyAction) {
-        self.title = title; self.command = command; self.style = style; self.action = action
+    public init(title: String, command: String, style: CpCardKeyStyle, action: CpCardKeyAction, spoken: String? = nil) {
+        self.title = title; self.command = command; self.style = style; self.action = action; self.spoken = spoken
     }
 }
 
