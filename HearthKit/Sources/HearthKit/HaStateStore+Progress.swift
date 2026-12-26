@@ -371,21 +371,34 @@ extension HaStateStore {
         })
     }
 
-    /// A card's reading of a running Arm, in case iOS stopped the look that waited for it (QA-462): ends it only if the
-    /// panel, read after the Arm was sent, is armed as asked. Then Disarm is there. Anything else leaves it running.
+    /// A card's reading of a running Arm, in case iOS stopped the look that waited for it (QA-462): ends it, so Disarm is
+    /// there, if the panel, read after the Arm was sent, is armed as asked or arming: then it has arrived. Once the
+    /// request can't be on its way any more, any state with a Disarm ends it. Only "armed as asked" counts as armed; the
+    /// rest may have gone through, so nothing sends it again. A panel that reads off leaves it running.
     public func settleArm(expectedScope: String, operationID: String, reading: HaStateReading) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending, let arm = AlarmAction(rawValue: operation.action), arm.isArm,
                   let sent = operation.dispatchedAt, reading.checkedAt > sent,
-                  alarmObservation(reading, entityID: operation.entityID)?.state == arm.target else { return (false, false) }
+                  let panel = alarmObservation(reading, entityID: operation.entityID)?.state else { return (false, false) }
+            let requestOver = reading.checkedAt >= sent.addingTimeInterval(armRequestOver)
+            guard panel == arm.target || panel == "arming" || (requestOver && actionsFor(panel).contains(.disarm)) else { return (false, false) }
             state.keep(reading)
-            state.alarmOperation = nil
+            if panel == arm.target {
+                state.alarmOperation = nil
+            } else {
+                operation.sendUncertain = true
+                operation.error = "Couldn't confirm · Refresh to check"
+                state.alarmOperation = operation
+            }
             state.alarmRevision = UUID().uuidString
             return (true, true)
         })
     }
 }
+
+/// So long after its send an Arm's request is over: it gives up after 10 s without an answer.
+let armRequestOver: TimeInterval = 15
 
 /// How a garage step's ending arms the Close's safety: a no answer defers the follow-up (bounded);
 /// a definite failure (the wrong end, a 4xx refusal) owes the notification at once.

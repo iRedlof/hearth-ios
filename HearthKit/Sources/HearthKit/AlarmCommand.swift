@@ -149,6 +149,8 @@ public func executeAlarmAction(entityID: String, action: String,
         try await observe(reading)
         guard isCurrent() else { return .obsolete }
         if observed.state == command.target, settled || shown { return .confirmed }
+        // It has arrived: nothing is on its way any more that a Disarm could overtake.
+        if endsWhileArming, observed.state == "arming" { return refused ? .refusedUnconfirmed : .unconfirmed }
         if isArmOn(observed.state) { shown = true }
     }
     return refused ? .refusedUnconfirmed : .unconfirmed

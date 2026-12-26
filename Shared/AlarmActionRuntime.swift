@@ -31,7 +31,10 @@ enum AlarmActionRuntime {
         } handedOff: { arm in
             // Only from here on: before, iOS refusing the time would stop an Arm that hasn't been sent.
             let awake = CpProcessAwake(reason: "Arm command")
-            awake.onExpiry { arm.cancel() }
+            awake.onExpiry {
+                logger.notice("arm: iOS's time is over")   // at once if it gave none
+                arm.cancel()
+            }
             Task { _ = await arm.result; awake.end() }
         }
     }
@@ -142,7 +145,7 @@ enum AlarmActionRuntime {
                     disarm?.sent()
                 },
                 observe: { reading in
-                    panel.saw(alarmObservation(reading, entityID: entityID)?.state)
+                    panel.saw(alarmObservation(reading, entityID: entityID))
                     disarm?.saw(reading)
                     // Its exit delay may move the alert.
                     await waitAtMost(ArmSafetyText.scheduleLimit) {
@@ -155,7 +158,7 @@ enum AlarmActionRuntime {
                     if armSent == nil || changed { await notify() }
                 },
                 wait: { try await Task.sleep(for: .seconds(2)) },
-                waitForLook: look, confirmationAttempts: look == nil ? 10 : armCardLooks.count, lateArm: lateArm)
+                waitForLook: look, endsWhileArming: armSent != nil, confirmationAttempts: look == nil ? 10 : armCardLooks.count, lateArm: lateArm)
             switch outcome {
             case .confirmed:
                 await disarm?.ended(confirmed: true)
@@ -222,12 +225,16 @@ enum AlarmActionRuntime {
                 if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
                                            enabled: HouseFeaturesStore.safetyEnabled),
                    await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store, first: checked.value) {
-                    let awake = CpProcessAwake(reason: "Arm safety retry"), started = panel.moved
+                    let awake = CpProcessAwake(reason: "Arm safety retry"), readings = panel.readings
                     let retry = Task {
-                        await safetyRetry(operation, moved: started, scope: scope, config: config, client: client, store: store)
+                        await safetyRetry(operation, after: readings, scope: scope, config: config, client: client, store: store)
                         awake.end()
                     }
                     awake.onExpiry { retry.cancel() }
+                } else if outcome == .unconfirmed, armSent != nil, panel.last == "arming" {
+                    let awake = CpProcessAwake(reason: "Arm exit delay")
+                    let follow = Task { await followArming(operation, client: client); awake.end() }
+                    awake.onExpiry { follow.cancel() }
                 }
                 throw HaError(outcome == .rejected ? "Action no longer available · Refresh to check" : "Couldn't confirm · Refresh to check")
             }
@@ -256,13 +263,15 @@ enum AlarmActionRuntime {
 
     /// Safety alerts (F-59, QA-213): after a failed Arm, at most one more send (`runArmSafetyRetry`) and exactly
     /// one alert (`ArmSafetyNotifier`). The step is over by then, so this never asks whether it is still pending.
-    private static func safetyRetry(_ operation: AlarmOperation, moved: Bool, scope: String, config: HaConfig,
+    private static func safetyRetry(_ operation: AlarmOperation, after first: ArmPanelReadings, scope: String, config: HaConfig,
                                     client: HaClient, store: HaStateStore) async {
         let id = operation.id, entityID = operation.entityID
         let maySend: @Sendable () -> Bool = {
             armRetryMaySend(HaConfigStore.context(), scope: scope, config: config, operationID: id)
         }
-        let ending = await runArmSafetyRetry(entityID: entityID, action: operation.action, moved: moved, maySend: maySend,
+        let ending = await runArmSafetyRetry(entityID: entityID, action: operation.action, moved: first.moved, disarmedSince: first.disarmedSince,
+            // Ended on "arming" already (`endsWhileArming`): it looks for as long as the first looks and this would have.
+            readings: first.last == "arming" ? 20 : 10, maySend: maySend,
             read: {
                 let reading = HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now)
                 // Its exit delay may move the alert.
@@ -285,14 +294,23 @@ enum AlarmActionRuntime {
         ArmSafety.notifier.ended(ending, operation, scope: scope, store: store)
         await notify()
     }
+
+    /// Without Safety alerts: the Arm's step ended on "arming" so Disarm is there, and this draws the card again once the
+    /// exit delay is over, or after about 20 s. It only reads.
+    private static func followArming(_ operation: AlarmOperation, client: HaClient) async {
+        let entityID = operation.entityID
+        _ = await runArmSafetyRetry(entityID: entityID, action: operation.action, moved: true, maySend: { false },
+            read: { HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now) },
+            send: { _ in }, wait: { try await Task.sleep(for: .seconds(2)) })
+        await notify()
+    }
 }
 
 /// What an alarm command's readings showed, for the steps after it.
 private final class LockedState: @unchecked Sendable {
     private let lock = NSLock()
-    private var state: String?
-    private var everMoved = false
-    var last: String? { lock.withLock { state } }
-    var moved: Bool { lock.withLock { everMoved } }
-    func saw(_ new: String?) { lock.withLock { state = new; everMoved = everMoved || armMoved(new) } }
+    private var kept = ArmPanelReadings()
+    var readings: ArmPanelReadings { lock.withLock { kept } }
+    var last: String? { readings.last }
+    func saw(_ panel: AlarmState?) { lock.withLock { kept.saw(panel) } }
 }
