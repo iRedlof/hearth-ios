@@ -59,6 +59,25 @@ struct URLSessionResendTests {
         if drop != .closedIdle { #expect(runs.allSatisfy { $0.received == 1 && $0.failed }) }
     }
 
+    /// The Arm key's action ends at that moment (QA-462). The server reads the whole request and never answers it.
+    @Test("The system says when an alarm command has gone out, before any answer, and it still arrives once")
+    func bodySentIsTold() async throws {
+        for resets in [false, true] {
+            let server = try DroppingServer(drop: .newConnection, resets: resets)
+            defer { server.stop() }
+            let config = HaConfig(baseUrl: "http://127.0.0.1:\(server.port)", token: "inert", entityId: "")
+            let (moments, tell) = AsyncStream<Void>.makeStream()
+            await #expect(throws: (any Error).self) {
+                try await HaClient(config).callService(domain: "alarm_control_panel", service: "command", entityId: "alarm_control_panel.home",
+                                                       bodySent: { tell.yield() })
+            }
+            tell.finish()
+            #expect(await moments.reduce(0) { count, _ in count + 1 } >= 1, "never told")
+            try await Task.sleep(for: Self.settle)
+            #expect(server.received == ["POST /api/services/alarm_control_panel/command"])
+        }
+    }
+
     @Test("DELETE and GET, which URLSession may retry", arguments: ["DELETE", "GET"], DroppingServer.Drop.allCases)
     func idempotent(_ method: String, _ drop: DroppingServer.Drop) async throws {
         _ = try await measure(method, drop) { try await Self.send(method, $0) }

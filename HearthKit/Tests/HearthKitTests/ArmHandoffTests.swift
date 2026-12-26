@@ -1,0 +1,241 @@
+import Foundation
+import Testing
+@testable import HearthCore
+@testable import HearthKit
+
+/// A tap on Arm shows "Working…" while a slow home hasn't answered: the key's action ends once the request has gone out
+/// (QA-462). Nothing here may send an Arm twice, late, or lose one without a word.
+@Suite("The Arm key's action ends once the Arm has gone out (QA-462)", .takesTurns(within: .seconds(30)))
+struct ArmHandoffTests {
+    private static let panel = AlarmKeyHome.panel, scope = "fixture"
+
+    /// What happened, in order.
+    private final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [String] = []
+        var lines: [String] { lock.withLock { all } }
+        func add(_ line: String) { lock.withLock { all.append(line) } }
+    }
+    /// Holds whoever waits until it is opened, or its task is cancelled.
+    private struct Gate: Sendable {
+        private let stream: AsyncStream<Void>, end: AsyncStream<Void>.Continuation
+        init() { (stream, end) = AsyncStream<Void>.makeStream() }
+        func open() { end.finish() }
+        func wait() async throws { for await _ in stream {}; try Task.checkCancellation() }
+    }
+    private struct Refused: Error {}
+
+    // MARK: The action
+
+    @Test("A home that holds its answer back: the action ends after the send, the Arm goes on and is handed over once")
+    func slowHome() async throws {
+        let log = Log(), answer = Gate()
+        var kept: Task<Void, any Error>?
+        let atLast = Task { try await Task.sleep(for: .seconds(3)); answer.open() }   // an action that waits for it ends too, and is red
+        try await ArmHandoff.run(quick: .milliseconds(20)) { sent in
+            log.add("sent"); sent(); sent()   // iOS may tell it more than once
+            try await answer.wait()
+            log.add("answered")
+        } handedOff: { kept = $0; log.add("handed over") }
+        #expect(log.lines == ["sent", "handed over"])
+        atLast.cancel()
+        answer.open()
+        try await #require(kept).value
+        #expect(log.lines == ["sent", "handed over", "answered"])
+    }
+
+    @Test("A quick home: the action ends with the Arm, as before, and what it threw comes out", arguments: [false, true])
+    func quickHome(fails: Bool) async throws {
+        let log = Log()
+        let arm: @Sendable (@escaping @Sendable () -> Void) async throws -> Void = { sent in
+            sent()
+            if fails { throw Refused() }
+            log.add("armed")
+        }
+        if fails {
+            await #expect(throws: Refused.self) { try await ArmHandoff.run(quick: .seconds(20), arm) { _ in log.add("handed over") } }
+        } else {
+            try await ArmHandoff.run(quick: .seconds(20), arm) { _ in log.add("handed over") }
+        }
+        #expect(log.lines == (fails ? [] : ["armed"]))
+    }
+
+    @Test("Until the Arm has gone out the action keeps running, however slow the home; never told, it runs to the end")
+    func notSentYet() async throws {
+        let log = Log(), read = Gate()
+        let action = Task {
+            try await ArmHandoff.run(quick: .zero) { _ in try await read.wait(); log.add("over") } handedOff: { _ in log.add("handed over") }
+            log.add("action ended")
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(log.lines.isEmpty)
+        read.open()
+        try await action.value
+        #expect(log.lines == ["over", "action ended"])
+    }
+
+    @Test("iOS ends the action before the send: the Arm stops with it and is never sent")
+    func cancelledBeforeTheSend() async throws {
+        let log = Log(), read = Gate()
+        let action = Task {
+            try await ArmHandoff.run(quick: .zero) { sent in try await read.wait(); log.add("sent"); sent() } handedOff: { _ in log.add("handed over") }
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        action.cancel()
+        await #expect(throws: CancellationError.self) { try await action.value }
+        read.open()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(log.lines.isEmpty)
+    }
+
+    // MARK: What the card says, and what goes out
+
+    /// A disarmed home, and an Arm tapped on its card at 0.
+    private func tapped() throws -> (home: AlarmKeyHome, id: String, before: AlarmSnapshot) {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        let before = home.card
+        #expect(home.key(.panel) == "armHome")
+        return (home, try #require(try home.tap(.panel, at: 0)), before)
+    }
+    private func claim(_ home: AlarmKeyHome, _ id: String, at seconds: TimeInterval) throws -> WidgetDispatchClaim {
+        try home.store.claimLockStepDispatch(expectedScope: Self.scope, operationID: id, now: AlarmKeyHome.at(seconds))
+    }
+    private func begin(_ home: AlarmKeyHome, _ action: String, on card: AlarmSnapshot, at seconds: TimeInterval) throws -> HaStoreSnapshot? {
+        try home.store.beginAlarmOperation(expectedScope: card.requestScope, expectedRevision: card.alarmRevision, entityID: Self.panel,
+                                           action: action, now: AlarmKeyHome.at(seconds), tappedAt: AlarmKeyHome.at(seconds))
+    }
+    private func title(_ home: AlarmKeyHome, _ action: String = "armHome") -> String? { home.card.alarmKeyTitle(for: action) }
+
+    @Test("iOS ends Hearth before the send: nothing goes out, not later either, and the card says it didn't arm")
+    func endedBeforeTheSend() throws {
+        let (home, id, _) = try tapped()
+        try home.draw(at: 7)
+        #expect(title(home) == "Working…" && home.key(.panel) == "")
+        // No early read ends an Arm that was never sent, whatever the panel says.
+        home.set(Self.panel, "armed_home")
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 7)) == nil)
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(1)).reloadAt == AlarmKeyHome.at(96))
+        home.set(Self.panel, "disarmed")
+        #expect(try claim(home, id, at: 20) == .late(.hardCap), "Hearth woke up late")
+        _ = try home.store.expireAlarmOperation(now: AlarmKeyHome.at(96))
+        try home.draw(at: 96)
+        #expect(home.card.commandFeedback == "Didn't arm" && title(home) == "Try again")
+        #expect(try claim(home, id, at: 97) == .notCurrent)
+    }
+
+    @Test("iOS stops Hearth after the send: a read 6 s after the tap finds the alarm armed, and Disarm is there")
+    func endedAfterTheSend() throws {
+        let (home, id, _) = try tapped()
+        #expect(try claim(home, id, at: 1) == .claimed)
+        try home.draw(at: 2)
+        #expect(title(home) == "Working…" && home.key(.panel) == "")
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(2)) == AlarmProgressTimeline(redraws: [], reloadAt: AlarmKeyHome.at(6)))
+        // Not armed yet, or a reading from before the send: it still runs, and the next read is the one at 96 s.
+        for (state, read) in [("disarmed", 6.0), ("arming", 6), ("triggered", 6), ("armed_away", 6), ("armed_home", 1), ("armed_home", 0.5)] {
+            home.set(Self.panel, state)
+            #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: read)) == nil, "\(state) \(read)")
+        }
+        #expect(try home.store.snapshot().alarmOperation?.pending == true)
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(6)).reloadAt == AlarmKeyHome.at(96))
+        home.set(Self.panel, "armed_home")
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: "another", reading: home.reading(Self.panel, at: 6)) == nil)
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 6)) != nil)
+        try home.draw(at: 6)
+        #expect(home.card.operation == nil && home.key(.panel) == "disarm")
+        #expect(try home.tap(.panel, at: 9) != nil, "a Disarm begins at once")
+        #expect(try claim(home, id, at: 9) == .notCurrent, "the Arm isn't sent again")
+    }
+
+    @Test("Hearth learns that its time is over after the send: No answer, Check again, never Try again")
+    func timeOverAfterTheSend() throws {
+        let (home, id, _) = try tapped()
+        #expect(try claim(home, id, at: 1) == .claimed)
+        try home.store.markLockSendUncertain(expectedScope: Self.scope, operationID: id)
+        _ = try home.store.finishAlarmOperation(expectedScope: Self.scope, operationID: id, error: "Update interrupted · Refresh to check")
+        try home.draw(at: 5)
+        #expect(home.card.commandFeedback == "No answer from the alarm" && title(home) == "Check again")
+        #expect(home.card.operation?.onlyChecks == true)
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: 8)
+        #expect(home.key(.panel) == "disarm" && home.card.commandFeedback != "No answer from the alarm")
+    }
+
+    @Test("While the Arm is open neither a Disarm nor a second Arm begins, from the new card or the old picture")
+    func tapsMeanwhile() throws {
+        let (home, id, before) = try tapped()
+        #expect(try claim(home, id, at: 1) == .claimed)
+        try home.draw(at: 2)
+        for action in ["disarm", "armHome", "armAway"] {
+            for card in [home.card, before] { #expect(try begin(home, action, on: card, at: 3) == nil, "\(action)") }
+        }
+        #expect(try home.tap(.panel, at: 3) == nil && title(home) == "Working…")
+        #expect(try claim(home, id, at: 3) == .notCurrent, "one send")
+        let kept = try #require(try home.store.snapshot().alarmOperation)
+        #expect(kept.id == id && kept.pending)
+        // The alarm answers: the Disarm is let in.
+        _ = try home.store.finishAlarmOperation(expectedScope: Self.scope, operationID: id, error: nil)
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: 4)
+        #expect(home.key(.panel) == "disarm")
+        #expect(try home.tap(.panel, at: 6) != nil)
+    }
+
+    @Test("A Disarm is never settled by the early read, and has no read of its own at 6 s")
+    func disarmAsBefore() throws {
+        let home = AlarmKeyHome()
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.panel, at: 0))
+        #expect(try claim(home, id, at: 1) == .claimed)
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(2)).reloadAt == AlarmKeyHome.at(96))
+        home.set(Self.panel, "disarmed")
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 6)) == nil)
+    }
+
+    // MARK: The looks
+
+    private static func looks(_ states: [String], early: Bool = true) async throws -> (ending: AlarmActionResult, waits: [String], sends: Int) {
+        let waits = Log(), reads = Log(), sends = Log()
+        let look: @Sendable (Int) async throws -> Void = { waits.add("\(armCardLooks[$0])") }
+        let ending = try await executeAlarmAction(entityID: panel, action: "armHome", isCurrent: { true }, read: {
+            defer { reads.add("") }
+            return HaStateReading(entityID: panel, json: #"{"entity_id":"\#(panel)","state":"\#(states[min(reads.lines.count, states.count - 1)])","attributes":{"supported_features":63}}"#, checkedAt: Date())
+        }, send: { _ in sends.add("") }, wait: { waits.add("2") }, waitForLook: early ? look : nil,
+           confirmationAttempts: early ? armCardLooks.count : 10)
+        return (ending, waits.lines, sends.lines.count)
+    }
+
+    @Test("The looks after an Arm come early at first, about 20 s in all as before; one send. Who doesn't ask waits as before")
+    func looks() async throws {
+        #expect(armCardLooks == [0.3, 0.5, 1.2] + Array(repeating: 2, count: 9) && abs(armCardLooks.reduce(0, +) - 20) < 0.001)
+        #expect(armCardLooks.prefix(2).reduce(0, +) < 1.2, "two looks before the action ends")
+        let quick = try await Self.looks(["disarmed", "disarmed", "armed_home"])
+        #expect(quick.ending == .confirmed && quick.waits == ["0.3", "0.5"] && quick.sends == 1)
+        let never = try await Self.looks(["disarmed"])
+        #expect(never.ending == .unconfirmed && never.waits.count == 12 && never.sends == 1)
+        #expect(try await Self.looks(["disarmed"], early: false).waits == Array(repeating: "2", count: 10))
+    }
+
+    // MARK: The app's part, read in its source
+
+    @Test("Only an Arm is handed over, only after its request has gone out, and iOS's end of time cancels it only then")
+    func wiring() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+        let runtime = try source("Shared/AlarmActionRuntime.swift")
+        #expect(runtime.contains("guard AlarmAction(rawValue: action)?.isArm == true else {\n            return try await run("))
+        #expect(runtime.contains("jammedRetry: jammedRetry, injectedRecord: injectedRecord, armSent: nil)"))
+        let handed = try #require(runtime.range(of: "} handedOff: { arm in")), awake = try #require(runtime.range(of: "CpProcessAwake(reason: \"Arm command\")"))
+        #expect(handed.upperBound < awake.lowerBound && runtime.contains("awake.onExpiry { arm.cancel() }"))
+        #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell in { gone.set(); tell() } }"))
+        #expect(runtime.contains("if Task.isCancelled, gone.value {\n                do { try store.markLockSendUncertain("))
+        #expect(runtime.components(separatedBy: "ArmHandoff.run").count == 2)
+        #expect(runtime.contains("if armSent == nil || changed { await notify() }"), "no redraw for every look")
+        let card = try source("Shared/AlarmLiveSnapshot.swift")
+        #expect(card.contains("store.settleArm(") && card.contains("AlarmAction(rawValue: arm.action)?.isArm == true, arm.dispatchedAt != nil,"))
+        #expect(try !source("Shared/LockStepRuntime.swift").contains("waitForLook"))
+        #expect(try !source("HearthKit/Sources/HearthKit/Goodnight/GoodnightRuntime.swift").contains("waitForLook"))
+    }
+}
