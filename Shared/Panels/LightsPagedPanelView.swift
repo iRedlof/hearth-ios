@@ -89,7 +89,7 @@ struct LightsPagedPanelView: View {
                         GeometryReader { geometry in
                             LightsTileGrid(panel: panel, slot: slot, size: geometry.size, look: look)
                         }
-                        LightsEdgePager(page: panel.page, pageCount: panel.pageCount, onSignature: panel.onSignature,
+                        LightsEdgePager(page: panel.page, pageCount: panel.pageCount, drawn: panel.drawn,
                                         slot: slot, ink: ink)
                             .frame(width: slot.pagerKey)
                     }
@@ -118,6 +118,7 @@ private struct LightsTileGrid: View {
     let look: BeaconLook
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.drawsKeysOnly) private var drawsKeysOnly
 
     var body: some View {
         let measure = PanelTextMeasurer(textScale: textScale, dynamicType: dynamicType)
@@ -126,7 +127,7 @@ private struct LightsTileGrid: View {
         let lineHeight = measure.nameLineHeight
         let lines = slot.tileNameLines(tileHeight: cellHeight, lineHeight: lineHeight)
         let nameWidth = slot.nameWidth(tileWidth: tileWidth)
-        let tiles = panel.tiles
+        let tiles = panel.tiles, drawn = panel.drawn.encoded
         let names = tiles.map { panelFittedText($0.name, width: nameWidth, lines: lines, measure: measure.name) }
         let readings = panelReadingPlan(tiles.map(\.readingLines), slotWidth: slot.readingWidth(tileWidth: tileWidth),
                                         scales: PanelMetrics.readingScales, measure: measure.reading)
@@ -137,7 +138,7 @@ private struct LightsTileGrid: View {
                         cell(LightsTile(tile: tiles[index], name: names[index], reading: readings.lines[index],
                                         readingScale: readings.scale, nameLines: lines, lineHeight: lineHeight,
                                         cellHeight: cellHeight, pending: panel.pending.contains(tiles[index].id),
-                                        slot: slot, look: look))
+                                        slot: slot, look: look), drawn: drawn)
                     }
                     ForEach(0..<max(0, start + slot.columns - tiles.count), id: \.self) { _ in
                         Color.clear.frame(maxWidth: .infinity)
@@ -149,9 +150,11 @@ private struct LightsTileGrid: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    @ViewBuilder private func cell(_ tile: LightsTile) -> some View {
-        if tile.tile.live && !tile.pending {
-            Button(intent: LightToggleIntent(tile.tile.id, on: tile.tile.turnOn)) { tile }.buttonStyle(.plain)
+    @ViewBuilder private func cell(_ tile: LightsTile, drawn: String) -> some View {
+        if drawsKeysOnly {
+            tile
+        } else if tile.tile.live && !tile.pending {
+            Button(intent: LightToggleIntent(tile.tile.id, on: tile.tile.turnOn, drawn: drawn)) { tile }.buttonStyle(.plain)
         } else {
             tile
         }
