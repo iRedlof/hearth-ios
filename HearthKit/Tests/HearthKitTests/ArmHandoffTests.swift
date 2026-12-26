@@ -44,8 +44,14 @@ struct ArmHandoffTests {
         #expect(log.lines == ["sent", "handed over", "answered"])
     }
 
-    @Test("A quick home: the action ends with the Arm, as before, and what it threw comes out", arguments: [false, true])
-    func quickHome(fails: Bool) async throws {
+    // One test for each case: the limit adds up all cases of a test, and on one busy thread their waits alone came to 25 and 34 s (QA-516).
+    @Test("A quick home: the action ends with the Arm, as before")
+    func quickHome() async throws { try await quickHome(fails: false) }
+
+    @Test("A quick home that refuses: the action ends with the Arm, as before, and what it threw comes out")
+    func quickHomeRefuses() async throws { try await quickHome(fails: true) }
+
+    private func quickHome(fails: Bool) async throws {
         let log = Log()
         let arm: @Sendable (@escaping @Sendable () -> Void) async throws -> Void = { sent in
             sent()
@@ -74,8 +80,13 @@ struct ArmHandoffTests {
         #expect(log.lines == ["over", "action ended"])
     }
 
-    @Test("iOS gives no extra time: the action keeps waiting, as before the hand-over, and ends with the Arm", arguments: [false, true])
-    func noExtraTime(fails: Bool) async throws {
+    @Test("iOS gives no extra time: the action keeps waiting, as before the hand-over, and ends with the Arm")
+    func noExtraTime() async throws { try await noExtraTime(fails: false) }
+
+    @Test("iOS gives no extra time and the home refuses: the action keeps waiting, as before the hand-over, and what the Arm threw comes out")
+    func noExtraTimeRefused() async throws { try await noExtraTime(fails: true) }
+
+    private func noExtraTime(fails: Bool) async throws {
         let log = Log(), answer = Gate(), asked = Gate()
         let action = Task {
             defer { log.add("action ended") }
