@@ -93,17 +93,39 @@ public struct GoodnightRunStore: Sendable {
         case left(Left)
         case nothing
     }
-    func up(now: Date) throws -> Up {
-        try change { stored in
-            if let run = stored.run {
-                if let open = run.open, let dueAt = run.dueAt { return .run(open: open, dueAt: dueAt) }
-                return .begun
+    func up(now: Date) throws -> Up { try change { Self.up($0, now: now) } }
+
+    /// The same with the lock still held while `body` runs, so nothing changes the record in between (QA-443). `body` only asks iOS
+    /// to take a notice away: iOS may end a Hearth it pauses with the lock. A record that can't be read throws, also where it would
+    /// start over elsewhere: it says nothing about the notice.
+    func whileUp<T>(now: Date, _ body: (Up) -> T) throws -> T { try change(known: true) { body(Self.up($0, now: now)) } }
+
+    /// Runs `body` under the lock if nothing of the record's is still to come, so nothing newer has put its notice up (QA-478).
+    func ifNoneIsDue(now: Date, _ body: () -> Void) throws {
+        try whileUp(now: now) { up in
+            switch up {
+            case .left, .nothing: body()
+            case .waits(_, let at): if at <= now { body() }
+            case .run, .begun: break
             }
-            if let check = stored.check { return .waits(check.told(now).notice(), at: check.noticeAt) }
-            // Not news any more after that, as a door.
-            if let left = stored.left, now.timeIntervalSince(left.at) <= GoodnightArmCheck.tellsFor { return .left(left) }
-            return .nothing
         }
+    }
+
+    private static func up(_ stored: Stored, now: Date) -> Up {
+        if let run = stored.run {
+            if let open = run.open, let dueAt = run.dueAt { return .run(open: open, dueAt: dueAt) }
+            return .begun
+        }
+        if let check = stored.check {
+            // A failed Disarm that was told: due whatever `now` is, which may be from before that if iOS took long with a notice
+            // (QA-421). One only counted as shown (`countShown`) keeps its time, or it would alert again.
+            var at = check.noticeAt
+            if check.shown, case .on? = check.disarm { at = min(at, now) }
+            return .waits(check.told(now).notice(), at: at)
+        }
+        // Not news any more after that, as a door.
+        if let left = stored.left, now.timeIntervalSince(left.at) <= GoodnightArmCheck.tellsFor { return .left(left) }
+        return .nothing
     }
 
     /// `check` is over: `notice` stays, or else what nobody was told, but for what isn't news any more.
@@ -182,10 +204,12 @@ public struct GoodnightRunStore: Sendable {
 
     /// The Disarm came after `arm`, with that run over and nothing watching any more: a new check. nil: a run
     /// (its end tells it, or the notice it left if iOS ended it) or a check is there already. `alone`: in place of the
-    /// check the Disarm has of its own, if nobody has taken that away.
-    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, now: Date) throws -> GoodnightArmCheck? {
+    /// check the Disarm has of its own, if nobody has taken that away. `hasOwn`: there is such a check, which then tells it if this
+    /// run's notification still says what a door didn't do: that one stays and doesn't alert again (QA-443).
+    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, hasOwn: Bool = false, now: Date) throws -> GoodnightArmCheck? {
         try change { stored in
             guard stored.run == nil, (stored.check != nil) == alone else { return nil }
+            if hasOwn, stored.untold != nil, let at = stored.untoldAt, now.timeIntervalSince(at) <= GoodnightArmCheck.tellsFor { return nil }
             stored.check = GoodnightArmCheck(GoodnightArm(entityID: arm.entityID, target: arm.target, sentAt: arm.sentAt), home: home,
                                              untold: stored.untold, now: now).disarming(.asked, now: now)
             stored.check?.untoldAt = stored.untoldAt
@@ -329,8 +353,8 @@ public struct GoodnightRunStore: Sendable {
     // MARK: - The file
 
     /// Reads, changes and writes under the lock. An unreadable file starts over: it holds nothing that
-    /// can't be read again from Home Assistant.
-    func change<T>(_ body: (inout Stored) throws -> T) throws -> T {
+    /// can't be read again from Home Assistant. `known`: it throws instead, and stays as it is.
+    func change<T>(known: Bool = false, _ body: (inout Stored) throws -> T) throws -> T {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let descriptor = open(directory.appendingPathComponent("goodnight-run.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -342,7 +366,9 @@ public struct GoodnightRunStore: Sendable {
         defer { _ = flock(descriptor, LOCK_UN) }
         let file = directory.appendingPathComponent("goodnight-run.json")
         let before = try? Data(contentsOf: file)
-        var stored = before.flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
+        let kept = before.flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
+        if known, kept == nil { throw CocoaError(.fileReadCorruptFile) }
+        var stored = kept ?? Stored()
         let result = try body(&stored)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys

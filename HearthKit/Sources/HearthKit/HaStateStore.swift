@@ -1,4 +1,5 @@
 import Foundation
+import os
 #if canImport(Darwin)
 import Darwin
 #else
@@ -69,6 +70,8 @@ public struct HaStoreSnapshot: Sendable {
     public let lockCheck: LockSafetyCheck?
     /// By entity.
     public let toldFailures: [String: ToldFailure]
+    /// The Alarm card's keys as last drawn; nil: not drawn yet.
+    public let drawnKeys: AlarmDrawnKeys?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -78,7 +81,7 @@ public struct HaStoreSnapshot: Sendable {
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
                 doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil,
                 armCheck: ArmSafetyCheck? = nil, lockCheck: LockSafetyCheck? = nil,
-                toldFailures: [String: ToldFailure] = [:]) {
+                toldFailures: [String: ToldFailure] = [:], drawnKeys: AlarmDrawnKeys? = nil) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.armCheck = armCheck
@@ -89,6 +92,7 @@ public struct HaStoreSnapshot: Sendable {
         self.collectionCaches = collectionCaches; self.doorOperation = doorOperation
         self.doorActionRevision = doorActionRevision
         self.thermostatSelectionRevision = thermostatSelectionRevision
+        self.drawnKeys = drawnKeys
     }
 }
 
@@ -146,6 +150,9 @@ public struct HaStateStore: Sendable {
         /// When `personCommands` was found unreadable: until then a person may have given any command.
         var personCommandsLostAt: Date?
         var hearthArm: HearthArm?
+        var drawnKeys: AlarmDrawnKeys?
+        /// When each place on the Alarm card (`AlarmKeyPlace`) was last tapped.
+        var alarmTaps: [String: Date]?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -167,7 +174,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armCheck, lockCheck, toldFailures, personCommands, personCommandsLostAt, hearthArm
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armCheck, lockCheck, toldFailures, personCommands, personCommandsLostAt, hearthArm, drawnKeys, alarmTaps
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -209,10 +216,21 @@ public struct HaStateStore: Sendable {
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            // These two only cover the last second or so of the Alarm card. One that can't be read, such as after a
+            // field was added, is left out alone: never the sign-in, a check or the alarm's controls with it.
+            drawnKeys = Self.cardRecord(AlarmDrawnKeys.self, .drawnKeys, in: values)
+            alarmTaps = Self.cardRecord([String: Date].self, .alarmTaps, in: values)
+        }
+        private static func cardRecord<T: Decodable>(_ type: T.Type, _ key: CodingKeys, in values: KeyedDecodingContainer<CodingKeys>) -> T? {
+            do { return try values.decodeIfPresent(type, forKey: key) } catch {
+                Logger(subsystem: "com.rohit.hearth", category: "AlarmCard").error("Unreadable \(key.rawValue, privacy: .public) left out")
+                return nil
+            }
         }
         /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`), and without a failed
         /// Arm the panel shows as armed after all. While that Arm's own check is open it stays: its retry and its
         /// alert need it, and the check's end takes it away. Armed another way, it is only marked (`seenArmed`).
+        /// A Disarm with no answer, or never sent, goes once the alarm reads off, and has its key back while it reads on.
         var standingAlarmOperation: AlarmOperation? {
             guard var operation = alarmOperation else { return nil }
             let reading = readings[operation.entityID]
@@ -222,6 +240,9 @@ public struct HaStateStore: Sendable {
             case .otherMode: operation.seenArmed = true
             default: break
             }
+            let disarm = disarmShown(operation, reading: reading, hearthArm: hearthArm)
+            if disarm == .off { return nil }
+            operation.stillOn = disarm == .stillOn ? true : nil
             return operation
         }
         var snapshot: HaStoreSnapshot {
@@ -230,7 +251,7 @@ public struct HaStateStore: Sendable {
                 alarmRevision: alarmRevision, alarmOperation: standingAlarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision,
-                armCheck: armCheck, lockCheck: lockCheck, toldFailures: toldFailures ?? [:])
+                armCheck: armCheck, lockCheck: lockCheck, toldFailures: toldFailures ?? [:], drawnKeys: drawnKeys)
         }
     }
 
@@ -590,7 +611,8 @@ public struct HaStateStore: Sendable {
     }
 
     public func beginDoorOperation(expectedScope: String, expectedRevision: String, entityID: String,
-                                   action: String, replacingID: String? = nil, now: Date = .now) throws -> HaStoreSnapshot? {
+                                   action: String, replacingID: String? = nil, now: Date = .now,
+                                   tappedAt: Date? = nil, lastTap: Date? = nil) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, stored.doorActionRevision == expectedRevision,
@@ -598,6 +620,8 @@ public struct HaStateStore: Sendable {
                   let action = DoorAction(rawValue: action),
                   (action == .lock ? doorKindForID(entityID) == .lock : doorKindForID(entityID) == .garage)
             else { return nil }
+            // The key has just replaced another under the finger (QA-252, QA-269, QA-273).
+            if stored.drawnKeys?.refuses(action.rawValue, in: .garage, tapped: tappedAt ?? now, lastTap: lastTap, goingOff: false) == true { return nil }
             if let pending = stored.doorOperation, pending.pending {
                 guard action == .stop, pending.entityID == entityID,
                       replacingID == pending.id,
@@ -789,7 +813,8 @@ public struct HaStateStore: Sendable {
     /// jammed; accepted only within its window (`lockJammedUnlockRetryAllowed`), checked here
     /// under the command lock, and marked on the new operation for the send.
     public func beginAlarmOperation(expectedScope: String, expectedRevision: String, entityID: String,
-                                    action: String, jammedRetry: Bool = false, now: Date = .now) throws -> HaStoreSnapshot? {
+                                    action: String, jammedRetry: Bool = false, now: Date = .now,
+                                    tappedAt: Date? = nil, lastTap: Date? = nil) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, stored.alarmRevision == expectedRevision,
@@ -799,6 +824,10 @@ public struct HaStateStore: Sendable {
                   !alarmRetryActive(stored.alarmOperation, now: now),
                   (AlarmAction(rawValue: action) != nil && config.entityId == entityID)
                     || (LockAction(rawValue: action) != nil && config.hasLock && config.lockId == entityID) else { return nil }
+            // The key has just replaced another under the finger (QA-269, QA-273).
+            let place: AlarmKeyPlace = LockAction(rawValue: action) == nil ? .panel : .door
+            if stored.drawnKeys?.refuses(action, in: place, tapped: tappedAt ?? now, lastTap: lastTap,
+                                         goingOff: alarmGoingOff(stored.readings[config.entityId])) == true { return nil }
             if jammedRetry {
                 guard action == LockAction.unlock.rawValue,
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
@@ -817,8 +846,10 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             stored.alarmOperation = operation
-            if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else { stored.lockCheck = nil }
-            stored.toldFailures?[entityID] = nil
+            if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted() }
+            // A new Lock leaves an earlier one's alert and its record alone until it has left itself (QA-492).
+            if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else if action != LockAction.lock.rawValue { stored.lockCheck = nil }
+            if action != LockAction.lock.rawValue { stored.toldFailures?[entityID] = nil }
             stored.alarmRevision = UUID().uuidString
             stored.personCommands = (stored.personCommands ?? [:]).adding(action, to: entityID, at: now)
             try write(stored)
@@ -858,6 +889,30 @@ public struct HaStateStore: Sendable {
             arm.ending = ending
             stored.hearthArm = ending == nil ? nil : arm
             try write(stored)
+        }
+    }
+
+    /// The Alarm card's timeline is about to be drawn: its keys, and when each took its place
+    /// (`AlarmDrawnKeys`). Written only when a key changes.
+    public func noteAlarmKeys(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date = .now) throws {
+        try locked {
+            var stored = try read()
+            let next = (stored.drawnKeys ?? AlarmDrawnKeys()).drawing(cards, now: now)
+            guard next != stored.drawnKeys else { return }
+            stored.drawnKeys = next
+            try write(stored)
+        }
+    }
+
+    /// A key in `place` on the Alarm card was tapped, whatever comes of it. The tap before it there, for
+    /// `AlarmDrawnKeys.refuses`; nil: none known.
+    public func noteAlarmTap(in place: AlarmKeyPlace, at tapped: Date) throws -> Date? {
+        try locked {
+            var stored = try read()
+            let before = stored.alarmTaps?[place.rawValue]
+            stored.alarmTaps = (stored.alarmTaps ?? [:]).merging([place.rawValue: tapped]) { $1 }
+            try write(stored)
+            return before
         }
     }
 
@@ -902,13 +957,14 @@ public struct HaStateStore: Sendable {
     }
 
     public func finishAlarmOperation(expectedScope: String, operationID: String,
-                                     error: String?) throws -> HaStoreSnapshot? {
+                                     error: String?, now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, var operation = stored.alarmOperation,
                   operation.id == operationID, operation.pending else { return nil }
             if let error {
                 operation.error = error.isEmpty ? "Couldn't confirm · Refresh to check" : error
+                if operation.action == AlarmAction.disarm.rawValue { operation.endedAt = now }
                 stored.alarmOperation = operation
             } else { stored.alarmOperation = nil }
             stored.alarmRevision = UUID().uuidString
@@ -940,8 +996,10 @@ public struct HaStateStore: Sendable {
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)
             } else if var operation = stored.alarmOperation, operation.pending,
-               now.timeIntervalSince(operation.startedAt) > 90 {
+               now.timeIntervalSince(operation.startedAt) > alarmCommandLimit {
                 operation.error = "Update interrupted · Refresh to check"
+                // Not `now`: the reading that comes with this look at the store began after it was over.
+                if operation.action == AlarmAction.disarm.rawValue { operation.endedAt = operation.startedAt.addingTimeInterval(alarmCommandLimit) }
                 stored.alarmOperation = operation
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)

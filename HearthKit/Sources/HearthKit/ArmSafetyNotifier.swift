@@ -5,8 +5,8 @@ import Foundation
 public struct ArmSafetyNotifier: Sendable {
     /// Hands an alert to the system, for later, and returns once the system has it.
     let schedule: @Sendable (ArmSafetyAlert, Date) async -> Void
-    /// Shows one now.
-    let post: @Sendable (ArmSafetyAlert) -> Void
+    /// Shows one now, in place of one showing, and runs `taken` once iOS has it, never if it refused. One still to come waits on (QA-478).
+    let post: @Sendable (_ alert: ArmSafetyAlert, _ taken: @escaping @Sendable () -> Void) -> Void
     /// Takes away one still to come, never one already showing: that may be the told ending.
     let cancelScheduled: @Sendable () -> Void
     /// Takes it away, still to come or showing.
@@ -14,7 +14,7 @@ public struct ArmSafetyNotifier: Sendable {
     let enabled: @Sendable () -> Bool
     public let failed: @Sendable (any Error) -> Void
 
-    public init(schedule: @escaping @Sendable (ArmSafetyAlert, Date) async -> Void, post: @escaping @Sendable (ArmSafetyAlert) -> Void,
+    public init(schedule: @escaping @Sendable (ArmSafetyAlert, Date) async -> Void, post: @escaping @Sendable (_ alert: ArmSafetyAlert, _ taken: @escaping @Sendable () -> Void) -> Void,
                 cancelScheduled: @escaping @Sendable () -> Void, remove: @escaping @Sendable () -> Void,
                 enabled: @escaping @Sendable () -> Bool, failed: @escaping @Sendable (any Error) -> Void) {
         self.schedule = schedule; self.post = post; self.cancelScheduled = cancelScheduled; self.remove = remove
@@ -46,7 +46,7 @@ public struct ArmSafetyNotifier: Sendable {
                 if ending == .armed { try cancelIfNobodys(operation.id, store) }
                 return
             }
-            if ending == .refused, check.sent { tell(.notArmed, check) } else { remove() }
+            if ending == .refused, check.sent { tell(.notArmed, check, store) } else { remove() }
         } catch { failed(error) }   // the scheduled alert still comes
     }
 
@@ -84,7 +84,7 @@ public struct ArmSafetyNotifier: Sendable {
             case .armed, .otherMode, .notArmed, .triggered:
                 let check = try store.endArmCheck(expectedScope: scope, operationID: operation.id, armed: ending == .armed)
                 ours = check != nil
-                if let check { tell(ending, check) }
+                if let check { tell(ending, check, store) }
             }
             if !ours { try cancelIfNobodys(operation.id, store) }
         } catch { failed(error) }   // the scheduled alert still comes
@@ -102,7 +102,7 @@ public struct ArmSafetyNotifier: Sendable {
             switch settled.result {
             case .waiting: break
             case .postponed(let due): await postpone(settled.check?.operationID, to: due, store: store)
-            case .ended(let ending): if let check = settled.check { tell(ending, check) }
+            case .ended(let ending): if let check = settled.check { tell(ending, check, store) }
             }
         } catch { failed(error) }
     }
@@ -131,9 +131,12 @@ public struct ArmSafetyNotifier: Sendable {
         if (before.armCheck != nil && after.armCheck == nil) || (before.toldFailures[panel] != nil && after.toldFailures[panel] == nil) { remove() }
     }
 
-    private func tell(_ ending: ArmRetryEnding, _ check: ArmSafetyCheck) {
-        // It takes the other's place by itself: no moment without one.
-        if enabled(), let alert = ArmSafetyText.alert(ending, action: check.action, sent: check.sent) { post(alert) } else { remove() }
+    private func tell(_ ending: ArmRetryEnding, _ check: ArmSafetyCheck, _ store: HaStateStore) {
+        guard enabled(), let alert = ArmSafetyText.alert(ending, action: check.action, sent: check.sent) else { return remove() }
+        // "Couldn't confirm" goes only once iOS has this one: no moment without one (QA-478).
+        post(alert) {
+            do { try store.ifNoArmAlertIsDue(besides: check.operationID, cancelScheduled) } catch { failed(error) }
+        }
     }
 
     /// Its alert is with the system already, so this one only takes its place.

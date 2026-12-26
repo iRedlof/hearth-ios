@@ -5,7 +5,8 @@ import HearthKit
 enum GoodnightShared {
     static let alert = GoodnightAlert(
         show: { await HouseNotify.replace(id: GoodnightAlert.id, title: $0.title, body: $0.body, after: $1) },
-        remove: { HouseNotify.remove(id: GoodnightAlert.id) }, tellsDisarm: { await disarmSuperseded() })
+        remove: { HouseNotify.remove(id: GoodnightAlert.id) }, tellsDisarm: { await disarmSuperseded() },
+        later: HouseNotify.later(id: GoodnightAlert.id))
 
     /// A Disarm from the card has a notification and a record of its own until a Goodnight tells it (QA-224).
     static let disarmAlert = GoodnightAlert(
@@ -13,13 +14,14 @@ enum GoodnightShared {
             guard disarmHasItsOwn else { return }      // switched off since it began
             await HouseNotify.replace(id: GoodnightAlert.disarmID, title: $0.title, body: $0.body, after: $1)
         },
-        remove: { HouseNotify.remove(id: GoodnightAlert.disarmID) })
+        remove: { HouseNotify.remove(id: GoodnightAlert.disarmID) },
+        later: HouseNotify.later(id: GoodnightAlert.disarmID) { disarmHasItsOwn })
 
     /// The garages Goodnight closes have a notification of their own until they are read shut (QA-302). As Goodnight's,
     /// it comes with Safety alerts off too.
     static let garageAlert = GoodnightGarageAlert(
         show: { await HouseNotify.replace(id: GoodnightGarageAlert.id, title: $0.title, body: $0.body, after: $1) },
-        remove: { HouseNotify.remove(id: GoodnightGarageAlert.id) })
+        remove: { HouseNotify.remove(id: GoodnightGarageAlert.id) }, later: HouseNotify.later(id: GoodnightGarageAlert.id))
 
     /// Whether it has: as the card's other alerts, only with Safety alerts on.
     private static var disarmHasItsOwn: Bool { HouseFeaturesStore.safetyEnabled }

@@ -28,15 +28,39 @@ public struct GoodnightAlert: Sendable {
     let remove: @Sendable () async -> Void
     /// A run's end tells the person's Disarm from here on: the Disarm's own notification goes.
     let tellsDisarm: @Sendable () async -> Void
+    let later: Later
     /// How long a command waits for iOS to take a notice.
     var scheduleLimit = Duration.seconds(2)
     /// The phone's clock, only for how long iOS took with a notice (it may pause Hearth meanwhile).
     var wall: @Sendable () -> Date = { Date() }
 
     public init(show: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval?) async -> Void,
-                remove: @escaping @Sendable () async -> Void, tellsDisarm: @escaping @Sendable () async -> Void = {}) {
+                remove: @escaping @Sendable () async -> Void, tellsDisarm: @escaping @Sendable () async -> Void = {}, later: Later? = nil) {
         self.show = show; self.remove = remove; self.tellsDisarm = tellsDisarm
+        self.later = later ?? Later(denied: { false }, clearShown: {}, cancel: {}, add: { await show($0, $1) })
     }
+
+    /// The steps of a notice for later, so that the record can be asked in between (QA-443).
+    public struct Later: Sendable {
+        /// iOS clearly says that Hearth may show none.
+        let denied: @Sendable () async -> Bool
+        /// Takes away one that is showing. This and `cancel` only ask iOS and don't wait: the record is locked meanwhile.
+        let clearShown: @Sendable () -> Void
+        /// Takes away one still to come; one that is showing stays.
+        let cancel: @Sendable () -> Void
+        /// Returns once iOS has it. It takes nothing away that is showing.
+        let add: @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval) async -> Void
+        /// Shows one at once and returns once iOS has it. false: it hasn't. One still to come waits on (QA-478). nil: as `show`.
+        let now: (@Sendable (_ notice: GoodnightNotice) async -> Bool)?
+
+        public init(denied: @escaping @Sendable () async -> Bool, clearShown: @escaping @Sendable () -> Void, cancel: @escaping @Sendable () -> Void,
+                    add: @escaping @Sendable (_ notice: GoodnightNotice, _ after: TimeInterval) async -> Void,
+                    now: (@Sendable (_ notice: GoodnightNotice) async -> Bool)? = nil) {
+            self.denied = denied; self.clearShown = clearShown; self.cancel = cancel; self.add = add; self.now = now
+        }
+    }
+    /// This close to its time, one for later may be showing already.
+    static let mayShowWithin: TimeInterval = 5
 
     /// Runs `body` as the only Goodnight going, under the notification, and returns what the action
     /// answers. `body` gets a check to ask right before each send: false once another run took over; and
@@ -116,10 +140,11 @@ public struct GoodnightAlert: Sendable {
             } catch { Self.log(error) }
         }
         let left = check == nil && !seen ? result.notice : nil
+        var told = false
         if let check {
             // Scheduled before it is stored: a reading that settles it always finds it to remove.
             await show(check.notice(), check.noticeAt.timeIntervalSince(clock.now))
-        } else if let left { await show(left, nil) } else { await remove() }
+        } else if let left { told = await showNow(left) } else { await remove() }
         if let store, let id {
             do {
                 switch try store.end(id, check: check, arm: arm, seenOn: result.arm?.seenOn, untold: untold, left: left,
@@ -135,6 +160,8 @@ public struct GoodnightAlert: Sendable {
                     if kept?.disarm != nil { await tellsDisarm() }
                 }
             } catch { Self.log(error) }
+            // Only now does the record say that the run is over and nothing more is to come.
+            if told { takeBackLater(store, now: clock.now) }
         }
         return result.summary
     }
@@ -167,8 +194,7 @@ public struct GoodnightAlert: Sendable {
     /// also ended, meanwhile never loses its own to an older run or check (QA-225). If iOS paused Hearth for hours meanwhile,
     /// what changed then isn't news any more and isn't told now.
     private func putUp(_ store: GoodnightRunStore, now start: Date) async {
-        let began = wall()
-        let current = { start.addingTimeInterval(max(0, wall().timeIntervalSince(began))) }
+        let current = clock(from: start)
         do {
             var now = start
             var up = try store.up(now: now)
@@ -177,9 +203,10 @@ public struct GoodnightAlert: Sendable {
                 case .run(let open, let dueAt): await showOpen(open, dueAt, current())
                 case .begun: return
                 case .waits(let notice, let at):
-                    let left = at.timeIntervalSince(current())
-                    await show(notice, left > 0 ? left : nil)
-                case .left(let left): await show(left.notice, nil)
+                    if at > current() {
+                        guard try await putLater(notice, at: at, store, now: now, current) else { return }
+                    } else { await tell(notice, store, current) }
+                case .left(let left): await tell(left.notice, store, current)
                 case .nothing: await remove()
                 }
                 // Time alone changes nothing: a notice nobody has seen yet stays.
@@ -188,6 +215,62 @@ public struct GoodnightAlert: Sendable {
                 up = try store.up(now: now)
             }
         } catch { Self.log(error) }
+    }
+
+    /// Shows the last word at once. The one still to come goes only after iOS has it: if iOS refuses it or ends Hearth first, that one
+    /// still comes. One too many is better than none (QA-478).
+    private func tell(_ notice: GoodnightNotice, _ store: GoodnightRunStore?, _ current: @Sendable () -> Date) async {
+        if await showNow(notice), let store { takeBackLater(store, now: current()) }
+    }
+
+    /// false: iOS doesn't have it.
+    private func showNow(_ notice: GoodnightNotice) async -> Bool {
+        if let now = later.now { return await now(notice) }
+        await show(notice, nil)
+        return true
+    }
+
+    /// iOS leaves one still to come waiting when another is shown. A newer Disarm's or Goodnight's has the same id, and stays.
+    private func takeBackLater(_ store: GoodnightRunStore, now: Date) {
+        do { try store.ifNoneIsDue(now: now) { later.cancel() } } catch { Self.log(error) }
+    }
+
+    private func clock(from start: Date) -> @Sendable () -> Date {
+        let began = wall()
+        return { [wall] in start.addingTimeInterval(max(0, wall().timeIntervalSince(began))) }
+    }
+
+    /// Hands iOS a notice for later, but only while the record still waits for it, and takes it back if that ended before iOS had
+    /// it (QA-443). Whoever changes the record puts up its own notice after that, so nothing is shown again here. The question and
+    /// what is taken away go together under the record's lock: a newer Disarm's notice, with the same id, comes after them.
+    /// A record that can't be read takes nothing away. true: what the record says now has to be put up.
+    private func putLater(_ notice: GoodnightNotice, at: Date, _ store: GoodnightRunStore, now: Date, _ current: @Sendable () -> Date) async throws -> Bool {
+        let mine = GoodnightRunStore.Up.waits(notice, at: at)
+        let denied = await later.denied()      // may take a moment, so before the lock
+        do {
+            let waits = try store.whileUp(now: now) { up in
+                guard up == mine else { return false }
+                if denied { later.cancel() }     // an older one must not come once notifications are allowed again
+                later.clearShown()
+                return true
+            }
+            guard waits, !denied else { return false }
+        } catch {
+            Self.log(error)
+            guard !denied else { return false }
+        }
+        await later.add(notice, at.timeIntervalSince(current()))
+        return try store.whileUp(now: now) { up in
+            if up == mine { return false }
+            switch up {
+            case .left, .nothing:
+                // iOS paused Hearth until its time: it may be showing, and only another one or `remove` takes that away.
+                guard at.timeIntervalSince(current()) > Self.mayShowWithin else { return true }
+                later.cancel()
+                return false
+            case .run, .begun, .waits: return true
+            }
+        }
     }
 
     /// Any reading of the alarm Hearth makes settles the check: armed as asked, its notice goes, shown
@@ -219,9 +302,10 @@ public struct GoodnightAlert: Sendable {
 
     /// It came within a minute of `arm`: watched from now on, also with that run over.
     /// `alone`: in place of the Disarm's own check.
-    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, store: GoodnightRunStore, now: Date) -> Recorded {
+    /// `hasOwn`: the Disarm has a check of its own, which tells it beside a door that Goodnight's notification still tells.
+    func disarmFollows(_ arm: HearthArm, home: String, alone: Bool = false, hasOwn: Bool = false, store: GoodnightRunStore, now: Date) -> Recorded {
         do {
-            guard let check = try store.disarmFollows(arm, home: home, alone: alone, now: now) else { return Recorded(tells: try store.check()?.disarm != nil) }
+            guard let check = try store.disarmFollows(arm, home: home, alone: alone, hasOwn: hasOwn, now: now) else { return Recorded(tells: try store.check()?.disarm != nil) }
             return Recorded(tells: true) { await schedule(check, store, now: now) }
         } catch { Self.log(error); return Recorded() }
     }
@@ -232,13 +316,11 @@ public struct GoodnightAlert: Sendable {
     }
 
     /// Hands its notice to iOS and waits for that, `scheduleLimit` at most. The Disarm itself doesn't wait for it (QA-398).
-    /// Taken late, maybe after the Disarm had ended, it is put right by what the record says then.
+    /// Late, maybe after the Disarm had ended, it isn't handed over any more, or is put right by what the record says then.
     func schedule(_ check: GoodnightArmCheck, _ store: GoodnightRunStore, now: Date) async {
         await waitAtMost(scheduleLimit) {
-            await show(check.notice(), check.noticeAt.timeIntervalSince(now))
             do {
-                guard try store.up(now: now) != .waits(check.told(now).notice(), at: check.noticeAt) else { return }
-                await putUp(store, now: now)
+                if try await putLater(check.told(now).notice(), at: check.noticeAt, store, now: now, clock(from: now)) { await putUp(store, now: now) }
             } catch { Self.log(error) }
         }
     }
@@ -271,7 +353,7 @@ public struct GoodnightAlert: Sendable {
         guard let arm else { return .nobody }
         // One that began since has its own notice up: that stays.
         if let store { do { if try store.isGoing(now: now) { return .nobody } } catch { Self.log(error) } }
-        await waitAtMost(scheduleLimit) { await show((end ?? .asked).notice(target: arm.target), nil) }
+        await waitAtMost(scheduleLimit) { await tell((end ?? .asked).notice(target: arm.target), store, clock(from: now)) }
         return .told
     }
 

@@ -13,14 +13,20 @@ struct WidgetRefreshIntent: AppIntent {
     @Parameter(title: "Widget kind") var kind: String
     @Parameter(title: "Thermostat selection") var thermostatOrigin: String
 
-    init() { kind = ""; thermostatOrigin = "" }
-    init(_ kind: String, thermostatOrigin: String = "") { self.kind = kind; self.thermostatOrigin = thermostatOrigin }
+    /// The Alarm card's "Check again": its place there (`AlarmKeyPlace`), where Disarm may appear next. Empty: ↻.
+    @Parameter(title: "Key's place", default: "") var place: String
+
+    init() { kind = ""; thermostatOrigin = ""; place = "" }
+    init(_ kind: String, thermostatOrigin: String = "", in place: AlarmKeyPlace? = nil) {
+        self.kind = kind; self.thermostatOrigin = thermostatOrigin; self.place = place?.rawValue ?? ""
+    }
 
     @MainActor func perform() async throws -> some IntentResult {
         try await WidgetChange.perform(kind: kind.isEmpty ? nil : kind) { try await change() }
     }
 
     @MainActor private func change() async throws -> some IntentResult {
+        if let place = AlarmKeyPlace.tapped(place) { AlarmLiveSnapshot.noteTap(in: place, at: .now) }
         if kind == "com.rohit.hearth.chargepoint" {
             if CpSessionStore.fixtureReloadHandled() { return .result() }
             // The ChargePoint key is "Check now" (`CpWidgetRefreshKey`): in brain mode it asks the
