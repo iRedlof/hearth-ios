@@ -20,11 +20,13 @@ public struct CpWidgetCardStage: Equatable, Sendable {
     public var keyOrigin: String
     /// Hearth Brain runs ChargePoint: its keys answer through the brain.
     public var brainMode: Bool
+    /// Nobody knows how the last command ended (QA-416): the card says it may still go through.
+    public var unanswered: Bool
 
     public init(state: CpState?, sessionKw: Double?, autoSnoozeFailed: Bool, signInLapsed: Bool, keyOrigin: String,
-                brainMode: Bool) {
+                brainMode: Bool, unanswered: Bool = false) {
         self.state = state; self.sessionKw = sessionKw; self.autoSnoozeFailed = autoSnoozeFailed
-        self.signInLapsed = signInLapsed; self.keyOrigin = keyOrigin; self.brainMode = brainMode
+        self.signInLapsed = signInLapsed; self.keyOrigin = keyOrigin; self.brainMode = brainMode; self.unanswered = unanswered
     }
 }
 
@@ -54,7 +56,15 @@ public extension CpWidgetCardStage {
     static func brain(_ read: CpBrainReadResult, keyOrigin: String) -> CpWidgetCardStage {
         CpWidgetCardStage(state: read.state, sessionKw: read.record?.sessionKw,
                           autoSnoozeFailed: read.record?.autoSnoozeFailed == true,
-                          signInLapsed: read.record?.signInLapsed == true, keyOrigin: keyOrigin, brainMode: true)
+                          signInLapsed: read.record?.signInLapsed == true, keyOrigin: keyOrigin, brainMode: true,
+                          unanswered: read.unanswered)
+    }
+
+    /// This stage, saying what its snapshot says of the last command (QA-416): `unanswered` from the same feedback and moment.
+    func saying(unanswered: Bool) -> CpWidgetCardStage {
+        var stage = self
+        stage.unanswered = unanswered
+        return stage
     }
 
     /// From a kept brain answer (an entry drawn without reading the brain again).

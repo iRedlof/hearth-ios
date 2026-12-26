@@ -397,6 +397,60 @@ struct ArmHandoffTests {
         #expect(try home.tap(.panel, at: 1.7) == nil && command(home) == sent)
     }
 
+    /// Main, 2026-12-26: the 4 s count after an Arm that wasn't sent too. Who sees nothing happen taps again, and that tap
+    /// would disarm a house someone else has armed. The panel's reading is clear here: without one the card has no Disarm.
+    @Test("Someone else has armed, so the Arm isn't sent: a second tap at 2 s sends nothing, at 5 s Disarm works, in a siren at once",
+          arguments: [0, 1], ["armed_home", "armed_away"])
+    func secondTapAfterAnUnsentArm(index: Int, state: String) throws {
+        func unsent(handedOver: TimeInterval = 0.3) throws -> AlarmKeyHome {
+            let home = AlarmKeyHome()
+            try home.draw(at: -600)
+            home.set(Self.panel, state)
+            let id = try #require(try home.tap(.panel, index, at: 0))
+            if state == ["armed_home", "armed_away"][index] {
+                _ = try home.store.finishAlarmOperation(expectedScope: Self.scope, operationID: id, error: nil)   // it is as asked
+            } else {
+                _ = try home.store.finishAlarmNotSent(expectedScope: Self.scope, operationID: id)
+            }
+            try home.draw(at: 0.3, handedOver: handedOver)
+            #expect(home.key(.panel) == "disarm" && home.cards.map(\.card.disarmDimmed) == [true, nil] && home.cards.last?.at == AlarmKeyHome.at(4))
+            return home
+        }
+        let home = try unsent(), kept = try command(home)
+        for second in [2, 3.9] { #expect(try home.tap(.panel, at: second) == nil) }
+        #expect(try command(home) == kept)
+        let sent = try #require(try home.tap(.panel, at: 5), "the refused taps didn't make it longer")
+        #expect(try command(home) == sent)
+        // It ends with the dimming, 4 s after the Arm's tap, also when the card came after a slow read.
+        for handedOver in [0.3, 2.5] {
+            let ends = try unsent(handedOver: handedOver)
+            #expect(try ends.tap(.panel, at: 3.99) == nil)
+            #expect(try ends.tap(.panel, at: 4) != nil, "\(handedOver)")
+        }
+        let siren = try unsent()
+        siren.set(Self.panel, "triggered")
+        try siren.draw(at: 1.3)
+        #expect(siren.card.disarmDimmed == nil)
+        #expect(try siren.tap(.panel, at: 1.4) != nil)
+    }
+
+    @Test("The Arm wasn't sent and the panel can't be read: no Disarm on the card, and the 4 s hold none back later", arguments: ["unknown", "unavailable", nil])
+    func unreadableAfterAnUnsentArm(state: String?) throws {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.panel, at: 0))
+        try home.end(.panel, id, at: 0.2, error: "Action no longer available")
+        if let state { home.set(Self.panel, state) }
+        for seconds in [0.3, 2, 3.9] {
+            try home.draw(at: seconds, unreachable: state == nil)
+            #expect(home.cards.allSatisfy { alarmKeyCommands($0.card)["panel"]?.contains("disarm") != true && $0.card.disarmDimmed == nil })
+        }
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 5)
+        #expect(home.key(.panel) == "disarm" && home.card.disarmDimmed == nil)
+        #expect(try home.tap(.panel, at: 5.1) != nil)
+    }
+
     @Test("A slow home: Disarm takes no tap for a second after its card is handed over, then it works", arguments: [0, 1], [3.5, 6])
     func secondTapInASlowHome(index: Int, drawn: TimeInterval) throws {
         let (home, _, _) = try armed(index, over: drawn - 0.1, drawn: drawn)

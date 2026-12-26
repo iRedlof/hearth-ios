@@ -30,6 +30,12 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     public var stillWorkingSince: Date? = nil
     /// What was sent, so the same command tapped again is known (`repeats`). Optional, as above.
     public var sent: Sent? = nil
+    /// When the offer, hold or snooze on the card ran out as this command was sent: a snooze must end later. Optional, as above.
+    var deadlineBefore: Date? = nil
+    /// A reading made after it shows what it asked for (`isShown(by:)`): an unknown end is then none. Optional, as above.
+    var shown: Bool? = nil
+    /// This Stop was tried again (`triesAgain`). Optional, as above.
+    var again: Bool? = nil
 
     /// A command as it went to the brain: its word, snooze's minutes, and the offer or the session.
     public struct Sent: Codable, Sendable, Equatable {
@@ -45,6 +51,13 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             stopTarget = request.stopTarget
         }
     }
+
+    /// The session this Stop was sent for; nil for any other command.
+    public var sentStop: HaBrainStopTarget? { sent?.stopTarget }
+
+    /// A Stop tried again whose session Hearth Brain found over: nothing is left to stop, so the step closes and the card stays as
+    /// it is (QA-416). A first Stop refused for it still says so.
+    var stopIsOver: Bool { again == true && failure == CpBrainCommandText.sessionChanged }
 
     /// Whether `next` is this command tapped again while nobody knows how it ended (QA-312): the
     /// same word, minutes and offer or session, while the card still shows it running or not
@@ -62,6 +75,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             guard failure == CpBrainCommandText.timeout else { return nil }
             return endedAt?.addingTimeInterval(Self.failureShownFor)
         }
+        if shown == true { return (stillWorkingSince?.addingTimeInterval(Self.stillWorkingShownFor)) ?? startedAt.addingTimeInterval(Self.pendingFor) }
         let lapse = stillWorkingSince?.addingTimeInterval(Self.stillWorkingShownFor)
             ?? startedAt.addingTimeInterval(Self.pendingFor)
         return lapse.addingTimeInterval(Self.failureShownFor)
@@ -86,33 +100,46 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
         case .stillRunning:
             return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
                                           startedAt: startedAt, endedAt: nil, failure: nil, done: false,
-                                          stillWorkingSince: date, sent: sent)
+                                          stillWorkingSince: date, sent: sent, deadlineBefore: deadlineBefore, shown: shown, again: again)
+        case .failed(let line) where shown == true && CpBrainCommandText.isUnknownEnd(line):
+            return ended(.done, at: date)
         case .done, .failed:
             let failure: String? = if case .failed(let line) = result { line } else { nil }
             return CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId,
                                           startedAt: startedAt, endedAt: date, failure: failure,
-                                          done: result == .done, sent: sent)
+                                          done: result == .done, sent: sent, deadlineBefore: deadlineBefore, shown: shown, again: again)
         }
     }
 
     /// The card with this command's state drawn on it, as the phone's own commands are
     /// (`cpApplyingOperation`); the card unchanged once the feedback has had its time.
     public func applied(to display: CpSnapshot, now: Date) -> CpSnapshot {
-        if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return display }
+        switch look(now: now) {
+        case .none: display
+        case .running: drawn(on: display, error: nil, now: now)
+        case .stillWorking: stillWorking(on: display)
+        case .ended(let error): drawn(on: display, error: error, now: now)
+        }
+    }
+
+    /// `applied(to:now:)` says that nobody knows how the command ended (QA-416): for the card's layout, which never
+    /// reads the words (`CpWidgetCardStage.unanswered`).
+    public func isUnanswered(now: Date) -> Bool {
+        if case .ended(let error) = look(now: now) { CpBrainCommandText.isUnknownEnd(error) } else { false }
+    }
+
+    private enum Look { case none, running, stillWorking, ended(String) }
+
+    /// How the command shows at `now`; `none`: not at all.
+    private func look(now: Date) -> Look {
+        if done || stopIsOver || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return .none }
         if let failure, let endedAt {
-            guard now.timeIntervalSince(endedAt) < Self.failureShownFor else { return display }
-            return drawn(on: display, error: failure, now: now)
+            return now.timeIntervalSince(endedAt) < Self.failureShownFor ? .ended(failure) : .none
         }
-        if let stillWorkingSince {
-            let since = now.timeIntervalSince(stillWorkingSince)
-            if since < Self.stillWorkingShownFor { return stillWorking(on: display) }
-            guard since < Self.stillWorkingShownFor + Self.failureShownFor else { return display }
-            return drawn(on: display, error: CpBrainCommandText.timeout, now: now)
-        }
-        let age = now.timeIntervalSince(startedAt)
-        if age < Self.pendingFor { return drawn(on: display, error: nil, now: now) }
-        guard age < Self.pendingFor + Self.failureShownFor else { return display }
-        return drawn(on: display, error: CpBrainCommandText.timeout, now: now)
+        let since = now.timeIntervalSince(stillWorkingSince ?? startedAt)
+        let wait = stillWorkingSince == nil ? Self.pendingFor : Self.stillWorkingShownFor
+        if since < wait { return stillWorkingSince == nil ? .running : .stillWorking }
+        return since < wait + Self.failureShownFor && shown != true ? .ended(CpBrainCommandText.timeout) : .none
     }
 
     /// How soon a widget showing this command running asks to read the brain again, if the brain's
@@ -123,11 +150,11 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     public var isRunning: Bool { endedAt == nil }
 
     /// The moments after `now` when `applied(to:now:)` draws the card differently with no new
-    /// answer: a running command's deadline (it then reads as the timeout), and when a failure has
+    /// answer: a running command's deadline (it then reads as unanswered), and when a failure has
     /// had its time. A widget timeline gives each its own entry, so the card never stays on
     /// "Joining…" past the wait, even when nothing reloads it.
     public func redrawDates(after now: Date) -> [Date] {
-        if done || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return [] }
+        if done || stopIsOver || CpBrainCommandRequest.settingsOnlyWords.contains(command) { return [] }
         let dates: [Date]
         if failure != nil, let endedAt {
             dates = [endedAt.addingTimeInterval(Self.failureShownFor)]
@@ -163,6 +190,7 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
     /// The card with the command running, or failed with `error`. Turning Auto off has its own words
     /// (QA-209): HearthCore's `cpApplyingOperation` doesn't know it, and says "Working…" and "Didn't work".
     private func drawn(on display: CpSnapshot, error: String?, now: Date) -> CpSnapshot {
+        if let error, CpBrainCommandText.isUnknownEnd(error) { return unanswered(on: display, why: error) }
         var value = cpApplyingOperation(display, operation(error: error), now: now)
         guard command == CpBrainCommandRequest.autoOffName else { return value }
         if value.working {
@@ -170,6 +198,18 @@ public struct CpBrainCommandFeedback: Codable, Sendable, Equatable {
             if value.deadline != nil { value.statusLine = words } else { value.sub = words }
         } else if error != nil, value.deadline != nil {
             value.statusLine = "Didn't stop Auto"
+        }
+        return value
+    }
+
+    /// Nobody knows how the command ended (QA-416): the open step's own words stay, never "Didn't …".
+    private func unanswered(on display: CpSnapshot, why: String) -> CpSnapshot {
+        var value = display
+        if value.deadline != nil {
+            value.statusLine = cpCardNoAnswerCaption
+            value.railNotes = [why]
+        } else {
+            value.sub = cpCardNoAnswerCaption
         }
         return value
     }
@@ -214,12 +254,39 @@ public struct CpBrainCommandFeedbackStore: Sendable {
     /// A command is being sent: it takes the place of any earlier one.
     /// Settings' own commands (`CpBrainCommandRequest.settingsOnlyWords`) are not recorded: the
     /// card keeps whatever it shows.
+    /// `before`: the card's state as it is sent. The same request sent again keeps the first one's.
     public func begin(scope: String, command: String, requestId: String, sent: CpBrainCommandFeedback.Sent? = nil,
-                      at date: Date) throws {
+                      at date: Date, before: CpState? = nil) throws {
         guard !CpBrainCommandRequest.settingsOnlyWords.contains(command) else { return }
-        let record = CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
-                                            endedAt: nil, failure: nil, done: false, sent: sent)
-        try storage.update { _ in try JSONEncoder().encode(record) }
+        try storage.update { stored in
+            // An unreadable record is only one with nothing to keep.
+            let earlier = stored.flatMap { try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: $0) }
+            let deadline = earlier?.requestId == requestId ? earlier?.deadlineBefore : before.flatMap(cpDeadline)
+            let again = earlier?.again == true && sent?.stopTarget != nil && earlier?.sentStop?.sessionId == sent?.stopTarget?.sessionId ? true : nil
+            return try JSONEncoder().encode(CpBrainCommandFeedback(scope: scope, command: command, requestId: requestId, startedAt: date,
+                                                                   endedAt: nil, failure: nil, done: false, sent: sent, deadlineBefore: deadline,
+                                                                   again: again))
+        }
+    }
+
+    /// Try again was tapped on the Stop sent as `requestId`: marked before anything is sent, and carried over by `begin` to the
+    /// next request for the same session. Any other command is left as it is.
+    public func triesAgain(requestId: String) throws {
+        try storage.update { stored in
+            guard let stored, var record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: stored),
+                  record.requestId.lowercased() == requestId.lowercased(), record.sentStop != nil, record.again != true else { return nil }
+            record.again = true
+            return try JSONEncoder().encode(record)
+        }
+    }
+
+    /// Takes a reading in hand: the showing command it proves (`showing`) no longer reads as unanswered, on any surface.
+    public func note(_ reading: CpBrainViewRecord) throws {
+        try storage.update { stored in
+            guard let stored, let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: stored) else { return nil }
+            let next = record.showing(reading)
+            return next == record ? nil : try JSONEncoder().encode(next)
+        }
     }
 
     /// Brings the showing command in line with a brain answer (`settled(by:at:)`): one the phone
@@ -235,7 +302,8 @@ public struct CpBrainCommandFeedbackStore: Sendable {
 
     /// A command ended. Only the command that is showing is changed; a later one keeps its place.
     /// A known end stays: a second wait on the same id (QA-312) may have had no answer.
-    /// Done still replaces a failure: only the brain's own row says done, a failure can be one refused try.
+    /// Done still replaces a failure: only the brain's own row, or a reading that shows it (`note`), says done; a failure can be
+    /// one refused try. Once done, nothing later changes it.
     public func finish(requestId: String, result: CpBrainCommandResult, at date: Date) throws {
         try storage.update { data in
             guard let data, let record = try? JSONDecoder().decode(CpBrainCommandFeedback.self, from: data),
@@ -259,6 +327,7 @@ public enum CpBrainCard {
         var display = cpElapsedKeysApplied(read.display, kind: cpElapsedKind(read.state, now: now))
         display.brainOrigin = CpBrainKeyOrigin(scope: scope, target: read.target, canStop: read.canStop,
                                                stopTarget: read.stopTarget).encoded
+        let feedback = read.record.flatMap { feedback?.showing($0) } ?? feedback
         return feedback?.applied(to: display, now: now) ?? display
     }
 
@@ -271,7 +340,13 @@ public enum CpBrainCard {
         display.brainOrigin = CpBrainKeyOrigin(scope: record.scope, target: record.target,
                                                canStop: record.canStop ?? false,
                                                stopTarget: record.stopTarget).encoded
-        return feedback?.applied(to: display, now: now) ?? display
+        return feedback?.showing(record).applied(to: display, now: now) ?? display
+    }
+
+    /// Whether the card drawn from `record` (`actionable`, with the same `feedback` and `now`) says that nobody knows how
+    /// the last command ended (QA-416).
+    public static func unanswered(_ record: CpBrainViewRecord?, feedback: CpBrainCommandFeedback?, now: Date) -> Bool {
+        (record.flatMap { feedback?.showing($0) } ?? feedback)?.isUnanswered(now: now) == true
     }
 
     /// The origin a Live Activity drawn from `record` gives its keys; nil for an answer with no

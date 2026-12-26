@@ -41,6 +41,17 @@ final class CpWidgetEntryReadTests: XCTestCase {
         XCTAssertEqual(card.keys.map(\.title), ["Leave"], "in line keys over the in-line snapshot")
     }
 
+    /// QA-416: a fetched card's stage says what its read was drawn with.
+    func testABrainEntrysStageCarriesNoAnswer() async throws {
+        var read = await F.read(try F.body(Self.inLine), store: F.viewStore(F.directory(self)))
+        for unanswered in [false, true] {
+            read.unanswered = unanswered
+            let entry = CpWidgetEntryRead.entry(snapshot: read.display, storeFailed: false, brain: read, now: F.t0,
+                                                unavailable: Self.unavailable, readStore: { throw CpTestStop() }, keyOrigin: { _ in "o" })
+            XCTAssertEqual(entry.stage?.unanswered, unanswered)
+        }
+    }
+
     func testAFailedBrainReadDrawsTheAnswerItKeptWithThatAnswersFacts() async throws {
         let store = F.viewStore(F.directory(self))
         _ = await F.read(try F.body(Self.charging), store: store)

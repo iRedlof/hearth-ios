@@ -5638,7 +5638,20 @@
         ]
        },
        {
-        "tap": "Try again"
+        "waitDrawn": "Try again, snooze 10 minutes"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
+        ]
+       },
+       {
+        "tap": "Try again, snooze 10 minutes"
        }
       ]
      }
@@ -5674,6 +5687,19 @@
         "mark": true,
         "sent": [
          "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "Try again, snooze 10 minutes"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
         ]
        },
        {
@@ -5732,7 +5758,20 @@
         ]
        },
        {
-        "tap": "Try again"
+        "waitDrawn": "Try again, snooze 10 minutes"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
+        ]
+       },
+       {
+        "tap": "Try again, snooze 10 minutes"
        }
       ]
      }
@@ -5774,6 +5813,19 @@
         "mark": true,
         "sent": [
          "snooze"
+        ]
+       },
+       {
+        "waitDrawn": "Try again, snooze 10 minutes"
+       },
+       {
+        "waitDrawn": "Not yet"
+       },
+       {
+        "notDrawn": [
+         "10 min",
+         "30 min",
+         "60 min"
         ]
        },
        {

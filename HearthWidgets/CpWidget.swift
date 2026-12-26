@@ -202,7 +202,9 @@ struct CpProvider: TimelineProvider {
         return dates.map {
             let snap = CpBrainCard.actionable(record, feedback: feedback, now: $0)
             return CpEntry(date: $0, snap: snap,
-                           running: feedback?.runningCommand(now: $0), stage: CpCardSource.widgetStage(snap, record: record))
+                           running: feedback?.runningCommand(now: $0),
+                           stage: CpCardSource.widgetStage(snap, record: record)
+                               .saying(unanswered: CpBrainCard.unanswered(record, feedback: feedback, now: $0)))
         }
     }
 

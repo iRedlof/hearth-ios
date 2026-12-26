@@ -98,7 +98,7 @@ struct URLSessionResendTests {
 }
 
 /// A loopback HTTP server that reads each request whole and counts it, then drops the first
-/// `/command` as `drop` says. Whatever comes after that (a re-send) is counted and answered 200.
+/// one whose path ends in `/command` as `drop` says. Whatever comes after that (a re-send) is counted and answered 200.
 final class DroppingServer: @unchecked Sendable {
     enum Drop: String, CaseIterable, Sendable {
         /// The command opens the connection; the server reads it and drops the connection.
@@ -160,7 +160,7 @@ final class DroppingServer: @unchecked Sendable {
         while let line = readRequest(connection) {
             let drops = lock.withLock { () -> Bool in
                 methods.append(line)
-                guard line.hasSuffix(" /command"), drop != .closedIdle, !dropped else { return false }
+                guard line.hasSuffix("/command"), drop != .closedIdle, !dropped else { return false }
                 dropped = true
                 return true
             }

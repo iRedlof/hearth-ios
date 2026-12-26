@@ -201,7 +201,8 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
                                    feedback: CpBrainCommandFeedback? = nil,
                                    corrected: CpBrainCorrection? = nil) -> CpPendingConfirmOutcome {
     guard let record, record.surface == surface, !token.isEmpty, record.token == token else { return .notCurrent }
-    guard cpPendingConfirmLive(record, now: now) else { return .expired }
+    guard cpPendingConfirmLive(record, now: now)
+        || cpLateTryIsTaken(record, answer: answer, feedback: feedback, now: now) else { return .expired }
     if let sending = record.sending {
         // A running choice ignores every tap; a failed one takes Try again (the same choice) or
         // Cancel; one the brain confirmed has closed.
@@ -219,8 +220,8 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
             if answer == .cancel { return .cancelled }
             guard answer.wire == sending.answer, case .choose(let step) = answer else { return .notCurrent }
             if let shownOrigin, shownOrigin != record.origin { return .cardChanged }
-            // A real failure is tried again as new requests; no answer as the same ones.
-            return phase == .noAnswer ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
+            // A real failure, or an end the brain itself couldn't confirm, is tried again as new requests; no answer as the same ones.
+            return phase == .noAnswer && !cpConfirmEndedUnconfirmed(sending, feedback: feedback) ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
         }
     }
     if case .choose = answer, now < record.answersFrom { return .tooSoon }
