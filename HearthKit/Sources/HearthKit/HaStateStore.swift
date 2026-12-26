@@ -846,7 +846,7 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             stored.alarmOperation = operation
-            if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted() }
+            if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted(at: tappedAt ?? now) }
             // A new Lock leaves an earlier one's alert and its record alone until it has left itself (QA-492).
             if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else if action != LockAction.lock.rawValue { stored.lockCheck = nil }
             if action != LockAction.lock.rawValue { stored.toldFailures?[entityID] = nil }

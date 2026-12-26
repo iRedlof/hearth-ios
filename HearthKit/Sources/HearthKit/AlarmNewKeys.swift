@@ -37,6 +37,11 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     private(set) var later: [Later] = []
     /// An Arm tapped on this card runs, as last drawn or since (`armStarted`): the next Disarm there follows it.
     private(set) var ownArm = false
+    /// When this card's last Arm was tapped.
+    private(set) var ownArmAt: Date?
+    /// So long after it Disarm takes no tap: it can be there after a second now, and a second tap meant for the Arm key
+    /// would land on it (QA-462).
+    static let ownArmHolds: TimeInterval = 4
 
     public init() {}
 
@@ -50,9 +55,10 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     }
 
     /// The store let an Arm of this card begin. Kept at once: "Working…" may never be drawn.
-    func armStarted() -> AlarmDrawnKeys {
+    func armStarted(at tapped: Date) -> AlarmDrawnKeys {
         var next = self
         next.ownArm = true
+        next.ownArmAt = tapped
         next.later = later.map { Later(at: $0.at, keys: $0.keys, ownArm: true) }   // handed over before it
         return next
     }
@@ -74,8 +80,11 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     /// Stop: someone may be waiting for those, so they refuse only when the same place was tapped less than
     /// a second before (`lastTap`, from `noteAlarmTap`). No such tap known, or a clock set back: they go through.
     /// Disarm after this card's own Arm refuses all the same: a tap on "Working…" isn't known, and nobody needs
-    /// it in that second. While the alarm is going off (`goingOff`) Disarm refuses nothing.
+    /// it in that second; nor before that Arm's tap is `ownArmHolds` old. While the alarm is going off (`goingOff`)
+    /// Disarm refuses nothing.
     public func refuses(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?, goingOff: Bool) -> Bool {
+        if action == AlarmAction.disarm.rawValue, !goingOff, let arm = ownArmAt,
+           (0..<Self.ownArmHolds).contains(tapped.timeIntervalSince(arm)) { return true }
         guard let key = newKey(action, in: place, tapped: tapped) else { return false }
         if action == AlarmAction.disarm.rawValue {
             if goingOff { return false }
