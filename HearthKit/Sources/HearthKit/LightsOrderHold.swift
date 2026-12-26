@@ -130,7 +130,7 @@ public func lightsPageAfterTurn(_ stored: LightsPageState?, to page: Int, drawn:
     let order = stored?.hold.flatMap { $0.isActive(at: now) ? $0.order : nil } ?? (drawn.isHeld ? drawn.order : nil)
     let hold = order.map { LightsOrderHold(order: $0, tapped: nil, tile: nil, touchedAt: now, wasHeld: true,
                                           switched: stored?.hold?.justSwitched(at: now) ?? [:]) }
-    return LightsPageState(page: page, onSignature: drawn.onSignature, hold: hold, newKeys: stored?.newKeys)
+    return LightsPageState(page: page, onSignature: drawn.onSignature, hold: hold)
 }
 
 /// When a widget drawing `page` must redraw by itself, soonest first: as each waiting tap runs out (`lightsRedrawDates`),

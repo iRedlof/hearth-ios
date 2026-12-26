@@ -378,7 +378,7 @@ public struct TileRunStore: Sendable {
         }
         guard waited, on == run.turnOn, !run.waitIsOld(now) else { return run }
         var drawn = run
-        drawn.newKeySince = run.newKeyDrawn?[place] ?? now
+        drawn.newKeySince = now
         if run.newKeyDrawn?[place] == nil {
             note(run, at: now) { $0.newKeyDrawn = ($0.newKeyDrawn ?? [:]).merging([place: now]) { first, _ in first } }
         }
