@@ -1,0 +1,74 @@
+name: Pictures (trial, never merged)
+
+# Pictures of cards for review, taken on GitHub's Mac instead of the shared one. Only on trial/pictures-* branches: a push of one
+# is one run, of the code on that branch. The pictures are public, so every fixture's names and times are made up.
+#   scripts/trial/pictures.txt   the test methods, "<Class>/<method> <pictures it must save>"; at most 12 launches each
+#   scripts/render/run_all.sh    restarts the Simulator before every method; no second try here
+# A picture is only what this machine drew. Whether it draws as the review's Mac does is the first run's question.
+
+on:
+  push:
+    branches: ["trial/pictures-*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer   # the Xcode the review's Mac builds and runs with
+  SHA: ${{ github.sha }}
+
+jobs:
+  pictures:
+    runs-on: xcode-27
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: The checkout is exactly the commit
+        run: |
+          [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -z "$(git status --porcelain --untracked-files=all)" ] \
+            || { echo "::error::the checkout isn't exactly $SHA"; exit 1; }
+      - name: Tools
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::Xcode missing at $DEVELOPER_DIR"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/out"
+          { echo "commit $SHA"; echo "tree $(git rev-parse "$SHA^{tree}")"; xcodebuild -version; xcrun simctl list runtimes | grep "iOS 27.0"; } \
+            | tee "$RUNNER_TEMP/out/made-with.txt"
+          command -v xcodegen >/dev/null || brew install xcodegen
+      # Hosted Macs can stay overloaded for as long as a Simulator runs (actions/runner-images#15553): such a machine takes no picture.
+      - name: This machine can run a Simulator
+        run: |
+          sudo -n mdutil -a -i off || echo "::warning::Spotlight's indexing is still on"
+          bash scripts/trial/machine_check.sh "$RUNNER_TEMP/out/machine" 120 40 120
+      - name: Build, then the pictures
+        env:
+          RENDER_OUT: ${{ runner.temp }}/render
+          RENDER_RETRIES: "0"
+          RENDER_WATCHDOG_SECONDS: "1500"
+        run: |
+          methods="$(awk 'NF == 2 { printf "%s%s", (n++ ? "|" : ""), $1 }' scripts/trial/pictures.txt)"
+          [ -n "$methods" ] || { echo "::error::no methods"; exit 1; }
+          udid="$(xcrun simctl create pictures "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0)"
+          RENDER_ONLY="^($methods)\$" bash scripts/render/run_all.sh "$udid" "$RUNNER_TEMP/dd"
+      - name: Every picture is there
+        run: |
+          want="$(awk 'NF == 2 { n += $2 } END { print n }' scripts/trial/pictures.txt)"
+          have="$(find "$RUNNER_TEMP/render/raw" -name '*.png' | wc -l | tr -d ' ')"
+          echo "$have of $want pictures"
+          [ "$have" = "$want" ] || { echo "::error::$have of $want pictures"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ github.sha }}-a${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/render/raw
+            ${{ runner.temp }}/render/logs
+          retention-days: 7
+          if-no-files-found: error
