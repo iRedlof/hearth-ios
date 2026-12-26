@@ -36,6 +36,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var disarmDimmed: Bool?
     /// The Arm keys are drawn dimmed, as they take no tap yet after Disarm stood there (QA-532). Only the look, as above.
     public var armDimmed: Bool?
+    /// From when they work again ("5:24 PM", `armSaidFrom`); nil: they aren't held.
+    public var armFrom: String?
     public var commandFeedback: String?
     public var commandError: String?
     public var operation: AlarmOperation?

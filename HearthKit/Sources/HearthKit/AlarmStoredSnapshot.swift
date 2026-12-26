@@ -38,8 +38,8 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
 /// Arm, Disarm is dimmed as long as it takes no tap, and drawn bright by an entry of its own. If iOS draws that one late,
 /// the dimmed key works all the same. `handedOver`: when iOS gets the cards, after the read that began at `now`. Arm's hold
 /// counts from there in the store, so its redraws and its bright entry do too.
-public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date,
-                             handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
+public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date, handedOver: Date? = nil,
+                             zone: TimeZone = .current, locale: Locale = .current) -> [(at: Date, card: AlarmSnapshot)] {
     let bright = context.drawnKeys?.ownArmAt?.addingTimeInterval(AlarmDrawnKeys.ownArmHolds)
     // What the store will hold once this timeline is noted: the hold may only begin with it.
     let handed = max(handedOver ?? now, now)
@@ -66,7 +66,7 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
         held = AlarmDrawnKeys.armHeldRedraws.map(handed.addingTimeInterval).filter { $0 < arming }
     }
     let dates = Set(alarmProgressTimeline(context, now: now).redraws + held + (start.disarmDimmed == true ? [bright].compactMap { $0 } : []))
-    return [(at: now, card: start)] + dates.sorted().map { (at: $0, card: dimming(alarmCurrentFeedback(first, context: context, now: $0), at: $0)) }
+    return [(at: now, card: start)] + dates.sorted().map { (at: $0, card: dimming(alarmCurrentFeedback(first, context: context, now: $0, zone: zone, locale: locale), at: $0)) }
 }
 
 /// This card's own Disarm or Arm is over, whatever came of it: iOS can keep the old card over a failure (QA-532). The store
@@ -74,6 +74,11 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
 private func ownAlarmCommandEnded(_ context: HaStoreSnapshot, at date: Date) -> Bool {
     if let last = context.alarmOperation { return !last.pending && last.entityID == context.config?.entityId }
     return context.drawnKeys?.ownArmAt.map { (0..<alarmCommandLimit).contains(date.timeIntervalSince($0)) } ?? false
+}
+
+func armSaidFrom(_ until: Date) -> Date { until }
+extension AlarmSnapshot {
+    public var armUnavailable: String { ", unavailable" }
 }
 
 /// Readings can change without a command revision changing; always rebuild at the display sink.
