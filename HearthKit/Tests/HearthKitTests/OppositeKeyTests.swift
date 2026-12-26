@@ -145,7 +145,9 @@ struct OppositeKeyTests {
         #expect(home.sent == ["light.a off", "light.a off"])
     }
 
-    @Test("A light that answers after “No answer” is held as well: its key asks for the opposite now")
+    /// Only with no drawing from a new reading in between: one made after the wait ran out drops the wait, and a later answer's key
+    /// is then not held.
+    @Test("A light that answers after “No answer”, with nothing drawn since the wait, is held as well")
     func lightAnswersLate() {
         var card = Card(), home = Home()
         card.draw(&home, 0)
@@ -330,6 +332,53 @@ struct OppositeKeyTests {
         let store = try ended("switch.gate")
         _ = tile(store, "switch.gate", on: true, 5.2)
         #expect(try sends(store, tile(store, "fan.attic", on: true, 5.2), 5.3))
+    }
+
+    // MARK: Favourites, an answer before the wait was drawn
+
+    /// `id` tapped on at 1 and ended at 1.2, before any drawing; `on` in the first drawing at 1.3.
+    private func endedAtOnce(_ id: String, _ ending: TileRun.Ending = .done, on: Bool = true) throws -> (store: TileRunStore, tile: PanelTile) {
+        let store = TileRunStore(storage: Memory(), scope: "home")
+        let run = try #require(try store.tap(id: id, turnOn: true, shown: "", now: Self.at(1)).run)
+        try store.finish(run, ending, now: Self.at(1.2))
+        return (store, tile(store, id, on: on, 1.3))
+    }
+
+    @Test("A double tap on a tile that answered at once is one command; 1.5 s after the first tap it works again", arguments: favourites)
+    func fastAnswerIsOneCommand(id: String) throws {
+        let (store, shown) = try endedAtOnce(id)
+        #expect(shown.reading == "On" && !shown.turnOn)
+        // The held taps don't start the time again.
+        for seconds in [1.4, 1.9, 2.4] { #expect(try !sends(store, shown, seconds), "\(seconds)") }
+        #expect(try sends(store, shown, 2.6))
+    }
+
+    @Test("Two tiles tapped right after each other both send")
+    func twoTilesAtOnce() throws {
+        let (store, _) = try endedAtOnce("switch.gate")
+        for id in Self.favourites.dropFirst() { #expect(try sends(store, tile(store, id, on: true, 1.3), 1.4), "\(id)") }
+    }
+
+    @Test("Try again and Check again work at once after an answer that came at once", arguments: favourites, [TileRun.Ending.notSent, .unconfirmed])
+    func failedAtOnce(id: String, ending: TileRun.Ending) throws {
+        let (store, shown) = try endedAtOnce(id, ending, on: false)
+        let decision = try store.tap(id: id, turnOn: shown.turnOn, shown: shown.tapToken, now: Self.at(1.4)).decision
+        #expect(decision == (ending == .notSent ? .start : .recheck))
+    }
+
+    @Test("A switch that failed but reads as asked for shows the opposite key: a double tap doesn't switch it back",
+          arguments: [TileRun.Ending.notSent, .unconfirmed])
+    func failedButAsAskedFor(ending: TileRun.Ending) throws {
+        let (store, shown) = try endedAtOnce("switch.gate", ending)
+        #expect(shown.reading == "On" && !shown.showsTap)
+        #expect(try !sends(store, shown, 1.4))
+        #expect(try sends(store, shown, 2.6))
+    }
+
+    @Test("A clock set back after the first tap blocks no switch")
+    func fastAnswerClockSetBack() throws {
+        let (store, shown) = try endedAtOnce("switch.gate")
+        #expect(try sends(store, shown, 0.9))
     }
 
     // MARK: The widget process, which this package can't run

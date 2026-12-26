@@ -344,13 +344,17 @@ struct TileRunTests {
         }
     }
 
-    @Test("A switch has no wait: its redrawn tile can be tapped at once")
-    func switchHasNoWait() async throws {
+    /// Main's decision of 2026-12-26 (QA-535), as on the Lights card; until then a redrawn switch could be tapped at once.
+    @Test("A double tap on a switch sends one command, though its tile was redrawn; 1.5 s after the first tap it works again")
+    func switchDoubleTap() async throws {
         let store = self.store(), calls = FakeCalls()
         try await tap(store, plug, shown: "", calls: calls, at: t)
         let now = t.addingTimeInterval(1)
         #expect(tileRunLook(store.runs()[plug], on: true, now: now).readings.isEmpty)
         try await tap(store, plug, turnOn: false, shown: token(store, plug, on: true, now: now), calls: calls, at: now)
+        #expect(calls.count == 1)
+        let later = t.addingTimeInterval(1.6)
+        try await tap(store, plug, turnOn: false, shown: token(store, plug, on: true, now: later), calls: calls, at: later)
         #expect(calls.count == 2)
         #expect(store.runs()[plug]?.turnOn == false)
     }
