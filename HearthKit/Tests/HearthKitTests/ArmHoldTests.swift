@@ -9,7 +9,8 @@ struct ArmHoldTests {
     static let holds = AlarmDrawnKeys.armHolds, more = AlarmDrawnKeys.armHoldsAfterTap
 
     /// Disarm on the card, the alarm off by now, and the new card handed over at 0. `tapped`: by a Disarm from this card.
-    private func disarmed(byThisCard tapped: Bool) throws -> AlarmKeyHome {
+    /// `handedOver`: when that is, if its read, begun at 0, took long.
+    private func disarmed(byThisCard tapped: Bool, handedOver: TimeInterval? = nil) throws -> AlarmKeyHome {
         let home = AlarmKeyHome()
         home.set(AlarmKeyHome.panel, "armed_home")
         try home.draw(at: -600)
@@ -21,7 +22,7 @@ struct ArmHoldTests {
             #expect(home.key(.panel).isEmpty)
             try home.end(.panel, id, at: -0.05)
         }
-        try home.draw(at: 0)
+        try home.draw(at: 0, handedOver: handedOver)
         #expect(home.key(.panel, 0) == "armHome" && home.key(.panel, 1) == "armAway")
         return home
     }
@@ -160,6 +161,23 @@ struct ArmHoldTests {
         try home.draw(at: 50)
         #expect(home.cards.first?.at == AlarmKeyHome.at(50))
         #expect(home.cards.dropFirst().allSatisfy { $0.at > AlarmKeyHome.at(50) })
+    }
+
+    @Test("After a slow read Arm gets bright only when it takes a tap; the redraws in between keep their times", arguments: [0, 0.25, 3, 12])
+    func slowRead(read: TimeInterval) throws {
+        let home = try disarmed(byThisCard: true, handedOver: read), end = read + Self.holds
+        #expect(home.cards.map(\.at) == [0, 2, 10, 30, 60, 120, end].map(AlarmKeyHome.at))
+        #expect(home.cards.map { $0.card.armDimmed == true } == [true, true, true, true, true, true, false])
+        #expect(try home.tap(.panel, at: end + 0.1) != nil)
+        #expect(try disarmed(byThisCard: true, handedOver: read).tap(.panel, at: end - 0.1) == nil)
+    }
+
+    @Test("A later slow read moves neither its end nor its redraws")
+    func laterSlowRead() throws {
+        let home = try disarmed(byThisCard: true)
+        try home.draw(at: 50, handedOver: 55)
+        #expect(home.cards.map(\.at) == [50, 60, 120, Self.holds].map(AlarmKeyHome.at))
+        #expect(home.cards.map { $0.card.armDimmed == true } == [true, true, true, false])
     }
 
     @Test("After a held tap the new timeline's bright entry has moved with it")

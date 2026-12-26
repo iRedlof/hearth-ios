@@ -41,7 +41,7 @@ final class AlarmKeyHome {
                 failures: unreachable ? Dictionary(uniqueKeysWithValues: ids.map { ($0, "Can't reach home") }) : [:], checkedAt: now)
         }
         let context = try store.snapshot()
-        cards = alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now)
+        cards = alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now, handedOver: Self.at(handedOver ?? seconds))
         card = cards[0].card
         try store.noteAlarmKeys(cards, now: Self.at(handedOver ?? seconds))
     }

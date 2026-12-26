@@ -37,7 +37,8 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
 /// The widget's cards from `now`: `first`, then the same record at each date it is drawn again. After this card's own
 /// Arm, Disarm is dimmed as long as it takes no tap, and drawn bright by an entry of its own. If iOS draws that one late,
 /// the dimmed key works all the same.
-public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date) -> [(at: Date, card: AlarmSnapshot)] {
+public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date,
+                             handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
     let bright = context.drawnKeys?.ownArmAt?.addingTimeInterval(AlarmDrawnKeys.ownArmHolds)
     // What the store will hold once this timeline is noted: the hold may only begin with it.
     let keys = (context.drawnKeys ?? AlarmDrawnKeys()).drawing([(at: now, card: first)], now: now)
