@@ -8,7 +8,7 @@ public extension CpCardModel {
     static func live(_ c: CpLiveContent, account: String?, now: Date) -> CpCardModel {
         let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .liveActivity, account: account, elapsed: elapsed, now: now)
-        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed), autoOn: c.autoOn,
+        card.keys = cpCardKeys(liveCommands(cpCardCommands(c, elapsed: elapsed), origin: c.origin), autoOn: c.autoOn,
                                snoozeNow: c.autoSnoozeFailed == true) { liveAction($0, content: c) }
         if let working = cpLiveWorkingLabel(c) {
             card.working = CpCardWorking(title: working, ring: c.stepUntil.map { cpConfirmLoadingRing(until: $0) })
@@ -130,6 +130,11 @@ public extension CpCardModel {
 /// other one as `CpBeaconView` routes it (`cpKeyRoute`).
 private func widgetRoute(_ command: String, snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
     command == cpCardSignInCommand ? (brainMode ? .brainPage : .signIn) : cpKeyRoute(command, in: snap, origin: origin)
+}
+
+/// QA-520: with no origin Stop can't name what it stops, so ChargePoint's own app is offered instead.
+private func liveCommands(_ commands: [String], origin: String) -> [String] {
+    origin.isEmpty ? commands.map { $0 == "stop" ? "open" : $0 } : commands
 }
 
 /// A Live Activity key, never one that opens Hearth (QA-109, F-103): Accept, Snooze, Leave, Rejoin,
