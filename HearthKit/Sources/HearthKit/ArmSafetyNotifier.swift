@@ -41,12 +41,12 @@ public struct ArmSafetyNotifier: Sendable {
     /// the retry has begun this does nothing.
     public func firstEnded(_ ending: FirstArmEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) {
         do {
-            guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending, now: now) else {
+            guard let (check, tells) = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending, now: now) else {
                 // A reading ended it already. An older Arm's alert may have been put back for this one meanwhile.
                 if ending == .armed { try cancelIfNobodys(operation.id, store) }
                 return
             }
-            if ending == .refused, check.sent { tell(.notArmed, check, store) } else { remove() }
+            if let tells { tell(tells, check, store) } else { remove() }
         } catch { failed(error) }   // the scheduled alert still comes
     }
 

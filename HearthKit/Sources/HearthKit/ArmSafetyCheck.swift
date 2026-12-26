@@ -19,7 +19,7 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     /// The retry has ended, so nothing more will be sent.
     var retryOver = false
     /// An Arm of this tap left the phone. One that never did is "wasn't sent", never "won't arm".
-    private(set) var sent: Bool
+    fileprivate(set) var sent: Bool
     /// The first Arm's: no retry has begun. Only readings from after its send count.
     private(set) var first: Bool?
     private var sentAt: Date?
@@ -61,6 +61,14 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     mutating func stays(as before: ArmSafetyCheck) {
         sent = before.sent
         lastSentAt = before.lastSentAt
+    }
+
+    /// What to tell when the first Arm ended so. nil: nothing. Only a reading from after its tap, and not from the future, can say how the alarm is.
+    func tells(_ ending: FirstArmEnding, _ reading: HaStateReading?, now: Date) -> ArmRetryEnding? {
+        let seen = reading.flatMap { $0.checkedAt > startedAt && $0.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance) ? alarmObservation($0, entityID: entityID)?.state : nil }
+        let panel = armEnding(seen, target: AlarmAction(rawValue: action)?.target ?? "")
+        if ending == .left, sent, case .otherMode = panel { return panel }
+        return [.armed, .left].contains(ending) || panel == .armed ? nil : .notArmed
     }
 
     /// When the Alarm widget should read, to settle it before its alert.
@@ -170,14 +178,16 @@ extension HaStateStore {
         }.value
     }
 
-    /// The first Arm ended. The check: this caller's to tell, with how. nil: gone, the retry's, or it waits for a
-    /// later reading.
-    func endFirstArmCheck(expectedScope: String, operationID: String, _ ending: FirstArmEnding, now: Date = .now) throws -> ArmSafetyCheck? {
-        try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
-            guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID, check.first == true,
+    /// The first Arm ended. The check: this caller's to tell, with what (`tells`). nil: gone, the retry's, or it waits for
+    /// a later reading.
+    func endFirstArmCheck(expectedScope: String, operationID: String, _ ending: FirstArmEnding, now: Date = .now) throws -> (check: ArmSafetyCheck, tells: ArmRetryEnding?)? {
+        try transactCommands { state -> (changed: Bool, value: (check: ArmSafetyCheck, tells: ArmRetryEnding?)?) in
+            guard state.scope == expectedScope, var check = state.armCheck, check.operationID == operationID, check.first == true,
                   !(ending == .unknown && check.sent) else { return (false, nil) }
-            state.end(check, armed: ending == .armed, toldAt: ending == .refused && check.sent ? now : nil)
-            return (true, check)
+            if ending == .notSent { check.sent = false }   // its time ran out right at the send
+            let tells = check.tells(ending, state.readings[check.entityID], now: now)
+            state.end(check, armed: ending == .armed, toldAt: tells == nil ? nil : now)
+            return (true, (check, tells))
         }.value
     }
 
