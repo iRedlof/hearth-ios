@@ -61,8 +61,9 @@ struct HaClientServiceTests {
                               transport: { await sent.add($0); return (Data("[]".utf8), answer) },
                               reporting: { request, gone in gone(); await told.add(request); return (Data("[]".utf8), answer) })
         let (moments, tell) = AsyncStream<Void>.makeStream()
+        let tells: @Sendable () -> Void = { tell.yield() }
         try await client.callService(domain: "alarm_control_panel", service: "alarm_arm_home", entityId: "alarm_control_panel.home",
-                                     isAuthorized: { true }, bodySent: asks ? { tell.yield() } : nil)
+                                     isAuthorized: { true }, bodySent: asks ? tells : nil)
         tell.finish()
         #expect(await moments.reduce(0) { count, _ in count + 1 } == (asks ? 1 : 0))
         #expect(await told.values.count == (asks ? 1 : 0))
