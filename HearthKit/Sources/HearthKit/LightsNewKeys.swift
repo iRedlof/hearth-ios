@@ -20,7 +20,7 @@ public struct LightsNewKeys: Codable, Equatable, Sendable {
         }
         let waits = Dictionary(waiting, uniquingKeysWith: { first, _ in first })
         let changed = panel.tiles.filter { tile in
-            tile.live && waits[tile.id] == nil && last?.waits[tile.id].map { $0 != tile.turnOn } == true
+            tile.live && waits[tile.id] == nil && last?.waits[tile.id] != nil
         }
         let kept = (last?.since ?? [:]).filter { waits[$0.key] == nil && widgetKeyIsNew(since: $0.value, tapped: now) }
         let since = kept.merging(changed.map { ($0.id, now) }) { _, new in new }

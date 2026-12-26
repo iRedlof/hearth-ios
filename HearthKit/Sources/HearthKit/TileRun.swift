@@ -376,7 +376,7 @@ public struct TileRunStore: Sendable {
             if !waited { note(run, at: now) { $0.waitDrawn = ($0.waitDrawn ?? []) + [place] } }
             return run
         }
-        guard waited, on == run.turnOn, !run.waitIsOld(now) else { return run }
+        guard waited, !run.waitIsOld(now) else { return run }
         var drawn = run
         drawn.newKeySince = run.newKeyDrawn?[place] ?? now
         if run.newKeyDrawn?[place] == nil {
