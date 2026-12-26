@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The exact Home Assistant Jinja template the car widget renders (`POST /api/template`).
 /// Auto-discovers the Tesla integration's entity prefix and returns a compact JSON of raw states.
@@ -61,6 +62,16 @@ let carUnknownStates: Set<String> = ["unknown", "unavailable", "none", ""]
 
 /// ISO-8601 with offset, tolerating fractional seconds of any precision (HA emits microseconds).
 func parseOffsetDateTime(_ raw: String?) -> Date? {
+    /// Made once, because making one waits for a lock all threads share, and every reading's time comes through here (QA-516).
+    /// Behind a lock of their own, because Apple doesn't say that this class may be used from several threads at once.
+    enum Once {
+        static let formatters = OSAllocatedUnfairLock(uncheckedState: {
+            let fractional = ISO8601DateFormatter(), whole = ISO8601DateFormatter()
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            whole.formatOptions = [.withInternetDateTime]
+            return (fractional: fractional, whole: whole)
+        }())
+    }
     guard var str = raw, !str.isEmpty else { return nil }
     // Normalise fractional seconds to <=3 digits (ISO8601DateFormatter expects milliseconds).
     if let dot = str.firstIndex(of: ".") {
@@ -70,11 +81,8 @@ func parseOffsetDateTime(_ raw: String?) -> Date? {
             if frac.count > 3 { str.replaceSubrange(after..<tz, with: String(frac.prefix(3))) }
         }
     }
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let d = iso.date(from: str) { return d }
-    iso.formatOptions = [.withInternetDateTime]
-    return iso.date(from: str)
+    let text = str
+    return Once.formatters.withLockUnchecked { $0.fractional.date(from: text) ?? $0.whole.date(from: text) }
 }
 
 private func roundedInt(_ d: Double) -> Int { Int(d.rounded()) }
