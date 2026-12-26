@@ -58,11 +58,11 @@ enum AlarmLiveSnapshot {
     }
 
     /// A key in `place` was tapped: kept for the next tap there. When the one before it was; nil: not known,
-    /// a failed write too, and then Disarm and Stop go through.
+    /// a failed write too, and then Disarm and Stop go through. `checks`: "Check again", after which Arm is held (QA-532).
     @discardableResult
-    static func noteTap(in place: AlarmKeyPlace, at tapped: Date) -> Date? {
+    static func noteTap(in place: AlarmKeyPlace, at tapped: Date, checks: Bool = false) -> Date? {
         guard let store = HaConfigStore.store else { return nil }
-        do { return try store.noteAlarmTap(in: place, at: tapped) } catch {
+        do { return try store.noteAlarmTap(in: place, at: tapped, checks: checks) } catch {
             logger.error("Tap's time not kept: \(error.localizedDescription, privacy: .public)")
             return nil
         }

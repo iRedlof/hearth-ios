@@ -913,12 +913,13 @@ public struct HaStateStore: Sendable {
     }
 
     /// A key in `place` on the Alarm card was tapped, whatever comes of it. The tap before it there, for
-    /// `AlarmDrawnKeys.refuses`; nil: none known.
+    /// `AlarmDrawnKeys.refuses`; nil: none known. `checks`: the card's "Check again", which only reads.
     public func noteAlarmTap(in place: AlarmKeyPlace, at tapped: Date, checks: Bool = false) throws -> Date? {
         try locked {
             var stored = try read()
             let before = stored.alarmTaps?[place.rawValue]
             stored.alarmTaps = (stored.alarmTaps ?? [:]).merging([place.rawValue: tapped]) { $1 }
+            if checks, place == .panel { stored.drawnKeys = stored.drawnKeys?.checkTapped(at: tapped) }
             try write(stored)
             return before
         }

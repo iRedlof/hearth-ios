@@ -56,6 +56,10 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     static let armHoldsAfterTap: TimeInterval = 30
     /// While Arm is held the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let armHeldRedraws: [TimeInterval] = [2, 10, 30, 60, 120]
+
+    /// When the panel's "Check again" was last tapped, until an Arm begins: Arm that comes there within
+    /// `armHoldsAfterCheck` is held as after a Disarm, as an old "Check again" can stay on screen just the same.
+    private(set) var panelCheckedAt: Date?
     static let armHoldsAfterCheck: TimeInterval = 60
 
     public init() {}
@@ -74,6 +78,13 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
         return next
     }
 
+    /// The panel's "Check again" was tapped.
+    func checkTapped(at tapped: Date) -> AlarmDrawnKeys {
+        var next = self
+        next.panelCheckedAt = tapped
+        return next
+    }
+
     /// The keys after a timeline is handed over: `cards` in order, the first drawn at `now`.
     public func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmDrawnKeys {
         guard let first = cards.first else { return self }
@@ -88,6 +99,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
         var next = self
         next.ownArm = true
         next.ownArmAt = tapped
+        next.panelCheckedAt = nil     // its "Try again" isn't held
         next.later = later.map { Later(at: $0.at, keys: $0.keys, ownArm: true) }   // handed over before it
         return next
     }
@@ -153,6 +165,18 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
                     : Key(does: command, since: date, afterOwnArm: self.ownArm && command == AlarmAction.disarm.rawValue)
             })
         })
+        return next.heldAfterCheck(from: date)
+    }
+
+    /// Arm has just taken the place of a "Check again" that was tapped: held from `date`, with the same end as after a Disarm.
+    private func heldAfterCheck(from date: Date) -> AlarmDrawnKeys {
+        guard let checked = panelCheckedAt, (0...Self.armHoldsAfterCheck).contains(date.timeIntervalSince(checked)),
+              places[AlarmKeyPlace.panel.rawValue]?.contains(where: { AlarmAction(rawValue: $0.does)?.isArm == true && $0.since == date }) == true
+        else { return self }
+        var next = self
+        next.panelCheckedAt = nil
+        next.armHeldFrom = date
+        next.armHeldUntil = date.addingTimeInterval(Self.armHolds)
         return next
     }
 

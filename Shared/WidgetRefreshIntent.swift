@@ -26,7 +26,7 @@ struct WidgetRefreshIntent: AppIntent {
     }
 
     @MainActor private func change() async throws -> some IntentResult {
-        if let place = AlarmKeyPlace.tapped(place) { AlarmLiveSnapshot.noteTap(in: place, at: .now) }
+        if let place = AlarmKeyPlace.tapped(place) { AlarmLiveSnapshot.noteTap(in: place, at: .now, checks: true) }
         if kind == "com.rohit.hearth.chargepoint" {
             if CpSessionStore.fixtureReloadHandled() { return .result() }
             // The ChargePoint key is "Check now" (`CpWidgetRefreshKey`): in brain mode it asks the
