@@ -37,7 +37,9 @@ public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, dis
         }
         guard !Task.isCancelled else { return .unknown }
         let reading = try? await read()
-        last = armEnding(reading.flatMap { alarmObservation($0, entityID: entityID)?.state }, target: arm.target)
+        let panel = reading.flatMap { alarmObservation($0, entityID: entityID) }
+        last = armEnding(panel?.state, target: arm.target)
+        if armedAndOffAgain(panel, since: disarmedSince) { moved = true }
         switch last {
         case .armed, .otherMode, .triggered: return last
         case .stillArming: moved = true
@@ -83,8 +85,17 @@ public struct ArmPanelReadings: Sendable {
 
     public mutating func saw(_ panel: AlarmState?) {
         last = panel?.state
-        moved = moved || armMoved(last)
+        if disarmedSince == nil, panel?.state == "disarmed" { disarmedSince = panel?.lastChanged }
+        moved = moved || armMoved(last) || armedAndOffAgain(panel, since: disarmedSince)
     }
+}
+
+/// The panel is off, but not since `since`: it was something else between two readings, however far apart they were,
+/// as when iOS paused Hearth. Someone may have turned it off, so the Arm isn't sent again. Both times are Home
+/// Assistant's, so the phone's clock doesn't matter.
+func armedAndOffAgain(_ panel: AlarmState?, since: Date?) -> Bool {
+    guard panel?.state == "disarmed", let since, let now = panel?.lastChanged else { return false }
+    return now != since
 }
 
 /// The one alert an Arm's ending posts.
