@@ -413,7 +413,12 @@ struct ArmHandoffTests {
                 _ = try home.store.finishAlarmNotSent(expectedScope: Self.scope, operationID: id)
             }
             try home.draw(at: 0.3, handedOver: handedOver)
-            #expect(home.key(.panel) == "disarm" && home.cards.map(\.card.disarmDimmed) == [true, nil] && home.cards.last?.at == AlarmKeyHome.at(4))
+            // Dimmed on every card before 4 s and bright on every one from there, also on those QA-532 draws again.
+            #expect(home.card.disarmDimmed == true && home.cards.contains { $0.at == AlarmKeyHome.at(4) })
+            for entry in home.cards {
+                #expect(alarmKeyCommands(entry.card)["panel"]?.first == "disarm", "\(entry.at)")
+                #expect(entry.card.disarmDimmed == (entry.at < AlarmKeyHome.at(4) ? true : nil), "\(entry.at)")
+            }
             return home
         }
         let home = try unsent(), kept = try command(home)

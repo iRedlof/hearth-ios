@@ -109,10 +109,18 @@ struct OwnResultRedrawTests {
 
     // MARK: A passing error, which the store doesn't know
 
+    /// What the store says after an Arm that was refused. The home is kept until it is read: its store's folder goes with it.
+    private func afterARefusedArm() throws -> HaStoreSnapshot {
+        let home = try failed(false, .refused)
+        let context = try withExtendedLifetime(home) { try home.store.snapshot() }
+        #expect(try #require(context.alarmOperation).pending == false)
+        return context
+    }
+
     @Test("A passing error stays on every redraw, with the keys it leaves",
           arguments: ["Can't save readings · Refresh to retry", "Configuration changed · Refresh to check"])
     func passingError(words: String) throws {
-        let context = try failed(false, .refused).store.snapshot(), now = AlarmKeyHome.at(4)
+        let context = try afterARefusedArm(), now = AlarmKeyHome.at(4)
         let first = alarmStoredSnapshot(context, now: now, transientError: words)
         let cards = alarmWidgetCards(first, context, now: now).map(\.card)
         #expect(cards.count == 1 + Self.redraws.count)
@@ -121,7 +129,7 @@ struct OwnResultRedrawTests {
 
     @Test("A card that can't read the settings gets no redraw that would hide it")
     func noSettings() throws {
-        let context = try failed(false, .refused).store.snapshot(), now = AlarmKeyHome.at(4)
+        let context = try afterARefusedArm(), now = AlarmKeyHome.at(4)
         #expect(alarmWidgetCards(AlarmFetchResult(setup: true).snapshot(now: now), context, now: now).count == 1)
     }
 }
