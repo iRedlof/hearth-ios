@@ -213,6 +213,25 @@ struct CpLiveOutcomeTests {
         }
     }
 
+    @Test("A done the brain takes back is drawn as failed, with Try again; another command's changes nothing",
+          arguments: [(CpConfirmKind.accept, "Couldn't accept"), (.snooze, "Couldn't snooze")])
+    func takenBackDoneIsDrawnAsFailed(_ kind: CpConfirmKind, _ title: String) throws {
+        let done = try Self.record(kind, on: Self.offer(), ends: .done), pushed = Self.offer(at: 6)
+        func drawn(_ corrected: CpBrainCorrection?) -> CpLiveContent {
+            cpLiveDrawn(pushed, stale: false, record: done, feedback: nil, corrected: corrected, now: Self.at(7))
+        }
+        let own = CpBrainCorrection(requestId: "r1", note: "It didn't take · Try again")
+        let failed = try #require(cpLiveFailedButtons(drawn(own)))
+        #expect(failed.title == title)
+        #expect(failed.token == "tok")
+        #expect(failed.buttons.map(\.title) == [cpConfirmTryAgainTitle, "Cancel"])
+        #expect(cpLiveRunShown(done, on: pushed, feedback: nil, corrected: own, now: Self.at(7)) == drawn(own))
+        let other = CpBrainCorrection(requestId: "r2", note: "It didn't take · Try again")
+        #expect(drawn(other) == pushed, "another command's correction")
+        #expect(drawn(nil) == pushed, "no correction: done draws the card")
+        #expect(cpLiveRunShown(done, on: pushed, feedback: nil, corrected: other, now: Self.at(7)) == nil)
+    }
+
     @Test("A tap held after a success draws the step again; without a tap a success draws nothing")
     func heldTapIsAnswered() throws {
         let done = try Self.record(.accept, on: Self.offer(), ends: .done), pushed = Self.offer(at: 6)
