@@ -82,8 +82,8 @@ enum AlarmActionRuntime {
         }
         let client = HaClient(config)
         let gone = LockedFlag()     // the Arm's request has gone out
-        let bodySent: (@Sendable () -> Void)? = armSent.map { tell in { gone.set(); tell() } }
-        let look: (@Sendable (Int) async throws -> Void)? = armSent == nil ? nil : { try await Task.sleep(for: .seconds(armCardLooks[$0])) }
+        let bodySent: (@Sendable () -> Void)? = armSent.map { tell -> (@Sendable () -> Void) in { @Sendable in gone.set(); tell() } }
+        let look: (@Sendable (Int) async throws -> Void)? = armSent == nil ? nil : { @Sendable (n: Int) async throws -> Void in try await Task.sleep(for: .seconds(armCardLooks[n])) }
         let seen = StepStateSeen()  // in the background a redraw counts against iOS's allowance: only for a new state, as Lock
         let panel = LockedState()   // what the panel read last, and whether it ever moved: then an Arm is never sent again
         let isCurrent: @Sendable () -> Bool = {

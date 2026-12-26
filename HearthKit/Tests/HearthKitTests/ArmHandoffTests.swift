@@ -503,7 +503,7 @@ struct ArmHandoffTests {
         #expect(runtime.contains("                arm.cancel()\n            }\n            return true\n"), "a later warning cancels the wait")
         #expect(runtime.contains("if armSent != nil, armEndedByCard(HaConfigStore.context(), scope: scope, operationID: operation.id) {"))
         #expect(runtime.contains("endsWhileArming: armSent != nil,") && runtime.contains("disarmedSince: first.disarmedSince,"))
-        #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell in { gone.set(); tell() } }"))
+        #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell -> (@Sendable () -> Void) in { @Sendable in gone.set(); tell() } }"))
         #expect(runtime.contains("if Task.isCancelled, gone.value {\n                do { try store.markLockSendUncertain("))
         #expect(runtime.components(separatedBy: "ArmHandoff.run").count == 2)
         #expect(runtime.contains("if armSent == nil || changed { await notify() }"), "no redraw for every look")
