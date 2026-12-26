@@ -31,11 +31,15 @@ enum AlarmActionRuntime {
         } handedOff: { arm in
             // Only from here on: before, iOS refusing the time would stop an Arm that hasn't been sent.
             let awake = CpProcessAwake(reason: "Arm command")
+            Task { _ = await arm.result; awake.end() }
+            guard await awake.granted() else {
+                logger.notice("arm: no extra time from iOS")   // the key's action waits for the end, as it always did
+                return false
+            }
             awake.onExpiry {
-                logger.notice("arm: iOS's time is over")   // at once if it gave none
+                logger.notice("arm: iOS's time is over")
                 arm.cancel()
             }
-            Task { _ = await arm.result; awake.end() }
             return true
         }
     }
