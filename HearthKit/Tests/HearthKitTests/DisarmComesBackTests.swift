@@ -120,7 +120,7 @@ struct DisarmComesBackTests {
             let again = try home.tap(.panel, at: 102)
             #expect(try again != nil && again != id && operation(home)?.pending == true, which)
             #expect(try home.tap(.panel, at: 104) == nil, "\(way) \(state): one tap, one Disarm")
-            await Task.yield()
+            await TakesTurns.stepAside()
         }
     }
 
@@ -196,7 +196,7 @@ struct DisarmComesBackTests {
             let again = try #require(try home.tap(.panel, at: 93), which)
             #expect(try again != id && operation(home)?.action == "disarm", which)
             #expect(try home.tap(.panel, at: 95) == nil, "\(action) \(uncertain) \(state): one tap, one Disarm")
-            await Task.yield()
+            await TakesTurns.stepAside()
         }
     }
 
@@ -222,7 +222,7 @@ struct DisarmComesBackTests {
             try home.editFile { $0 = after[0] }     // each from the same "disarming" card
             try plain.editFile { $0 = after[1] }
             try alike(next, at: 110, "\(way) disarming, then \(next)")
-            await Task.yield()
+            await TakesTurns.stepAside()
         }
     }
 
