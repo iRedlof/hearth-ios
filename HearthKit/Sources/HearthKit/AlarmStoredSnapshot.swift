@@ -36,14 +36,16 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
 
 /// The widget's cards from `now`: `first`, then the same record at each date it is drawn again. After this card's own
 /// Arm, Disarm is dimmed as long as it takes no tap, and drawn bright by an entry of its own. If iOS draws that one late,
-/// the dimmed key works all the same.
+/// the dimmed key works all the same. `handedOver`: when iOS gets the cards, after the read that began at `now`. Arm's hold
+/// counts from there in the store, so it is drawn bright by that end; the redraws in between count from `now`.
 public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date,
                              handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
     let bright = context.drawnKeys?.ownArmAt?.addingTimeInterval(AlarmDrawnKeys.ownArmHolds)
     // What the store will hold once this timeline is noted: the hold may only begin with it.
     let keys = (context.drawnKeys ?? AlarmDrawnKeys()).drawing([(at: now, card: first)], now: now)
+    let armHeldUntil = (context.drawnKeys ?? AlarmDrawnKeys()).drawing([(at: now, card: first)], now: max(handedOver ?? now, now)).armHeldUntil
     func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
-        if keys.holdsArm(at: date), card.actions.contains(where: \.isArm) {
+        if let from = keys.armHeldFrom, let armHeldUntil, from <= date, date < armHeldUntil, card.actions.contains(where: \.isArm) {
             var card = card
             card.armDimmed = true
             return card
@@ -56,7 +58,7 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
     }
     let start = dimming(first, at: now)
     var held: [Date] = []
-    if start.armDimmed == true, let from = keys.armHeldFrom, let until = keys.armHeldUntil {
+    if start.armDimmed == true, let from = keys.armHeldFrom, let until = armHeldUntil {
         held = AlarmDrawnKeys.armHeldRedraws.map(from.addingTimeInterval).filter { $0 > now && $0 < until } + [until]
     }
     let dates = Set(alarmProgressTimeline(context, now: now).redraws + held + (start.disarmDimmed == true ? [bright].compactMap { $0 } : []))

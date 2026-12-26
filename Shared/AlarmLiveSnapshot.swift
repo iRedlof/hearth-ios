@@ -42,10 +42,11 @@ enum AlarmLiveSnapshot {
 
     /// The card's entries from `now` while one of its steps runs or is held, each drawn from the
     /// same record at its own date (`alarmProgressTimeline`), and when to read again.
-    static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
+    /// `handedOver`: now, after the read that began at `now`.
+    static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now, handedOver: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
         guard let context = HaConfigStore.context() else { return ([(now, snapshot)], nil) }
         let timeline = alarmProgressTimeline(context, now: now)
-        return (alarmWidgetCards(snapshot, context, now: now).map { ($0.at, $0.card) }, timeline.reloadAt)
+        return (alarmWidgetCards(snapshot, context, now: now, handedOver: handedOver).map { ($0.at, $0.card) }, timeline.reloadAt)
     }
 
     /// This timeline is about to be drawn: a key that takes another's place waits a second (`AlarmDrawnKeys`).
