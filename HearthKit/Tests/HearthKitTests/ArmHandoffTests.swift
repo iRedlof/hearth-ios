@@ -500,6 +500,7 @@ struct ArmHandoffTests {
         let handed = try #require(runtime.range(of: "} handedOff: { arm in")), awake = try #require(runtime.range(of: "CpProcessAwake(reason: \"Arm command\")"))
         #expect(handed.upperBound < awake.lowerBound && runtime.contains("            Task { _ = await arm.result; awake.end() }\n            guard await awake.granted() else {"))
         #expect(runtime.contains("                return false\n            }\n            awake.onExpiry {\n"), "without extra time nothing is cancelled")
+        #expect(runtime.contains("                arm.cancel()\n            }\n            return true\n"), "a later warning cancels the wait")
         #expect(runtime.contains("if armSent != nil, armEndedByCard(HaConfigStore.context(), scope: scope, operationID: operation.id) {"))
         #expect(runtime.contains("endsWhileArming: armSent != nil,") && runtime.contains("disarmedSince: first.disarmedSince,"))
         #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell in { gone.set(); tell() } }"))
