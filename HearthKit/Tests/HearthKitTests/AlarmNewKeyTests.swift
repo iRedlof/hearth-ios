@@ -66,7 +66,9 @@ final class AlarmKeyHome {
     }
 
     /// A tap on "Check again" there: it reads the house, sends nothing, and is kept as that place's last tap.
-    func checkAgain(_ place: AlarmKeyPlace, at seconds: TimeInterval) throws { _ = try store.noteAlarmTap(in: place, at: Self.at(seconds)) }
+    func checkAgain(_ place: AlarmKeyPlace, at seconds: TimeInterval) throws {
+        _ = try store.noteAlarmTap(in: place, at: Self.at(seconds), checks: place == .panel)
+    }
 
     /// A tap on the header's ↻ (`WidgetRefreshIntent` without a place) or on the panel's Check again (with it).
     func refresh(named place: String, at seconds: TimeInterval) throws {

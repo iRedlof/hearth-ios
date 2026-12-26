@@ -914,7 +914,7 @@ public struct HaStateStore: Sendable {
 
     /// A key in `place` on the Alarm card was tapped, whatever comes of it. The tap before it there, for
     /// `AlarmDrawnKeys.refuses`; nil: none known.
-    public func noteAlarmTap(in place: AlarmKeyPlace, at tapped: Date) throws -> Date? {
+    public func noteAlarmTap(in place: AlarmKeyPlace, at tapped: Date, checks: Bool = false) throws -> Date? {
         try locked {
             var stored = try read()
             let before = stored.alarmTaps?[place.rawValue]

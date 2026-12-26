@@ -56,6 +56,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     static let armHoldsAfterTap: TimeInterval = 30
     /// While Arm is held the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let armHeldRedraws: [TimeInterval] = [2, 10, 30, 60, 120]
+    static let armHoldsAfterCheck: TimeInterval = 60
 
     public init() {}
 
