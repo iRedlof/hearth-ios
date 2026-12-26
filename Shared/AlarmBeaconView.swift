@@ -343,7 +343,10 @@ public struct AlarmBeaconView: View {
                     // Its send's delivery is unknown, or it never left: Check again re-reads only, never a second send.
                     GrownKey(intent: WidgetRefreshIntent(Self.kind, in: .panel)) { actionLabel(action) }
                 } else if action.needsConfirm {
-                    GrownKey(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
+                    // Only Disarm. Dimmed while it takes no tap yet, but always the key: the clock decides, not the picture.
+                    GrownKey(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) {
+                        actionLabel(action).opacity(snap.disarmDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
+                    }
                 } else {                    // Arm home / Arm away → in place
                     GrownKey(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
                 }
