@@ -329,28 +329,32 @@ struct TileRunTests {
     }
 
     @Test("Quick and Favourites count a script's rest from their own drawing, after their reads (QA-270)",
-          arguments: [("QuickProvider", "quickKind"), ("FavouritesProvider", "favouritesKind")])
-    func widgetsSayWhereTheyDraw(_ provider: String, kind: String) throws {
+          arguments: [("QuickProvider", "quickKind", ""), ("FavouritesProvider", "favouritesKind", ", showing: snap.shownOn")])
+    func widgetsSayWhereTheyDraw(_ provider: String, kind: String, shows: String) throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent("HearthWidgets/HearthWidgetBundle.swift"), encoding: .utf8)
         let start = try #require(text.range(of: "struct \(provider): TimelineProvider"))
         let rest = text[start.upperBound...], body = rest[..<(rest.range(of: "\nstruct ")?.lowerBound ?? rest.endIndex)]
         let timeline = try #require(body.range(of: "func getTimeline(in context: Context"))
-        for (part, family) in [(body[..<timeline.lowerBound], "nil"), (body[timeline.upperBound...], "family")] {
+        for (part, family) in [(body[..<timeline.lowerBound], "nil"), (body[timeline.upperBound...], "family" + shows)] {
             let read = try #require(part.range(of: ".fetch()")), now = try #require(part.range(of: "let now = Date()"))
             let runs = try #require(part.range(of: "kind: TileRunRuntime.\(kind), family: \(family), at: now)"))
             #expect(read.upperBound < now.lowerBound && now.upperBound < runs.lowerBound)
         }
     }
 
-    @Test("A switch has no wait: its redrawn tile can be tapped at once")
-    func switchHasNoWait() async throws {
+    /// Main's decision of 2026-12-26 (QA-535), as on the Lights card; until then a redrawn switch could be tapped at once.
+    @Test("A double tap on a switch sends one command, though its tile was redrawn; 1.5 s after the first tap it works again")
+    func switchDoubleTap() async throws {
         let store = self.store(), calls = FakeCalls()
         try await tap(store, plug, shown: "", calls: calls, at: t)
         let now = t.addingTimeInterval(1)
         #expect(tileRunLook(store.runs()[plug], on: true, now: now).readings.isEmpty)
         try await tap(store, plug, turnOn: false, shown: token(store, plug, on: true, now: now), calls: calls, at: now)
+        #expect(calls.count == 1)
+        let later = t.addingTimeInterval(1.6)
+        try await tap(store, plug, turnOn: false, shown: token(store, plug, on: true, now: later), calls: calls, at: later)
         #expect(calls.count == 2)
         #expect(store.runs()[plug]?.turnOn == false)
     }

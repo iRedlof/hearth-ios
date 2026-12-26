@@ -132,8 +132,14 @@ public struct LightsPageState: Codable, Equatable, Sendable {
     public let page: Int
     public let onSignature: String
     public let hold: LightsOrderHold?
-    public init(page: Int, onSignature: String, hold: LightsOrderHold? = nil) {
-        self.page = page; self.onSignature = onSignature; self.hold = hold
+    /// The waits it shows and the keys that took their places (QA-535); nil: neither.
+    public let newKeys: LightsNewKeys?
+    public init(page: Int, onSignature: String, hold: LightsOrderHold? = nil, newKeys: LightsNewKeys? = nil) {
+        self.page = page; self.onSignature = onSignature; self.hold = hold; self.newKeys = newKeys
+    }
+
+    func with(newKeys: LightsNewKeys?) -> LightsPageState {
+        LightsPageState(page: page, onSignature: onSignature, hold: hold, newKeys: newKeys)
     }
 }
 
