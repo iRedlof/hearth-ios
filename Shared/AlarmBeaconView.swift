@@ -348,7 +348,10 @@ public struct AlarmBeaconView: View {
                         actionLabel(action).opacity(snap.disarmDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
                     }
                 } else {                    // Arm home / Arm away → in place
-                    GrownKey(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
+                    // Dimmed while Arm is held after a Disarm (QA-532), but always the key: a tap asks for a new picture.
+                    GrownKey(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) {
+                        actionLabel(action, held: snap.armDimmed == true)
+                    }
                 }
             }
         }
@@ -359,13 +362,14 @@ public struct AlarmBeaconView: View {
     /// first, then shrinks the label; it is never cut ("Arm ho…").
     ///
     /// The pressed key reads "Working…" while its action runs, then "Try again" in amber if it failed.
-    private func actionLabel(_ action: AlarmAction) -> some View {
+    private func actionLabel(_ action: AlarmAction, held: Bool = false) -> some View {
         let title = snap.alarmKeyTitle(for: action.rawValue)
         let style: BeaconKeyStyle = action == .disarm ? .primary : .plain
         // Amber on the dark chip; the bright Disarm key keeps its own ink, which amber can't sit on.
         return BeaconPanelKey(title: title ?? action.label, icon: armIcon(action), style: style,
                               tint: snap.operationFailed && title != nil && style == .plain ? attention : nil)
-            .accessibilityLabel(title.map { "\($0): \(action.label)" } ?? action.label)
+            .opacity(held ? PanelMetrics.keyPendingOpacity : 1)
+            .accessibilityLabel((title.map { "\($0): \(action.label)" } ?? action.label) + (held ? ", unavailable" : ""))
     }
 
     private static let doorButtonHeight = CGFloat(AlarmSingleDoorKeyMetrics.keyHeight)

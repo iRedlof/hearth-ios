@@ -114,8 +114,7 @@ struct AlarmNewKeyTests {
         Turn(place: .door, entity: AlarmKeyHome.lock, old: "unlocked", live: "locked", first: "lock", second: "unlock"),
         Turn(place: .door, entity: AlarmKeyHome.lock, old: "locked", live: "unlocked", first: "unlock", second: "lock"),
         Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_home", first: "armHome", second: "disarm"),
-        Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_away", first: "armHome", second: "disarm"),
-        Turn(place: .panel, entity: AlarmKeyHome.panel, old: "armed_home", live: "disarmed", first: "disarm", second: "armHome")]
+        Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_away", first: "armHome", second: "disarm")]
 
     /// Refused, with nothing changed in the store but the time of the tap.
     private func refused(_ home: AlarmKeyHome, _ place: AlarmKeyPlace, _ index: Int = 0, at seconds: TimeInterval) throws -> Bool {

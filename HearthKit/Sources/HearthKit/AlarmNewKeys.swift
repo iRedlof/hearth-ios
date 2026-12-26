@@ -43,12 +43,35 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     /// would land on it (QA-462).
     static let ownArmHolds: TimeInterval = 4
 
-    /// QA-532: names only, nothing uses them yet.
+    /// Disarm was the last key in the panel's place that sent something: an Arm that comes there takes its place, also
+    /// after "Working…" or a card without a reading. Optional, as files from before QA-532 have none.
+    private(set) var disarmStood: Bool?
+    /// Arm took Disarm's place then, and takes no tap until `armHeldUntil` (QA-532): iOS can keep the old card on screen
+    /// while a tap already goes to the new one, and nothing tells Hearth when the new one is drawn.
+    private(set) var armHeldFrom: Date?
+    private(set) var armHeldUntil: Date?
+    /// Old cards were seen for 50 s, with no known end.
     static let armHolds: TimeInterval = 180
+    /// At least so long after a tap that was held.
     static let armHoldsAfterTap: TimeInterval = 30
+    /// While Arm is held the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let armHeldRedraws: [TimeInterval] = [2, 10, 30, 60, 120]
 
     public init() {}
+
+    /// Whether Arm takes no tap at `date`. Before it began (the clock was set back) it never blocks.
+    func holdsArm(at date: Date) -> Bool {
+        guard let from = armHeldFrom, let until = armHeldUntil else { return false }
+        return from <= date && date < until
+    }
+
+    /// After a tap at `tapped` that was held.
+    func armTapHeld(at tapped: Date) -> AlarmDrawnKeys {
+        var next = at(tapped)       // it may have begun with a planned entry
+        guard next.holdsArm(at: tapped), let until = next.armHeldUntil else { return self }
+        next.armHeldUntil = max(until, tapped.addingTimeInterval(Self.armHoldsAfterTap))
+        return next
+    }
 
     /// The keys after a timeline is handed over: `cards` in order, the first drawn at `now`.
     public func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmDrawnKeys {
@@ -90,6 +113,7 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     public func refuses(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?, goingOff: Bool) -> Bool {
         if action == AlarmAction.disarm.rawValue, !goingOff, let arm = ownArmAt,
            (0..<Self.ownArmHolds).contains(tapped.timeIntervalSince(arm)) { return true }
+        if place == .panel, AlarmAction(rawValue: action)?.isArm == true, at(tapped).holdsArm(at: tapped) { return true }
         guard let key = newKey(action, in: place, tapped: tapped) else { return false }
         if action == AlarmAction.disarm.rawValue {
             if goingOff { return false }
@@ -109,6 +133,15 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     private func showing(_ keys: [String: [String]], ownArm: Bool, from date: Date) -> AlarmDrawnKeys {
         var next = self
         next.ownArm = ownArm
+        let panel = (keys[AlarmKeyPlace.panel.rawValue] ?? []).compactMap(AlarmAction.init(rawValue:))
+        // The keys themselves too: a file from before QA-532 knows only those.
+        let stood = disarmStood == true || places[AlarmKeyPlace.panel.rawValue]?.contains { $0.does == AlarmAction.disarm.rawValue } == true
+        next.disarmStood = panel.contains(.disarm) || stood ? true : nil
+        if stood, !panel.contains(.disarm), panel.contains(where: \.isArm) {
+            next.disarmStood = nil
+            next.armHeldFrom = date
+            next.armHeldUntil = date.addingTimeInterval(Self.armHolds)
+        }
         next.places = Dictionary(uniqueKeysWithValues: keys.map { place, commands in
             guard let old = places[place] else { return (place, commands.map { Key(does: $0, since: nil) }) }
             return (place, commands.enumerated().map { index, command in

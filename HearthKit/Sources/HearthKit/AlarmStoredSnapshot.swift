@@ -39,7 +39,14 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
 /// the dimmed key works all the same.
 public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date) -> [(at: Date, card: AlarmSnapshot)] {
     let bright = context.drawnKeys?.ownArmAt?.addingTimeInterval(AlarmDrawnKeys.ownArmHolds)
+    // What the store will hold once this timeline is noted: the hold may only begin with it.
+    let keys = (context.drawnKeys ?? AlarmDrawnKeys()).drawing([(at: now, card: first)], now: now)
     func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
+        if keys.holdsArm(at: date), card.actions.contains(where: \.isArm) {
+            var card = card
+            card.armDimmed = true
+            return card
+        }
         guard let bright, let tapped = context.drawnKeys?.ownArmAt, tapped <= date, date < bright, card.actions.contains(.disarm),
               !alarmGoingOff(context.config.flatMap { context.readings[$0.entityId] }) else { return card }
         var card = card
@@ -47,7 +54,11 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
         return card
     }
     let start = dimming(first, at: now)
-    let dates = Set(alarmProgressTimeline(context, now: now).redraws + (start.disarmDimmed == true ? [bright].compactMap { $0 } : []))
+    var held: [Date] = []
+    if start.armDimmed == true, let from = keys.armHeldFrom, let until = keys.armHeldUntil {
+        held = AlarmDrawnKeys.armHeldRedraws.map(from.addingTimeInterval).filter { $0 > now && $0 < until } + [until]
+    }
+    let dates = Set(alarmProgressTimeline(context, now: now).redraws + held + (start.disarmDimmed == true ? [bright].compactMap { $0 } : []))
     return [(at: now, card: start)] + dates.sorted().map { (at: $0, card: dimming(alarmStoredSnapshot(context, now: $0), at: $0)) }
 }
 

@@ -827,7 +827,15 @@ public struct HaStateStore: Sendable {
             // The key has just replaced another under the finger (QA-269, QA-273).
             let place: AlarmKeyPlace = LockAction(rawValue: action) == nil ? .panel : .door
             if stored.drawnKeys?.refuses(action, in: place, tapped: tappedAt ?? now, lastTap: lastTap,
-                                         goingOff: alarmGoingOff(stored.readings[config.entityId])) == true { return nil }
+                                         goingOff: alarmGoingOff(stored.readings[config.entityId])) == true {
+                // A held Arm waits on from this tap; iOS draws the card again once the tap's action returns.
+                if AlarmAction(rawValue: action)?.isArm == true, let held = stored.drawnKeys?.armTapHeld(at: tappedAt ?? now),
+                   held != stored.drawnKeys {
+                    stored.drawnKeys = held
+                    try write(stored)
+                }
+                return nil
+            }
             if jammedRetry {
                 guard action == LockAction.unlock.rawValue,
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
