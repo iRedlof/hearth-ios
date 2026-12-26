@@ -329,15 +329,15 @@ struct TileRunTests {
     }
 
     @Test("Quick and Favourites count a script's rest from their own drawing, after their reads (QA-270)",
-          arguments: [("QuickProvider", "quickKind"), ("FavouritesProvider", "favouritesKind")])
-    func widgetsSayWhereTheyDraw(_ provider: String, kind: String) throws {
+          arguments: [("QuickProvider", "quickKind", ""), ("FavouritesProvider", "favouritesKind", ", showing: snap.shownOn")])
+    func widgetsSayWhereTheyDraw(_ provider: String, kind: String, shows: String) throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent("HearthWidgets/HearthWidgetBundle.swift"), encoding: .utf8)
         let start = try #require(text.range(of: "struct \(provider): TimelineProvider"))
         let rest = text[start.upperBound...], body = rest[..<(rest.range(of: "\nstruct ")?.lowerBound ?? rest.endIndex)]
         let timeline = try #require(body.range(of: "func getTimeline(in context: Context"))
-        for (part, family) in [(body[..<timeline.lowerBound], "nil"), (body[timeline.upperBound...], "family")] {
+        for (part, family) in [(body[..<timeline.lowerBound], "nil"), (body[timeline.upperBound...], "family" + shows)] {
             let read = try #require(part.range(of: ".fetch()")), now = try #require(part.range(of: "let now = Date()"))
             let runs = try #require(part.range(of: "kind: TileRunRuntime.\(kind), family: \(family), at: now)"))
             #expect(read.upperBound < now.lowerBound && now.upperBound < runs.lowerBound)
