@@ -425,8 +425,9 @@ struct ArmHandoffTests {
           arguments: [0, 1], ["arming", "armed"])
     func dimmed(index: Int, state: String) throws {
         let (home, _, _) = try armed(index, state == "arming" ? state : ["armed_home", "armed_away"][index], over: 0.9, drawn: 1)
-        #expect(home.cards.map(\.at) == [AlarmKeyHome.at(1), AlarmKeyHome.at(4)])
-        #expect(home.cards.map(\.card.disarmDimmed) == [true, nil])
+        // The others are the redraws after this card's own Arm (QA-532).
+        #expect(home.cards.map(\.at) == ([1, 3, 4, 11, 31, 61] + (state == "arming" ? [] : [121])).map(AlarmKeyHome.at))
+        #expect(home.cards.map(\.card.disarmDimmed) == [true, true] + home.cards.dropFirst(2).map { _ in nil })
         #expect(home.cards.allSatisfy { alarmKeyCommands($0.card)["panel"] == ["disarm"] && !$0.card.commandPending }, "the same live key in both")
         #expect(home.card.alarmKeyTitle(for: "disarm") == nil, "VoiceOver reads plain Disarm")
         #expect(try home.tap(.panel, at: 3.9) == nil)
@@ -442,7 +443,7 @@ struct ArmHandoffTests {
         #expect(home.card.disarmDimmed == true)
         home.set(Self.panel, "triggered")
         try home.draw(at: 1.3)
-        #expect(home.cards.count == 1 && home.card.disarmDimmed == nil)
+        #expect(home.cards.allSatisfy { $0.card.disarmDimmed == nil && alarmKeyCommands($0.card)["panel"] == ["disarm"] })
         #expect(try home.tap(.panel, at: 1.4) != nil)
     }
 
