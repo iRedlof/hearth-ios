@@ -37,6 +37,7 @@ struct BeaconFreshness: View {
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.panelSize) private var panelSize
+    @Environment(\.drawsKeysOnly) private var drawsKeysOnly
     /// Nil when there is no check time to print (not set up, never read): never "Checked —".
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
 
@@ -55,7 +56,9 @@ struct BeaconFreshness: View {
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))
                 // No waiting look, on any card: iOS gives a tap on it to a key close by (QA-370).
             }
-            if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {
+            if drawsKeysOnly {
+                refreshLabel
+            } else if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {
                 // ChargePoint's refresh runs in the app's process, so it can update the Live Activity.
                 Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)
             } else if interactionsEnabled && (kind != "com.rohit.hearth.thermostat" || thermostatSelection != nil) {

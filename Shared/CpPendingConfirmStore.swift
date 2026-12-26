@@ -104,8 +104,8 @@ enum CpPendingConfirmStore {
                        requestIds: [String] = [CpBrainCommandRequest.newRequestId()],
                        keepsStep: Bool = true) -> CpPendingConfirmOutcome {
         let outcome = book.answer(surface, token: token, answer: answer, now: now, shownOrigin: shownOrigin,
-                                  feedback: CpBrainCommands.latestFeedback(), runId: runId, requestIds: requestIds,
-                                  keepsStep: keepsStep)
+                                  feedback: CpBrainCommands.latestFeedback(), corrected: CpBrainViewCache.current()?.corrected,
+                                  runId: runId, requestIds: requestIds, keepsStep: keepsStep)
         logger.notice("\(surface.rawValue, privacy: .public) confirm answer \(answer.wire, privacy: .public): \(logWord(outcome), privacy: .public)")
         return outcome
     }
