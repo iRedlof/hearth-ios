@@ -96,12 +96,25 @@ enum AlarmParityInputs {
         }
         // An empty scope/revision renders the production controls as inert native labels.
         #if DEBUG
+        result = held(result)
         if ProcessInfo.processInfo.arguments.contains("-parityKeyOrigins") { return withOrigins(result) }
         #endif
         return result
     }
 
     #if DEBUG
+    /// `-parityHeldArm 12` or `24`: the Arm keys held after a Disarm (QA-532), with the longest time in that clock.
+    /// `-parityNoHouse YES`: without the rail's table of house doors.
+    private static func held(_ snapshot: AlarmSnapshot) -> AlarmSnapshot {
+        var card = snapshot
+        if UserDefaults.standard.bool(forKey: "parityNoHouse") { card.house = nil }
+        guard let clock = UserDefaults.standard.string(forKey: "parityHeldArm"), card.actions.contains(where: \.isArm) else { return card }
+        card.armDimmed = true
+        card.armFrom = HearthTimeFormatter.shortTime(ISO8601DateFormatter().date(from: "2026-10-21T19:44:00Z")!,
+                                                     locale: Locale(identifier: clock == "24" ? "en_GB" : "en_US"), timeZone: zone)
+        return card
+    }
+
     /// `-parityKeyOrigins`: the card's keys as the Home Screen has them, real Buttons and not labels, so a
     /// render or a frame check covers what ships. The in-app parity screen takes no taps, and the scope names
     /// no account, so nothing could be sent.
