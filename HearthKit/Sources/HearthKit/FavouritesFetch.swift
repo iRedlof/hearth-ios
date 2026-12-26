@@ -14,6 +14,12 @@ public struct FavSnapshot: Sendable, Equatable {
     /// What the card drew before: a tile that moved or came back takes no tap yet (`TileCardHistory`).
     public private(set) var history: TileCardHistory?
 
+    /// Whether each tile that reports is on, by id: what its key's command turns on (`TileRunStore.runs(of:drawnIn:showing:at:)`).
+    public var shownOn: [String: Bool] {
+        guard state != .failed else { return [:] }
+        return Dictionary(items.filter(\.available).map { ($0.id, $0.on) }, uniquingKeysWith: { first, _ in first })
+    }
+
     public func after(_ history: TileCardHistory) -> FavSnapshot {
         var next = self
         next.history = history
@@ -31,12 +37,12 @@ public struct FavSnapshot: Sendable, Equatable {
     public static let loading = FavSnapshot(items: [], checkedAt: "", state: .loading)
 
     public static let sample = FavSnapshot(items: [
-        Fav(id: "switch.coffee", name: "Coffee Maker", on: true),
-        Fav(id: "light.lamp", name: "Corner Lamp", on: false),
-        Fav(id: "fan.bedroom", name: "Bedroom Fan", on: true),
-        Fav(id: "input_boolean.guest", name: "Guest Mode", on: false),
-        Fav(id: "script.movie", name: "Movie Time", on: false),
-        Fav(id: "switch.patio", name: "Patio Lights", on: true),
+        Fav(id: "switch.sample-coffee", name: "Coffee Maker", on: true),
+        Fav(id: "light.sample-lamp", name: "Corner Lamp", on: false),
+        Fav(id: "fan.sample-bedroom", name: "Bedroom Fan", on: true),
+        Fav(id: "input_boolean.sample-guest", name: "Guest Mode", on: false),
+        Fav(id: "script.sample-movie", name: "Movie Time", on: false),
+        Fav(id: "switch.sample-patio", name: "Patio Lights", on: true),
     ], checkedAt: "9:41 AM")
 }
 

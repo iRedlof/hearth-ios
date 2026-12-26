@@ -10,6 +10,8 @@ final class AlarmKeyHome {
     private let url: URL
     private var states = [garage: "closed", lock: "locked", panel: "disarmed"]
     private(set) var card = AlarmSnapshot.sample
+    /// All cards of the last timeline handed over.
+    private(set) var cards: [(at: Date, card: AlarmSnapshot)] = []
 
     init() {
         url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -39,9 +41,9 @@ final class AlarmKeyHome {
                 failures: unreachable ? Dictionary(uniqueKeysWithValues: ids.map { ($0, "Can't reach home") }) : [:], checkedAt: now)
         }
         let context = try store.snapshot()
-        card = alarmStoredSnapshot(context, now: now)
-        let later = alarmProgressTimeline(context, now: now).redraws.map { (at: $0, card: alarmStoredSnapshot(context, now: $0)) }
-        try store.noteAlarmKeys([(at: now, card: card)] + later, now: Self.at(handedOver ?? seconds))
+        cards = alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now, handedOver: Self.at(handedOver ?? seconds))
+        card = cards[0].card
+        try store.noteAlarmKeys(cards, now: Self.at(handedOver ?? seconds))
     }
 
     /// What the key in `place` sends on the card as drawn; "" when it sends nothing.
@@ -64,7 +66,9 @@ final class AlarmKeyHome {
     }
 
     /// A tap on "Check again" there: it reads the house, sends nothing, and is kept as that place's last tap.
-    func checkAgain(_ place: AlarmKeyPlace, at seconds: TimeInterval) throws { _ = try store.noteAlarmTap(in: place, at: Self.at(seconds)) }
+    func checkAgain(_ place: AlarmKeyPlace, at seconds: TimeInterval) throws {
+        _ = try store.noteAlarmTap(in: place, at: Self.at(seconds), checks: place == .panel)
+    }
 
     /// A tap on the header's ↻ (`WidgetRefreshIntent` without a place) or on the panel's Check again (with it).
     func refresh(named place: String, at seconds: TimeInterval) throws {
@@ -112,8 +116,7 @@ struct AlarmNewKeyTests {
         Turn(place: .door, entity: AlarmKeyHome.lock, old: "unlocked", live: "locked", first: "lock", second: "unlock"),
         Turn(place: .door, entity: AlarmKeyHome.lock, old: "locked", live: "unlocked", first: "unlock", second: "lock"),
         Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_home", first: "armHome", second: "disarm"),
-        Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_away", first: "armHome", second: "disarm"),
-        Turn(place: .panel, entity: AlarmKeyHome.panel, old: "armed_home", live: "disarmed", first: "disarm", second: "armHome")]
+        Turn(place: .panel, entity: AlarmKeyHome.panel, old: "disarmed", live: "armed_away", first: "armHome", second: "disarm")]
 
     /// Refused, with nothing changed in the store but the time of the tap.
     private func refused(_ home: AlarmKeyHome, _ place: AlarmKeyPlace, _ index: Int = 0, at seconds: TimeInterval) throws -> Bool {
@@ -149,6 +152,9 @@ struct AlarmNewKeyTests {
           arguments: turns, [0, 0.4, 0.9, 1, 1.1])
     func unsentTap(turn: Turn, after: TimeInterval) throws {
         let home = try turned(turn, drawn: 0.25)
+        // Someone else has armed, so this Arm wasn't sent: Disarm waits for 4 s after the tap all the same (main, 2026-12-26).
+        // Who sees nothing happen taps again, and that tap would disarm a house someone else has armed.
+        if turn.first == "armHome", turn.second == "disarm" { return #expect(try refused(home, turn.place, at: 0.25 + after) == (0.25 + after < 4)) }
         #expect(try refused(home, turn.place, at: 0.25 + after) == ((turn.second == "stop" ? 0.25 + after : after) < 1))
     }
 
@@ -160,7 +166,8 @@ struct AlarmNewKeyTests {
             #expect(try !refused(home, turn.place, at: 4.7))
         } else {
             #expect(try refused(home, turn.place, at: 5))
-            #expect(try !refused(home, turn.place, at: 5.7))
+            // Disarm after an Arm that wasn't sent: 4 s after its tap at 3, as above.
+            #expect(try !refused(home, turn.place, at: turn.first == "armHome" && turn.second == "disarm" ? 7.1 : 5.7))
         }
     }
 

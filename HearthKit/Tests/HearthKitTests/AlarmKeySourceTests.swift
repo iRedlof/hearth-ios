@@ -82,7 +82,7 @@ struct AlarmKeySourceTests {
           #"!snap.commandPending && panelUnreachable"#,
           #"else"#,
           #"!hasOrigin || snap.commandPending || !snap.actions.contains(action)"#,
-          #"snap.operation?.sendUncertain == true || snap.operation?.notSent == true, snap.operation?.action == action.rawValue"#,
+          #"snap.operation?.onlyChecks == true, snap.operation?.action == action.rawValue"#,
           #"WidgetRefreshIntent"#,
           #"action.needsConfirm"#,
           #"AlarmGatedIntent"#,
@@ -128,7 +128,7 @@ struct AlarmKeySourceTests {
         #expect(try Self.member("struct DoorCheckAgainIntent", in: Self.source("Shared/DoorActionIntent.swift")).contains("noteTap(in: .garage, at: .now)"))
         let card = try Self.source("Shared/AlarmBeaconView.swift")
         #expect(card.components(separatedBy: "WidgetRefreshIntent(").count == card.components(separatedBy: "WidgetRefreshIntent(Self.kind, in: .panel)").count)
-        #expect(try Self.source("Shared/WidgetRefreshIntent.swift").contains("if let place = AlarmKeyPlace.tapped(place) { AlarmLiveSnapshot.noteTap(in: place, at: .now) }"))
+        #expect(try Self.source("Shared/WidgetRefreshIntent.swift").contains("if let place = AlarmKeyPlace.tapped(place) { AlarmLiveSnapshot.noteTap(in: place, at: .now, checks: true) }"))
         // The header's ↻ is somewhere else on the card.
         #expect(try !Self.source("Shared/BeaconFreshness.swift").contains("in: .panel"))
     }

@@ -60,7 +60,8 @@ enum CpBrainCommands {
         if earlier != nil { logger.notice("brain command \(request.word, privacy: .public) repeats the last one: looked for first") }
         let requestId = requestId ?? earlier ?? CpBrainCommandRequest.newRequestId()
         record("begin") {
-            try $0.begin(scope: context.scope, command: request.feedbackName, requestId: requestId, sent: sent, at: Date())
+            try $0.begin(scope: context.scope, command: request.feedbackName,
+                         requestId: requestId, sent: sent, at: Date(), before: CpBrainViewCache.current()?.state)
         }
         // The card shows it running: the intent's (or the app's) own reload.
         await CpWidgetOperation.reload(.intent)
@@ -158,6 +159,12 @@ enum CpBrainCommands {
             logger.notice("brain read settled the last command: \(after?.done == true ? "done" : after?.failure != nil ? "failed" : "running", privacy: .public)")
         }
     }
+
+    /// Try again was tapped on a Stop (`CpBrainCommandFeedbackStore.triesAgain`).
+    static func triesStopAgain(_ requestId: String) { record("again") { try $0.triesAgain(requestId: requestId) } }
+
+    /// A reading in hand: when it shows what the last command asked for, that command is no longer unanswered (QA-416).
+    static func note(_ reading: CpBrainViewRecord) { record("note") { try $0.note(reading) } }
 
     /// After the command's end: the brain's card read again, then every surface redrawn. Its reload
     /// is the phone's own wait's (`ownWait`): the draw it asks for may close a confirm step, and must

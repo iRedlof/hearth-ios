@@ -21,7 +21,8 @@ enum CpLiveSnapshot {
             // Morning commute arms Hearth Brain (Join + Auto), never the phone's own Auto; only from
             // a good read, and started without holding this fetch.
             if CommuteStore.enabled, brain.failure == nil { await startCommuteOnBrain(brain, now: nowParam ?? Date()) }
-            return (snapshot: CpBrainViewCache.card(brain), storeFailed: false, brain: Optional(brain))
+            let drawn = CpBrainViewCache.drawn(brain)
+            return (snapshot: drawn.card, storeFailed: false, brain: Optional(drawn.read))
         }, phone: {
             // The phone's Auto acts only on a kept verdict that says the phone runs ChargePoint:
             // never for an account the brain may own (no verdict yet, a probe backing off).

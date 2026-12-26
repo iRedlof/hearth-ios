@@ -42,11 +42,11 @@ enum AlarmLiveSnapshot {
 
     /// The card's entries from `now` while one of its steps runs or is held, each drawn from the
     /// same record at its own date (`alarmProgressTimeline`), and when to read again.
-    static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
+    /// `handedOver`: now, after the read that began at `now`.
+    static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now, handedOver: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
         guard let context = HaConfigStore.context() else { return ([(now, snapshot)], nil) }
         let timeline = alarmProgressTimeline(context, now: now)
-        let later = timeline.redraws.map { ($0, alarmStoredSnapshot(context, now: $0)) }
-        return ([(now, snapshot)] + later, timeline.reloadAt)
+        return (alarmWidgetCards(snapshot, context, now: now, handedOver: handedOver).map { ($0.at, $0.card) }, timeline.reloadAt)
     }
 
     /// This timeline is about to be drawn: a key that takes another's place waits a second (`AlarmDrawnKeys`).
@@ -58,11 +58,11 @@ enum AlarmLiveSnapshot {
     }
 
     /// A key in `place` was tapped: kept for the next tap there. When the one before it was; nil: not known,
-    /// a failed write too, and then Disarm and Stop go through.
+    /// a failed write too, and then Disarm and Stop go through. `checks`: "Check again", after which Arm is held (QA-532).
     @discardableResult
-    static func noteTap(in place: AlarmKeyPlace, at tapped: Date) -> Date? {
+    static func noteTap(in place: AlarmKeyPlace, at tapped: Date, checks: Bool = false) -> Date? {
         guard let store = HaConfigStore.store else { return nil }
-        do { return try store.noteAlarmTap(in: place, at: tapped) } catch {
+        do { return try store.noteAlarmTap(in: place, at: tapped, checks: checks) } catch {
             logger.error("Tap's time not kept: \(error.localizedDescription, privacy: .public)")
             return nil
         }
@@ -113,6 +113,13 @@ enum AlarmLiveSnapshot {
                 let json = try await client.stateJson(lock.entityID)
                 return try store.settleLockStep(expectedScope: context.scope, operationID: lock.id,
                     reading: HaStateReading(entityID: lock.entityID, json: json, checkedAt: .now), now: now)
+            }
+            // An Arm that was sent goes on in the background (`ArmHandoff`), where iOS may stop it.
+            if let arm = context.alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, arm.dispatchedAt != nil,
+               now.timeIntervalSince(arm.startedAt) >= settleAfter {
+                let json = try await client.stateJson(arm.entityID)
+                return try store.settleArm(expectedScope: context.scope, operationID: arm.id,
+                    reading: HaStateReading(entityID: arm.entityID, json: json, checkedAt: .now))
             }
         } catch {
             // Unreachable now: the step's deadline entry and the store's expiry still end it.

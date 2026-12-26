@@ -15,9 +15,9 @@ struct CpCardWidgetEntryTests {
     static func snap(_ s: CpState) -> CpSnapshot { cpSnapshot(s, email: "alex@example.com", checkedAt: "7:39 AM", now: now) }
 
     static func stage(_ s: CpState, sessionKw: Double? = nil, autoSnoozeFailed: Bool = false,
-                      signInLapsed: Bool = false) -> CpWidgetCardStage {
+                      signInLapsed: Bool = false, unanswered: Bool = false) -> CpWidgetCardStage {
         CpWidgetCardStage(state: s, sessionKw: sessionKw, autoSnoozeFailed: autoSnoozeFailed, signInLapsed: signInLapsed,
-                          keyOrigin: "o", brainMode: true)
+                          keyOrigin: "o", brainMode: true, unanswered: unanswered)
     }
 
     // MARK: The entry carries the stage
@@ -58,6 +58,39 @@ struct CpCardWidgetEntryTests {
                                                                                  minutes: 65, canStop: true))
         let widget = try #require(CpCardModel.widget(Self.snap(s), stage: Self.stage(s, sessionKw: 7.2), now: Self.now))
         #expect(widget.rail.sessionKw == 7.2)
+    }
+
+    /// QA-416: the line is on the drawn card, on one without a clock too (its snapshot's line is `sub`, which this card
+    /// doesn't draw), and on an excluded offer beside its warning. The keys stay.
+    @Test("After no answer every run card says so", arguments: [("CHARGING", "stop"), ("WAITING", "leave"), ("ACCEPT_PENDING", "snooze"), ("excluded", "leave")])
+    func unansweredIsDrawn(status: String, command: String) throws {
+        let excluded = status == "excluded"
+        let s = CpCardSurfaceParityTests.state(excluded ? "ACCEPT_PENDING" : status, charging: status == "CHARGING" ? Self.session : nil)
+        var snap = Self.snap(s)
+        if excluded { snap.offerExcluded = true }
+        #expect((snap.deadline == nil) == (command == "stop" || status == "WAITING"), "which cards have a clock")
+        for failure in [CpBrainCommandText.timeout, CP_ACTION_UNCERTAIN] {
+            let record = CpBrainCommandFeedback(scope: "s", command: command, requestId: "r", startedAt: Self.now, endedAt: Self.now,
+                                                failure: failure, done: false)
+            let plain = try #require(CpCardModel.widget(snap, stage: Self.stage(s), now: Self.now))
+            let stage = Self.stage(s, unanswered: record.isUnanswered(now: Self.now))
+            let card = try #require(CpCardModel.widget(record.applied(to: snap, now: Self.now), stage: stage, now: Self.now))
+            #expect(card.caption == CpCardCaption(text: cpCardNoAnswerCaption, warn: true), "\(status)")
+            #expect(card.keys.map(\.title) == plain.keys.map(\.title) && card.working == nil && card.body.warning == plain.body.warning)
+        }
+    }
+
+    /// The card asks its stage, never the words: with the flag it says so whatever the snapshot's line, without it the words alone don't.
+    @Test("No answer is told by the stage's flag, not by the snapshot's words")
+    func unansweredIsAFlag() throws {
+        let s = CpCardSurfaceParityTests.state("CHARGING", charging: Self.session)
+        var worded = Self.snap(s)
+        worded.sub = cpCardNoAnswerCaption
+        let says = try #require(CpCardModel.widget(Self.snap(s), stage: Self.stage(s, unanswered: true), now: Self.now))
+        let silent = try #require(CpCardModel.widget(worded, stage: Self.stage(s), now: Self.now))
+        let usual = try #require(CpCardModel.widget(Self.snap(s), stage: Self.stage(s), now: Self.now))
+        #expect(says.caption == CpCardCaption(text: cpCardNoAnswerCaption, warn: true))
+        #expect(silent.caption == usual.caption && usual.caption != says.caption)
     }
 
     // MARK: The header's freshness (BeaconPanelHeader's states)

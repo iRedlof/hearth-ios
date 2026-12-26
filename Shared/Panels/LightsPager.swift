@@ -4,11 +4,11 @@ import HearthKit
 
 /// The slim pager down the Lights widget's right edge: ▲, a dot per page (at most
 /// `lightsPagerMaxDots`, centred on the current one), ▼. Each key turns the page through
-/// `LightsPageIntent`, carrying the lit set the page was drawn under.
+/// `LightsPageIntent`, carrying the drawing it belongs to.
 struct LightsEdgePager: View {
     let page: Int
     let pageCount: Int
-    let onSignature: String
+    let drawn: LightsDrawn
     let slot: LightsSlot
     let ink: Color
 
@@ -37,7 +37,7 @@ struct LightsEdgePager: View {
 
     private func key(_ glyph: String, label: String, target: Int, enabled: Bool) -> some View {
         LightsPagerKey(glyph: glyph, label: label,
-                       intent: LightsPageIntent(size: slot.size, page: target, onSignature: onSignature),
+                       intent: LightsPageIntent(page: target, drawn: drawn.encoded),
                        enabled: enabled, size: slot.pagerKey, glyphSize: LightsMetrics.pagerGlyphSize * growth, ink: ink)
     }
 }

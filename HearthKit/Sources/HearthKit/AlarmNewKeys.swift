@@ -37,8 +37,53 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     private(set) var later: [Later] = []
     /// An Arm tapped on this card runs, as last drawn or since (`armStarted`): the next Disarm there follows it.
     private(set) var ownArm = false
+    /// When this card's last Arm was tapped.
+    private(set) var ownArmAt: Date?
+    /// So long after it Disarm takes no tap: it can be there after a second now, and a second tap meant for the Arm key
+    /// would land on it (QA-462).
+    static let ownArmHolds: TimeInterval = 4
+
+    /// Disarm was the last key in the panel's place that sent something: an Arm that comes there takes its place, also
+    /// after "Working…" or a card without a reading. Optional, as files from before QA-532 have none.
+    private(set) var disarmStood: Bool?
+    /// Arm took Disarm's place then, and takes no tap until `armHeldUntil` (QA-532): iOS can keep the old card on screen
+    /// while a tap already goes to the new one, and nothing tells Hearth when the new one is drawn.
+    private(set) var armHeldFrom: Date?
+    private(set) var armHeldUntil: Date?
+    /// Old cards were seen for 50 s, with no known end.
+    static let armHolds: TimeInterval = 180
+    /// At least so long after a tap that was held.
+    static let armHoldsAfterTap: TimeInterval = 30
+    /// While Arm is held the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
+    static let armHeldRedraws: [TimeInterval] = [2, 10, 30, 60, 120]
+
+    /// When the panel's "Check again" was last tapped, until an Arm begins: Arm that comes there within
+    /// `armHoldsAfterCheck` is held as after a Disarm, as an old "Check again" can stay on screen just the same.
+    private(set) var panelCheckedAt: Date?
+    static let armHoldsAfterCheck: TimeInterval = 60
 
     public init() {}
+
+    /// Whether Arm takes no tap at `date`. Before it began (the clock was set back) it never blocks.
+    func holdsArm(at date: Date) -> Bool {
+        guard let from = armHeldFrom, let until = armHeldUntil else { return false }
+        return from <= date && date < until
+    }
+
+    /// After a tap at `tapped` that was held.
+    func armTapHeld(at tapped: Date) -> AlarmDrawnKeys {
+        var next = at(tapped)       // it may have begun with a planned entry
+        guard next.holdsArm(at: tapped), let until = next.armHeldUntil else { return self }
+        next.armHeldUntil = max(until, tapped.addingTimeInterval(Self.armHoldsAfterTap))
+        return next
+    }
+
+    /// The panel's "Check again" was tapped.
+    func checkTapped(at tapped: Date) -> AlarmDrawnKeys {
+        var next = self
+        next.panelCheckedAt = tapped
+        return next
+    }
 
     /// The keys after a timeline is handed over: `cards` in order, the first drawn at `now`.
     public func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmDrawnKeys {
@@ -50,9 +95,11 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     }
 
     /// The store let an Arm of this card begin. Kept at once: "Working…" may never be drawn.
-    func armStarted() -> AlarmDrawnKeys {
+    func armStarted(at tapped: Date) -> AlarmDrawnKeys {
         var next = self
         next.ownArm = true
+        next.ownArmAt = tapped
+        next.panelCheckedAt = nil     // its "Try again" isn't held
         next.later = later.map { Later(at: $0.at, keys: $0.keys, ownArm: true) }   // handed over before it
         return next
     }
@@ -74,8 +121,12 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     /// Stop: someone may be waiting for those, so they refuse only when the same place was tapped less than
     /// a second before (`lastTap`, from `noteAlarmTap`). No such tap known, or a clock set back: they go through.
     /// Disarm after this card's own Arm refuses all the same: a tap on "Working…" isn't known, and nobody needs
-    /// it in that second. While the alarm is going off (`goingOff`) Disarm refuses nothing.
+    /// it in that second; nor before that Arm's tap is `ownArmHolds` old. While the alarm is going off (`goingOff`)
+    /// Disarm refuses nothing.
     public func refuses(_ action: String, in place: AlarmKeyPlace, tapped: Date, lastTap: Date?, goingOff: Bool) -> Bool {
+        if action == AlarmAction.disarm.rawValue, !goingOff, let arm = ownArmAt,
+           (0..<Self.ownArmHolds).contains(tapped.timeIntervalSince(arm)) { return true }
+        if place == .panel, AlarmAction(rawValue: action)?.isArm == true, at(tapped).holdsArm(at: tapped) { return true }
         guard let key = newKey(action, in: place, tapped: tapped) else { return false }
         if action == AlarmAction.disarm.rawValue {
             if goingOff { return false }
@@ -95,6 +146,15 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
     private func showing(_ keys: [String: [String]], ownArm: Bool, from date: Date) -> AlarmDrawnKeys {
         var next = self
         next.ownArm = ownArm
+        let panel = (keys[AlarmKeyPlace.panel.rawValue] ?? []).compactMap(AlarmAction.init(rawValue:))
+        // The keys themselves too: a file from before QA-532 knows only those.
+        let stood = disarmStood == true || places[AlarmKeyPlace.panel.rawValue]?.contains { $0.does == AlarmAction.disarm.rawValue } == true
+        next.disarmStood = panel.contains(.disarm) || stood ? true : nil
+        if stood, !panel.contains(.disarm), panel.contains(where: \.isArm) {
+            next.disarmStood = nil
+            next.armHeldFrom = date
+            next.armHeldUntil = date.addingTimeInterval(Self.armHolds)
+        }
         next.places = Dictionary(uniqueKeysWithValues: keys.map { place, commands in
             guard let old = places[place] else { return (place, commands.map { Key(does: $0, since: nil) }) }
             return (place, commands.enumerated().map { index, command in
@@ -105,6 +165,18 @@ public struct AlarmDrawnKeys: Codable, Sendable, Equatable {
                     : Key(does: command, since: date, afterOwnArm: self.ownArm && command == AlarmAction.disarm.rawValue)
             })
         })
+        return next.heldAfterCheck(from: date)
+    }
+
+    /// Arm has just taken the place of a "Check again" that was tapped: held from `date`, with the same end as after a Disarm.
+    private func heldAfterCheck(from date: Date) -> AlarmDrawnKeys {
+        guard let checked = panelCheckedAt, (0...Self.armHoldsAfterCheck).contains(date.timeIntervalSince(checked)),
+              places[AlarmKeyPlace.panel.rawValue]?.contains(where: { AlarmAction(rawValue: $0.does)?.isArm == true && $0.since == date }) == true
+        else { return self }
+        var next = self
+        next.panelCheckedAt = nil
+        next.armHeldFrom = date
+        next.armHeldUntil = date.addingTimeInterval(Self.armHolds)
         return next
     }
 
@@ -143,8 +215,7 @@ private func panelKeyCommands(_ card: AlarmSnapshot) -> [String] {
     let recovery = card.error.map { beaconNeedsSettings($0) || beaconNeedsSignIn($0) } == true
     guard !recovery, !card.actionSlots.isEmpty else { return [AlarmDrawnKeys.sendsNothing] }
     return card.actionSlots.map { action in
-        let checks = card.operation?.action == action.rawValue
-            && (card.operation?.sendUncertain == true || card.operation?.notSent == true)
+        let checks = card.operation?.action == action.rawValue && card.operation?.onlyChecks == true
         return card.commandPending || checks || !card.actions.contains(action) ? AlarmDrawnKeys.sendsNothing : action.rawValue
     }
 }

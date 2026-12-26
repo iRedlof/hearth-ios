@@ -232,6 +232,69 @@ struct CpConfirmSendingTests {
         #expect(book.records[.widget] == nil)
     }
 
+    /// QA-416: the brain sent it and ChargePoint never confirmed. Not known, so the step says no answer at once; but that
+    /// request is over at the brain, so Try again is a new one (the same id would only read the same end again).
+    @Test(arguments: [true, false])
+    func whenChargePointNeverConfirmedTheStepSaysNoAnswerAndTryAgainIsANewRequest(runSawIt: Bool) throws {
+        let book = MemoryBook()
+        try Self.answeredJoin(book)
+        let feedback = runSawIt ? nil : try Self.feedback(begun: 2.1, result: .failed(CP_ACTION_UNCERTAIN), ended: 8)
+        if runSawIt {
+            let end = cpConfirmSendEnd(result: .failed(CP_ACTION_UNCERTAIN))
+            book.book.finish(.widget, token: Self.token, runId: "run-1", end: end, now: Self.at(8))
+        }
+        let record = try #require(book.records[.widget])
+        #expect(cpPendingConfirmPhase(record, feedback: feedback, now: Self.at(9)) == .noAnswer)
+        #expect(book.book.answer(.widget, token: Self.token, answer: Self.join, now: Self.at(9), feedback: feedback, runId: "run-2",
+                                 requestIds: ["1a2b3c4d-0000-4000-8000-0000000000c2"]) == .send(.perform("join"), origin: Self.origin))
+        #expect(book.records[.widget]?.sending?.requestIds == ["1a2b3c4d-0000-4000-8000-0000000000c2"])
+    }
+
+    @Test func theLiveActivitysStepSaysNoAnswerWhenChargePointNeverConfirmed() throws {
+        let shown = try #require(cpLiveContent(CpCardSurfaceParityTests.state("ACCEPT_PENDING"), origin: "fixture", checkedAt: CpCardModelTests.now))
+        let until = CpCardModelTests.now.addingTimeInterval(300)
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "fixture", token: "t", until: until))
+        for (line, words) in [(CP_ACTION_UNCERTAIN, cpCardNoAnswerCaption), ("Offer expired", "Couldn't accept · try again")] {
+            let ended = try #require(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "t", until: until, line: line))
+            #expect(CpCardModel.live(ended, account: nil, now: CpCardModelTests.now).caption?.text == words)
+        }
+    }
+
+    /// QA-416: Stop, and Join + Auto as one request: a new id after an end ChargePoint never confirmed, the same after no answer.
+    @Test(arguments: [(CpConfirmKind.stop, CpConfirmAnswer.choose(.perform("stop"))), (.join, .choose(.setAuto(.join)))])
+    func tryAgainAfterAnUnconfirmedEndIsNewForStopAndJoinWithAuto(kind: CpConfirmKind, answer: CpConfirmAnswer) throws {
+        guard case .choose(let step) = answer else { return }
+        for (end, retry) in [(CpConfirmSendEnd.failed(CP_ACTION_UNCERTAIN), false), (.unsettled, true)] {
+            let book = MemoryBook()
+            book.records[.widget] = try CpPendingConfirmTests.open(kind)
+            #expect(book.book.answer(.widget, token: Self.token, answer: answer, now: Self.at(2), runId: "run-1",
+                                     requestIds: [Self.requestId]) == .send(step, origin: Self.origin))
+            book.book.finish(.widget, token: Self.token, runId: "run-1", end: end, now: Self.at(8))
+            let deadline = try #require(book.records[.widget]?.sending?.deadline)
+            let again = book.book.answer(.widget, token: Self.token, answer: answer, now: deadline, runId: "run-2", requestIds: ["new"])
+            #expect(again == (retry ? .retry(step, origin: Self.origin) : .send(step, origin: Self.origin)))
+            #expect(book.records[.widget]?.sending?.requestIds == [retry ? Self.requestId : "new"])
+        }
+    }
+
+    /// The written no-answer step stays as it is once stale and over a refresh of the same state; a new state replaces it.
+    @Test func theLiveActivitysWrittenNoAnswerStepStandsUntilTheStateChanges() throws {
+        let now = CpCardModelTests.now, until = now.addingTimeInterval(300)
+        let shown = try #require(cpLiveContent(CpCardSurfaceParityTests.state("ACCEPT_PENDING"), origin: "fixture", checkedAt: now))
+        let working = try #require(cpLiveWorkingContent(shown: shown, stored: nil, answer: "perform:accept", origin: "fixture", token: "t", until: until))
+        let ended = try #require(cpLiveFailedContent(shown: working, answer: "perform:accept", token: "t", until: until, line: CP_ACTION_UNCERTAIN))
+        for stale in [false, true] {
+            #expect(cpLiveDrawn(ended, stale: stale) == ended)
+        }
+        for at in [now.addingTimeInterval(20), until.addingTimeInterval(20)] {
+            let kept = cpLiveKeepingWorking(shown, over: ended, running: false, now: at)
+            #expect(kept.pendingStep == ended.pendingStep)
+            #expect(CpCardModel.live(kept, account: nil, now: now).caption?.text == cpCardNoAnswerCaption)
+        }
+        let held = try #require(cpLiveContent(CpCardSurfaceParityTests.state("PENDING_PLUG_IN"), origin: "fixture", checkedAt: now))
+        #expect(cpLiveKeepingWorking(held, over: ended, running: false, now: now).pendingStep == nil)
+    }
+
     @Test func tryAgainOnACardThatChangedSendsNothing() throws {
         let book = MemoryBook()
         try Self.answeredJoin(book)
@@ -489,6 +552,21 @@ struct CpConfirmFindingTests {
                                    corrected: mine) == .failed(note), "even before this phone saw it done")
         let other = CpBrainCorrection(requestId: "other", note: note)
         #expect(cpConfirmSendPhase(done, feedback: nil, now: start.addingTimeInterval(6), corrected: other) == .done)
+    }
+
+    /// QA-416: ChargePoint said yes, and only the brain's read afterwards failed. The step keeps saying what went through,
+    /// with nothing to tap, then the card; never "Couldn't join · try again".
+    @Test func aConfirmedCommandWhoseCheckFailedNeverSaysItFailed() {
+        let unread = CpBrainCorrection(requestId: "R1", note: "Couldn't confirm with ChargePoint · check the card")
+        let done = sending.done(at: start.addingTimeInterval(4))
+        for (run, ends) in [(done, start.addingTimeInterval(4 + cpConfirmFindingFor)),
+                            (sending, start.addingTimeInterval(cpConfirmWaitBound + cpConfirmFindingFor))] {
+            #expect(cpConfirmSendPhase(run, feedback: nil, now: start.addingTimeInterval(6), corrected: unread) == .finding)
+            #expect(cpConfirmFindingEnds(run) == ends, "the redraw that closes it is planned for then")
+            #expect(cpConfirmSendPhase(run, feedback: nil, now: ends, corrected: unread) == .done)
+        }
+        let other = CpBrainCorrection(requestId: "other", note: unread.note)
+        #expect(cpConfirmSendPhase(sending, feedback: nil, now: start.addingTimeInterval(6), corrected: other) == .loading)
     }
 
     @Test func theSnapshotCarriesTheCorrection() {

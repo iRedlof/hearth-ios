@@ -117,6 +117,9 @@ public enum CpBrainCommandText {
     public static let tooMany = "Too many requests — try again in a moment"
     public static let offerChanged = "The offer changed — check the card and try again"
     public static let timeout = "Hearth Brain didn’t answer — check the ChargePoint app"
+    /// Whether an end's line says that nobody knows how the command ended (QA-416): the brain didn't answer the phone, or
+    /// ChargePoint didn't confirm to the brain (its request row's note, the same constant). Any other line is a known failure.
+    static func isUnknownEnd(_ line: String) -> Bool { line == timeout || line == CP_ACTION_UNCERTAIN }
     /// A request the brain is still running when the phone stops waiting (`.stillRunning`).
     public static let stillWorking = "Still working…"
     /// A request the brain ended without saying why.
@@ -126,6 +129,8 @@ public enum CpBrainCommandText {
     public static let cardChanged = CpFeedback.detailsChanged.message
     /// Stop on a brain that has no `stop` yet (its snapshot's `capabilities.stop`).
     public static let stopUnavailable = "Update Hearth Brain to stop charging from here — use the ChargePoint app"
+    /// The brain's note on a Stop whose session is over or another one (its `ActionNotes.sessionChanged`), word for word.
+    static let sessionChanged = "The charging session changed — check again"
     /// Watch-only off without the owner's confirmation: never sent.
     public static let confirmFirst = "Confirm turning watch-only off first"
 

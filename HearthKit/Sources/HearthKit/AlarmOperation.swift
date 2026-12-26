@@ -40,7 +40,12 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     var seenArmed: Bool?
     /// Something else speaks for it, such as Goodnight's notice: it owes no safety alert any more.
     var alertOver: Bool?
+    /// A Disarm that got no answer or never left, and a later reading shows the alarm still on: its key sends again
+    /// (QA-500). Decided anew by each reading (`disarmShown`).
+    var stillOn: Bool?
     public var pending: Bool { error == nil }
+    /// Its key only reads ("Check again"): the command may have arrived, or it never left.
+    public var onlyChecks: Bool { !pending && (sendUncertain == true || notSent == true) && stillOn != true }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
         self.id = id; self.entityID = entityID; self.action = action
@@ -66,6 +71,27 @@ func armLeftPassed(_ operation: AlarmOperation, reading: HaStateReading?) -> Boo
           !["unknown", "unavailable"].contains(state) else { return false }
     return state != left
 }
+
+/// What a reading that began after a Disarm was over says about one with no answer, or never sent (QA-500).
+enum DisarmShown: Equatable { case off, stillOn }
+
+/// nil: nothing yet. "disarmed" isn't believed while an Arm of Hearth's own may still reach the panel.
+func disarmShown(_ operation: AlarmOperation, reading: HaStateReading?, hearthArm: HearthArm?) -> DisarmShown? {
+    guard !operation.pending, operation.action == AlarmAction.disarm.rawValue,
+          operation.sendUncertain == true || operation.notSent == true,
+          let reading, reading.checkedAt > operation.endedAt ?? operation.startedAt.addingTimeInterval(alarmCommandOver),
+          let state = alarmObservation(reading, entityID: operation.entityID)?.state else { return nil }
+    guard state == AlarmAction.disarm.target else { return actionsFor(state).contains(.disarm) ? .stillOn : nil }
+    return hearthArm?.entityID == operation.entityID && hearthArm?.mayLand(now: reading.checkedAt) == true ? nil : .off
+}
+
+/// The card's words while Disarm is back after one that may have been sent (main, 2026-12-25).
+private let disarmNoAnswerYet = "No answer yet"
+
+/// An alarm command stops by itself so long after its tap, and sends nothing any more.
+let alarmCommandLimit: TimeInterval = 90
+/// A record without its end, as TestFlight 101 wrote it: by then it was over, with the 10 s of its last request.
+private let alarmCommandOver = alarmCommandLimit + 10
 
 /// How a failed Arm ended after all, by a reading that began after it was sent: armed, as asked or another way, or
 /// still arming. nil: its words stand (QA-174).
@@ -117,14 +143,20 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         result.doorAction = nil
     } else if operation.notSent == true {
         // Never sent (its dispatch deadline): Check again, then the normal keys return.
-        result.commandFeedback = operation.error ?? alarmNotSentTitle(operation.action)
+        result.commandFeedback = operation.stillOn == true ? alarmNotSentTitle(operation.action)
+            : operation.error ?? alarmNotSentTitle(operation.action)
     } else if let left = operation.left {
         result.commandFeedback = armLeftWords(left, action: operation.action)
     } else if operation.sendUncertain == true {
         // Its send's delivery is unknown: it may have gone through; Check again, never Try again.
-        result.commandFeedback = alarmNoAnswer
+        // Beside the returned Disarm: a second one may meet the first.
+        result.commandFeedback = operation.stillOn == true && snapshot.actions.contains(.disarm) ? disarmNoAnswerYet : alarmNoAnswer
     } else {
         result.commandFeedback = alarmFailureWord(operation.action)
+    }
+    // Beside its own key again nothing says "Check again" or "Refresh to check", for VoiceOver neither.
+    if operation.stillOn == true {
+        result.commandError = result.commandFeedback == disarmNoAnswerYet ? "\(alarmNoAnswer) yet." : result.commandFeedback
     }
     return result
 }
@@ -259,7 +291,8 @@ extension AlarmSnapshot {
             }
         }
         if !operation.pending, operation.left != nil { return nil }
-        if !operation.pending, operation.sendUncertain == true || operation.notSent == true { return AlarmKeyText.checkAgain }
+        if operation.onlyChecks { return AlarmKeyText.checkAgain }
+        if operation.stillOn == true { return nil }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
 
@@ -272,6 +305,7 @@ extension AlarmSnapshot {
     public var railDetail: String {
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
         if operationFailed { return beaconRailDetail(commandFeedback ?? detail) }
+        if let armFromLine { return armFromLine }
         return alarmRailDroppingAnswer(alarmRailTimeLine(beaconRailDetail(detail)), answer: stateWord)
     }
 
@@ -289,7 +323,7 @@ extension AlarmSnapshot {
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
     /// else the failure in full or the alarm's own line.
     public var railDetailSpoken: String {
-        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? armFromLine ?? detail
     }
 
     private var houseDetailLines: [String]? {

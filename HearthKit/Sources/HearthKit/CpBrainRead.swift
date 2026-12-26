@@ -13,6 +13,9 @@ public enum CpBrainText {
     public static let brainNoLocation = "Choose a location on the Hearth Brain page first"
     /// The brain has no account for this install (409 `not-bound`): set it up in Settings.
     public static let notLinked = HaBrainText.notBound
+    /// The brain's note on a command ChargePoint confirmed when no read could then show the result
+    /// (`ReReadRetry.couldNotConfirm`, brain 0.3.14): the command itself went through. Matched exactly.
+    static let confirmedNotRead = "Couldn't confirm with ChargePoint · check the card"
     /// The rail's line on the last card when the brain can't be read (the phone's failed check).
     public static let unreachableLine = "No answer · Refresh to retry"
     public static let notAllowedLine = "Not allowed · Refresh to retry"
@@ -53,6 +56,9 @@ public struct CpBrainReadResult: Sendable, Equatable {
     /// facts beside the state (the session's power, a lapse, Auto's failed snooze) are this
     /// answer's, never a later write's (QA-73 PR 5, #278 review).
     public let record: CpBrainViewRecord?
+    /// The card drawn from this read says that nobody knows how the last command ended (QA-416): set where it is drawn,
+    /// from the same feedback (`CpBrainCard.unanswered`), so the entry's stage never reads it a second time.
+    public var unanswered = false
 
     public init(display: CpSnapshot, probe: HaBrainProbe, state: CpState?, failure: String?,
                 target: HaBrainTarget? = nil, canStop: Bool = false, stopTarget: HaBrainStopTarget? = nil,

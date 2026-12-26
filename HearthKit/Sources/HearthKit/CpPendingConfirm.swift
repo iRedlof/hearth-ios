@@ -198,13 +198,15 @@ public enum CpPendingConfirmOutcome: Equatable, Sendable {
 /// captured target (`shownOrigin`; nil: not checked), sends anything, and always to that target.
 public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfirmSurface, token: String,
                                    answer: CpConfirmAnswer, now: Date, shownOrigin: String? = nil,
-                                   feedback: CpBrainCommandFeedback? = nil) -> CpPendingConfirmOutcome {
+                                   feedback: CpBrainCommandFeedback? = nil,
+                                   corrected: CpBrainCorrection? = nil) -> CpPendingConfirmOutcome {
     guard let record, record.surface == surface, !token.isEmpty, record.token == token else { return .notCurrent }
-    guard cpPendingConfirmLive(record, now: now) else { return .expired }
+    guard cpPendingConfirmLive(record, now: now)
+        || cpLateTryIsTaken(record, answer: answer, feedback: feedback, now: now) else { return .expired }
     if let sending = record.sending {
         // A running choice ignores every tap; a failed one takes Try again (the same choice) or
         // Cancel; one the brain confirmed has closed.
-        let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now)
+        let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now, corrected: corrected)
         switch phase {
         case .loading, .finding: return .busy
         case .done: return .expired
@@ -218,8 +220,8 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
             if answer == .cancel { return .cancelled }
             guard answer.wire == sending.answer, case .choose(let step) = answer else { return .notCurrent }
             if let shownOrigin, shownOrigin != record.origin { return .cardChanged }
-            // A real failure is tried again as new requests; no answer as the same ones.
-            return phase == .noAnswer ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
+            // A real failure, or an end the brain itself couldn't confirm, is tried again as new requests; no answer as the same ones.
+            return phase == .noAnswer && !cpConfirmEndedUnconfirmed(sending, feedback: feedback) ? .retry(step, origin: record.origin) : .send(step, origin: record.origin)
         }
     }
     if case .choose = answer, now < record.answersFrom { return .tooSoon }
@@ -306,12 +308,12 @@ public struct CpPendingConfirmBook: Sendable {
     /// a retry keeps the run's own. `keepsStep` false (the phone's own ChargePoint, which has no
     /// brain row to wait on): a send closes the step, as before 2026-12-15.
     public func answer(_ surface: CpConfirmSurface, token: String, answer: CpConfirmAnswer, now: Date,
-                       shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil,
+                       shownOrigin: String? = nil, feedback: CpBrainCommandFeedback? = nil, corrected: CpBrainCorrection? = nil,
                        runId: String = UUID().uuidString, requestIds: [String] = [UUID().uuidString.lowercased()],
                        keepsStep: Bool = true) -> CpPendingConfirmOutcome {
         let record = load(surface)
         let outcome = cpPendingConfirmAnswer(record, surface: surface, token: token, answer: answer, now: now,
-                                             shownOrigin: shownOrigin, feedback: feedback)
+                                             shownOrigin: shownOrigin, feedback: feedback, corrected: corrected)
         if let sent = outcome.sends, let record, keepsStep {
             do { try save(record.sending(sent.step, runId: runId, requestIds: requestIds, now: now)) } catch { clear(surface) }
         } else if outcome.retries != nil, var record, let sending = record.sending {
