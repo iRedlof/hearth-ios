@@ -150,6 +150,16 @@ extension AlarmOperation {
 }
 
 extension HaStateStore {
+    /// Runs `cancel` unless an Arm's alert is still to come or a newer Arm may be putting its own up. The record stays locked
+    /// meanwhile, so one that begins now schedules its alert after that (QA-478). `cancel` only asks iOS and doesn't wait.
+    func ifNoArmAlertIsDue(besides operationID: String, _ cancel: () -> Void) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Void) in
+            let newer = state.alarmOperation.map { $0.id != operationID && $0.mayBeginFirstCheck(told: state.toldFailures?[$0.entityID]) } ?? false
+            if state.armCheck == nil, !newer { cancel() }
+            return (false, ())
+        }
+    }
+
     /// Before the first Arm is sent. false: it is over or replaced already.
     func beginFirstArmCheck(expectedScope: String, operationID: String, now: Date) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in

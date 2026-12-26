@@ -113,14 +113,29 @@ public func waitAtMost(_ limit: Duration, _ work: @escaping @Sendable () async -
     timer.cancel()
 }
 
+extension AlarmOperation {
+    /// A Lock whose check may still be saved: one that failed or wasn't answered still gets it, if iOS was slow.
+    /// `told`: the lock's last told failure.
+    func mayBeginLockCheck(told: ToldFailure?) -> Bool {
+        stepAction == .lock && alertOver != true && told?.operationID != id && (pending || (dispatchedAt != nil && outcome != .notSent))
+    }
+}
+
 extension HaStateStore {
+    /// As `ifNoArmAlertIsDue`, for a Lock's.
+    func ifNoLockAlertIsDue(besides operationID: String, _ cancel: () -> Void) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Void) in
+            let newer = state.alarmOperation.map { $0.id != operationID && $0.mayBeginLockCheck(told: state.toldFailures?[$0.entityID]) } ?? false
+            if state.lockCheck == nil, !newer { cancel() }
+            return (false, ())
+        }
+    }
+
     /// false: the Lock is over or replaced already. One that failed or wasn't answered still gets it, if iOS was slow.
     func beginLockCheck(expectedScope: String, operationID: String, name: String, now: Date) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
-                  operation.stepAction == .lock, operation.alertOver != true,
-                  state.toldFailures?[operation.entityID]?.operationID != operationID,
-                  operation.pending || (operation.dispatchedAt != nil && operation.outcome != .notSent) else { return (false, false) }
+                  operation.mayBeginLockCheck(told: state.toldFailures?[operation.entityID]) else { return (false, false) }
             state.lockCheck = LockSafetyCheck(operation, name: name, now: now)
             return (true, true)
         }.value

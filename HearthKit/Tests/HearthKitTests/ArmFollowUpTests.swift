@@ -89,7 +89,7 @@ struct ArmFollowUpTests {
     // MARK: Safety alerts off
 
     private static func notifier(_ seen: Seen, on: @escaping @Sendable () -> Bool) -> ArmSafetyNotifier {
-        ArmSafetyNotifier(schedule: { _, _ in seen.add("scheduled") }, post: { seen.add($0.title) }, cancelScheduled: { seen.add("cancelled") },
+        ArmSafetyNotifier(schedule: { _, _ in seen.add("scheduled") }, post: { seen.add($0.title); $1() }, cancelScheduled: { seen.add("cancelled") },
                           remove: { seen.add("removed") }, enabled: on, failed: { _ in seen.add("error") })
     }
 

@@ -78,18 +78,23 @@ enum HouseNotify {
 
     /// Shows `body` `seconds` from now (nil: at once), in place of any notification with this id.
     /// Returns once the system has it, so it comes even if this process ends right after. With notifications denied it
-    /// isn't handed over (`NoticeHandover`), and the one before goes.
-    static func replace(id: String, title: String, body: String, after seconds: TimeInterval?) async {
+    /// isn't handed over (`NoticeHandover`), and the one before goes. true: iOS took it.
+    /// Shown at once, it leaves one still to come waiting: that is the caller's to cancel (QA-478).
+    @discardableResult
+    static func replace(id: String, title: String, body: String, after seconds: TimeInterval?) async -> Bool {
+        var taken = false
         let handed = await NoticeHandover.replace(after: seconds, denied: { await authorizationStatus() == .denied },
                                                   removeShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) },
                                                   cancel: { cancel(ids: [id]) }) {
-            await add(id: id, title: title, body: body, after: seconds)
+            taken = await add(id: id, title: title, body: body, after: seconds)
         }
         if !handed { logger.notice("notification \(id, privacy: .public) not handed over: denied") }
+        return taken
     }
 
-    /// Returns once the system has it.
-    private static func add(id: String, title: String, body: String, after seconds: TimeInterval?) async {
+    /// Returns once the system has it. false: it refused.
+    @discardableResult
+    private static func add(id: String, title: String, body: String, after seconds: TimeInterval?) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -98,8 +103,10 @@ enum HouseNotify {
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
         do {
             try await UNUserNotificationCenter.current().add(request)
+            return true
         } catch {
             logger.error("Failed to schedule notification \(id, privacy: .public): \(error)")
+            return false
         }
     }
 
@@ -109,7 +116,11 @@ enum HouseNotify {
             denied: { await NoticeHandover.isDenied { await authorizationStatus() == .denied } },
             clearShown: { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) },
             cancel: { cancel(ids: [id]) },
-            add: { if wanted() { await add(id: id, title: $0.title, body: $0.body, after: $1) } })
+            add: { if wanted() { await add(id: id, title: $0.title, body: $0.body, after: $1) } },
+            now: { notice in
+                guard wanted() else { return false }
+                return await replace(id: id, title: notice.title, body: notice.body, after: nil)
+            })
     }
 
     /// Takes a notification away, still to come or already showing.
@@ -149,7 +160,9 @@ enum HouseNotify {
     ///   - id: Unique identifier for the notification
     ///   - title: Notification title
     ///   - body: Notification body
-    static func postImmediate(id: String, title: String, body: String) {
+    ///   - taken: runs once iOS has it, never if it refused. One still to come with this id waits on until it is cancelled (QA-478).
+    ///     Known limit: if iOS ends Hearth before that, the one still to come shows as well. One too many is better than none.
+    static func postImmediate(id: String, title: String, body: String, taken: @escaping @Sendable () -> Void = {}) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -161,10 +174,13 @@ enum HouseNotify {
             trigger: nil  // nil trigger = immediate delivery
         )
 
+        // Nobody waits for iOS here, and the intent may be over first: Hearth isn't paused before `taken` has run.
+        let awake = CpProcessAwake(reason: "Safety alert")
         UNUserNotificationCenter.current().add(request) { error in
+            defer { awake.end() }
             if let error = error {
                 logger.error("Failed to post immediate notification \(id, privacy: .public): \(error)")
-            }
+            } else { taken() }
         }
     }
 }

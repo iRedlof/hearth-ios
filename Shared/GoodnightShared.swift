@@ -21,7 +21,7 @@ enum GoodnightShared {
     /// it comes with Safety alerts off too.
     static let garageAlert = GoodnightGarageAlert(
         show: { await HouseNotify.replace(id: GoodnightGarageAlert.id, title: $0.title, body: $0.body, after: $1) },
-        remove: { HouseNotify.remove(id: GoodnightGarageAlert.id) })
+        remove: { HouseNotify.remove(id: GoodnightGarageAlert.id) }, later: HouseNotify.later(id: GoodnightGarageAlert.id))
 
     /// Whether it has: as the card's other alerts, only with Safety alerts on.
     private static var disarmHasItsOwn: Bool { HouseFeaturesStore.safetyEnabled }
