@@ -131,13 +131,14 @@ struct ArmHandoffTests {
         try home.draw(at: 2)
         #expect(title(home) == "Working…" && home.key(.panel) == "")
         #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(2)) == AlarmProgressTimeline(redraws: [], reloadAt: AlarmKeyHome.at(6)))
-        // Not armed yet, or a reading from before the send: it still runs, and the next read is the one at 96 s.
-        for (state, read) in [("disarmed", 6.0), ("arming", 6), ("triggered", 6), ("armed_away", 6), ("armed_home", 1), ("armed_home", 0.5)] {
+        // Not armed yet, or a reading from before the send: it still runs, and more reads follow.
+        for (state, read) in [("disarmed", 6.0), ("triggered", 6), ("armed_away", 6), ("armed_home", 1), ("arming", 1), ("armed_home", 0.5)] {
             home.set(Self.panel, state)
             #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: read)) == nil, "\(state) \(read)")
         }
         #expect(try home.store.snapshot().alarmOperation?.pending == true)
-        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(6)).reloadAt == AlarmKeyHome.at(96))
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(6)).reloadAt == AlarmKeyHome.at(19), "18 s after the send")
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(19)).reloadAt == AlarmKeyHome.at(96))
         home.set(Self.panel, "armed_home")
         #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: "another", reading: home.reading(Self.panel, at: 6)) == nil)
         #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 6)) != nil)
@@ -145,6 +146,46 @@ struct ArmHandoffTests {
         #expect(home.card.operation == nil && home.key(.panel) == "disarm")
         #expect(try home.tap(.panel, at: 9) != nil, "a Disarm begins at once")
         #expect(try claim(home, id, at: 9) == .notCurrent, "the Arm isn't sent again")
+    }
+
+    @Test("iOS stops Hearth and the exit delay runs, or the alarm goes off: Disarm is back with the read at 6 s or 19 s", arguments: [
+        ("arming", 6.0), ("arming", 19), ("triggered", 19), ("armed_away", 19), ("pending", 19),
+    ])
+    func stoppedInTheExitDelay(_ state: String, _ read: TimeInterval) throws {
+        let (home, id, _) = try tapped()
+        #expect(try claim(home, id, at: 1) == .claimed)
+        try home.draw(at: 2)
+        #expect(home.key(.panel) == "")
+        home.set(Self.panel, state)
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: read)) != nil)
+        try home.draw(at: read)
+        #expect(home.key(.panel) == "disarm")
+        let ended = try #require(try home.store.snapshot().alarmOperation)
+        #expect(!ended.pending && ended.onlyChecks, "it may have gone through: never told as armed, never sent again")
+        #expect(!alarmSafetyRetryApplies(.unconfirmed, action: "armHome", sendUncertain: ended.sendUncertain == true, enabled: true))
+        #expect(try claim(home, id, at: read + 1) == .notCurrent)
+        #expect(try home.tap(.panel, at: read + 3) != nil, "a Disarm begins")
+    }
+
+    @Test("Off or unreadable 18 s after the send: nothing is ended or offered, and the read at 96 s stays", arguments: ["disarmed", "unavailable", "unknown"])
+    func stoppedAndOff(_ state: String) throws {
+        let (home, id, _) = try tapped()
+        #expect(try claim(home, id, at: 1) == .claimed)
+        home.set(Self.panel, state)
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 19)) == nil)
+        try home.draw(at: 19)
+        #expect(title(home) == "Working…")
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(19)).reloadAt == AlarmKeyHome.at(96))
+    }
+
+    @Test("The read doesn't take away the alert that is still owed")
+    func alertStays() throws {
+        let (home, id, _) = try tapped()
+        #expect(try home.store.beginFirstArmCheck(expectedScope: Self.scope, operationID: id, now: AlarmKeyHome.at(0.5)))
+        #expect(try claim(home, id, at: 1) == .claimed)
+        home.set(Self.panel, "arming")
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 6)) != nil)
+        #expect(try home.store.snapshot().armCheck?.operationID == id)
     }
 
     @Test("Hearth learns that its time is over after the send: No answer, Check again, never Try again")
@@ -195,14 +236,14 @@ struct ArmHandoffTests {
 
     // MARK: The looks
 
-    private static func looks(_ states: [String], early: Bool = true) async throws -> (ending: AlarmActionResult, waits: [String], sends: Int) {
+    private static func looks(_ states: [String], early: Bool = true, ends: Bool = false) async throws -> (ending: AlarmActionResult, waits: [String], sends: Int) {
         let waits = Log(), reads = Log(), sends = Log()
         let look: @Sendable (Int) async throws -> Void = { waits.add("\(armCardLooks[$0])") }
         let ending = try await executeAlarmAction(entityID: panel, action: "armHome", isCurrent: { true }, read: {
             defer { reads.add("") }
             return HaStateReading(entityID: panel, json: #"{"entity_id":"\#(panel)","state":"\#(states[min(reads.lines.count, states.count - 1)])","attributes":{"supported_features":63}}"#, checkedAt: Date())
         }, send: { _ in sends.add("") }, wait: { waits.add("2") }, waitForLook: early ? look : nil,
-           confirmationAttempts: early ? armCardLooks.count : 10)
+           endsWhileArming: ends, confirmationAttempts: early ? armCardLooks.count : 10)
         return (ending, waits.lines, sends.lines.count)
     }
 
@@ -217,6 +258,58 @@ struct ArmHandoffTests {
         #expect(try await Self.looks(["disarmed"], early: false).waits == Array(repeating: "2", count: 10))
     }
 
+    @Test("A look that shows the exit delay ends the Arm, so Disarm is there at once; who doesn't ask waits for the end")
+    func exitDelay() async throws {
+        let arming = try await Self.looks(["disarmed", "arming", "armed_home"], ends: true)
+        #expect(arming.ending == .unconfirmed && arming.waits == ["0.3"] && arming.sends == 1)
+        let later = try await Self.looks(["disarmed", "disarmed", "disarmed", "arming"], ends: true)
+        #expect(later.ending == .unconfirmed && later.waits == ["0.3", "0.5", "1.2"] && later.sends == 1)
+        #expect(try await Self.looks(["disarmed", "arming", "armed_home"]).ending == .confirmed)
+    }
+
+    @Test("Ended in its exit delay: Disarm on the card, nothing about a failure, one read once the delay is over")
+    func cardInTheExitDelay() throws {
+        let (home, id, _) = try tapped()
+        #expect(try claim(home, id, at: 1) == .claimed)
+        home.set(Self.panel, "arming")
+        _ = try home.store.observeAlarmOperation(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 1.4))
+        _ = try home.store.finishAlarmOperation(expectedScope: Self.scope, operationID: id, error: "Couldn't confirm · Refresh to check")
+        try home.draw(at: 1.5)
+        #expect(home.key(.panel) == "disarm" && home.card.commandFeedback == nil && home.card.stateWord == "Arming…")
+        #expect(try #require(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(1.5)).reloadAt) < AlarmKeyHome.at(125))
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: 31)
+        #expect(home.key(.panel) == "disarm" && home.card.commandFeedback == nil)
+    }
+
+    // MARK: Safety alerts' retry after a pause
+
+    /// "disarmed" since `since`, by Home Assistant's own clock.
+    private static func off(since: String) -> HaStateReading {
+        HaStateReading(entityID: panel, json: #"{"entity_id":"\#(panel)","state":"disarmed","last_changed":"\#(since)","attributes":{"supported_features":63}}"#, checkedAt: Date())
+    }
+
+    @Test("iOS paused Hearth, the alarm armed and the person disarmed it at the wall: Safety alerts' retry never arms it again")
+    func disarmedDuringAPause() async throws {
+        let before = Self.off(since: "2027-01-01T00:00:00+00:00"), after = Self.off(since: "2027-01-01T00:00:41+00:00")
+        // The looks saw it.
+        var seen = ArmPanelReadings()
+        seen.saw(alarmObservation(before, entityID: Self.panel))
+        #expect(!seen.moved)
+        seen.saw(alarmObservation(before, entityID: Self.panel))
+        #expect(!seen.moved, "off all the time")
+        let since = try #require(seen.disarmedSince)
+        seen.saw(alarmObservation(after, entityID: Self.panel))
+        #expect(seen.moved)
+        // Only the retry's own reading did. A panel that was off all the time is still sent one more Arm.
+        for (reading, sends) in [(after, 0), (before, 1)] {
+            let sent = Log()
+            _ = await runArmSafetyRetry(entityID: Self.panel, action: "armHome", moved: false, disarmedSince: since, readings: 1, maySend: { true },
+                                        read: { reading }, send: { _ in sent.add("arm") }, wait: {})
+            #expect(sent.lines.count == sends)
+        }
+    }
+
     // MARK: The app's part, read in its source
 
     @Test("Only an Arm is handed over, only after its request has gone out, and iOS's end of time cancels it only then")
@@ -228,7 +321,8 @@ struct ArmHandoffTests {
         #expect(runtime.contains("guard AlarmAction(rawValue: action)?.isArm == true else {\n            return try await run("))
         #expect(runtime.contains("jammedRetry: jammedRetry, injectedRecord: injectedRecord, armSent: nil)"))
         let handed = try #require(runtime.range(of: "} handedOff: { arm in")), awake = try #require(runtime.range(of: "CpProcessAwake(reason: \"Arm command\")"))
-        #expect(handed.upperBound < awake.lowerBound && runtime.contains("awake.onExpiry { arm.cancel() }"))
+        #expect(handed.upperBound < awake.lowerBound && runtime.contains("                arm.cancel()\n            }\n            Task { _ = await arm.result; awake.end() }"))
+        #expect(runtime.contains("endsWhileArming: armSent != nil,") && runtime.contains("disarmedSince: first.disarmedSince,"))
         #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell in { gone.set(); tell() } }"))
         #expect(runtime.contains("if Task.isCancelled, gone.value {\n                do { try store.markLockSendUncertain("))
         #expect(runtime.components(separatedBy: "ArmHandoff.run").count == 2)
