@@ -399,6 +399,46 @@ struct ArmHandoffTests {
         #expect(try home.tap(.panel, at: 4.1) != nil)
     }
 
+    // MARK: Disarm looks dimmed while it takes no tap
+
+    @Test("Disarm is dimmed until 4 s after the Arm's tap and bright from there by the same timeline; the clock alone decides about taps",
+          arguments: [0, 1], ["arming", "armed"])
+    func dimmed(index: Int, state: String) throws {
+        let (home, _, _) = try armed(index, state == "arming" ? state : ["armed_home", "armed_away"][index], over: 0.9, drawn: 1)
+        #expect(home.cards.map(\.at) == [AlarmKeyHome.at(1), AlarmKeyHome.at(4)])
+        #expect(home.cards.map(\.card.disarmDimmed) == [true, nil])
+        #expect(home.cards.allSatisfy { alarmKeyCommands($0.card)["panel"] == ["disarm"] && !$0.card.commandPending }, "the same live key in both")
+        #expect(home.card.alarmKeyTitle(for: "disarm") == nil, "VoiceOver reads plain Disarm")
+        #expect(try home.tap(.panel, at: 3.9) == nil)
+        // iOS still shows the dimmed card: `home.card` is that one.
+        #expect(home.card.disarmDimmed == true)
+        let sent = try #require(try home.tap(.panel, at: 4.1))
+        #expect(try home.tap(.panel, at: 4.3) == nil && command(home) == sent, "once")
+    }
+
+    @Test("A siren that starts while Disarm is dimmed: bright and working with the next drawing", arguments: [0, 1])
+    func sirenWhileDimmed(index: Int) throws {
+        let (home, _, _) = try armed(index, over: 0.9, drawn: 1)
+        #expect(home.card.disarmDimmed == true)
+        home.set(Self.panel, "triggered")
+        try home.draw(at: 1.3)
+        #expect(home.cards.count == 1 && home.card.disarmDimmed == nil)
+        #expect(try home.tap(.panel, at: 1.4) != nil)
+    }
+
+    @Test("Never dimmed: Disarm in a slow home, after an Arm made elsewhere, and any card without Disarm")
+    func notDimmed() throws {
+        #expect(try armed(0, over: 5.9, drawn: 6).home.card.disarmDimmed == nil)
+        let elsewhere = AlarmKeyHome()
+        try elsewhere.draw(at: -600)
+        elsewhere.set(Self.panel, "armed_away")
+        try elsewhere.draw(at: 1)
+        #expect(elsewhere.key(.panel) == "disarm" && elsewhere.card.disarmDimmed == nil && elsewhere.cards.count == 1)
+        let (running, _, _) = try tapped()
+        try running.draw(at: 1)
+        #expect(running.card.commandPending && running.card.disarmDimmed == nil)
+    }
+
     // MARK: Safety alerts' retry after a pause
 
     /// "disarmed" since `since`, by Home Assistant's own clock.
@@ -445,6 +485,9 @@ struct ArmHandoffTests {
         #expect(runtime.contains("if Task.isCancelled, gone.value {\n                do { try store.markLockSendUncertain("))
         #expect(runtime.components(separatedBy: "ArmHandoff.run").count == 2)
         #expect(runtime.contains("if armSent == nil || changed { await notify() }"), "no redraw for every look")
+        let beacon = try source("Shared/AlarmBeaconView.swift")
+        #expect(beacon.contains("entityID: snap.entityID)) {\n                        actionLabel(action).opacity(snap.disarmDimmed == true ? PanelMetrics.keyPendingOpacity : 1)"),
+                "a dimmed Disarm is still the key")
         let card = try source("Shared/AlarmLiveSnapshot.swift")
         #expect(card.contains("store.settleArm(") && card.contains("AlarmAction(rawValue: arm.action)?.isArm == true, arm.dispatchedAt != nil,"))
         #expect(try !source("Shared/LockStepRuntime.swift").contains("waitForLook"))
