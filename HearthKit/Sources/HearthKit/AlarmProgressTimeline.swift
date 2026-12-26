@@ -13,7 +13,7 @@ public struct AlarmProgressTimeline: Equatable, Sendable {
     /// expected time (a phone may not keep the extension's own wait running after the intent
     /// returns, so this read is what closes the step there), then just after its deadline plus
     /// the store's grace, so a step nothing settled is ended once. At most two reads per step.
-    /// An Arm or Disarm that still runs: one read 96 s after its tap (QA-258). An Arm that was sent: one more at 6 s and one 18 s
+    /// An Arm or Disarm that still runs: one read 96 s after its tap (QA-258). An Arm that was sent: one more at 6 s and one 20 s
     /// after the send (QA-462).
     public let reloadAt: Date?
 }
@@ -32,7 +32,7 @@ private let alarmBackupReadAfter: TimeInterval = 96
 /// read ends the Arm if the panel is armed or arming (`settleArm`), so Disarm doesn't wait for the one at 96 s.
 private let armEarlyReadAfter: TimeInterval = 6
 /// After the send: this one ends it on any state with a Disarm, such as a siren. iOS may do both later than asked.
-private let armLateReadAfter: TimeInterval = 18
+private let armLateReadAfter: TimeInterval = 20
 
 public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
     var dates: [Date] = []
