@@ -24,7 +24,16 @@ RUN_COMMANDS=""
 parts_dir() { printf '%s\n' "$STATE_DIR/parts"; }
 sha256_of() { "$PYTHON" -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 iso_of_ms() { "$PYTHON" -I -c 'import datetime, sys
-print(datetime.datetime.fromtimestamp(int(sys.argv[1]) // 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
+s, ms = divmod(int(sys.argv[1]), 1000)
+print(datetime.datetime.fromtimestamp(s, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + ".%03dZ" % ms)' "$1"; }
+
+# join_ms: a joinSentAt as epoch milliseconds. One in whole seconds is from before they were kept: it counts
+# as $late ms later (999 for the first join), so that a gap never looks longer than it was. As in
+# scripts/brain-promote.sh (ha/tests/test_brain_promote.py compares them).
+# shellcheck disable=SC2016 # jq's variables
+readonly JOIN_MS='
+    def join_ms($late): (.[0:19] + "Z" | fromdateiso8601) * 1000 + (if length == 24 then ("1" + .[20:23] | tonumber) - 1000 else $late end);
+'
 
 # read_script_commit: SCRIPT_COMMIT, the full commit this runs from. Refuses a worktree with any change.
 read_script_commit() {
@@ -52,11 +61,11 @@ prepare_part() {
     local problem
     [ "$(cat "$dir/last" 2>/dev/null)" = "a-saved" ] && [ -f "$dir/a.json" ] ||
         refuse "$EXIT_TEMPFAIL" "part B needs a part A right before it that ended and has had no part B yet"
-    problem="$(jq -r --argjson now "$(now_epoch)" --arg commit "$SCRIPT_COMMIT" \
-        --argjson gap "$PART_GAP_SECONDS" --argjson span "$PART_SPAN_SECONDS" '
+    problem="$(jq -r --argjson now "$(now_ms)" --arg commit "$SCRIPT_COMMIT" \
+        --argjson gap "$PART_GAP_SECONDS" --argjson span "$PART_SPAN_SECONDS" "$JOIN_MS"'
         if .part != "a" or .passed != true then "part A did not pass: run both parts again"
         elif .scriptCommit != $commit then "part A ran from another commit: run both parts again"
-        else ($now - (.joinSentAt | fromdateiso8601)) as $age
+        else (($now - (.joinSentAt | join_ms(999))) / 1000) as $age
         | if $age < $gap then "part A joined \($age / 60 | floor) min ago; at least \($gap / 60) min must pass"
           elif $age > $span then "part A joined more than \($span / 3600) h ago: run both parts again"
           else empty end end' "$dir/a.json" 2>/dev/null)" || problem="part A's results can't be read: run both parts again"
@@ -187,8 +196,8 @@ readonly PART_DATA='
 write_two_part_record() {
     local path="$RELEASES_DIR/$BRAIN_VERSION.json" tmp a="$PART_A_FILE" b="$PART_FILE" problem
     problem="$(jq -rn --slurpfile a "$a" --slurpfile b "$b" --argjson gap "$PART_GAP_SECONDS" --argjson span "$PART_SPAN_SECONDS" \
-        --argjson na "$(check_names "$PART_A_CHECKS")" --argjson nb "$(check_names "$PART_B_CHECKS")" '
-        $a[0] as $a | $b[0] as $b | (($b.joinSentAt | fromdateiso8601) - ($a.joinSentAt | fromdateiso8601)) as $between
+        --argjson na "$(check_names "$PART_A_CHECKS")" --argjson nb "$(check_names "$PART_B_CHECKS")" "$JOIN_MS"'
+        $a[0] as $a | $b[0] as $b | ((($b.joinSentAt | join_ms(0)) - ($a.joinSentAt | join_ms(999))) / 1000) as $between
         | if [$a.part, $b.part] != ["a", "b"] then "the parts are not A and B"
           elif ($a.passed and $b.passed) != true then "a part did not pass"
           elif [$a.version, $a.imageDigest, $a.scriptCommit] != [$b.version, $b.imageDigest, $b.scriptCommit]

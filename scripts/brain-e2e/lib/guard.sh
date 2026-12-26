@@ -197,12 +197,12 @@ is_fake_ha() {
 
 now_epoch() { date +%s; }
 
-# now_ms: epoch milliseconds; a `date` without %N counts whole seconds.
+# now_ms: epoch milliseconds, from Python where `date` has no %N.
 now_ms() {
     local t n
     t="$(date +%s.%N)"
     n="${t#*.}"
-    [[ "$n" =~ ^[0-9]{3} ]] || n=000
+    [[ "$n" =~ ^[0-9]{3} ]] || { "$PYTHON" -I -c 'import time; print(time.time_ns() // 1000000)'; return; }
     printf '%s%s\n' "${t%%.*}" "${n:0:3}"
 }
 

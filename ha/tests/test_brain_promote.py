@@ -724,6 +724,75 @@ def test_promotion_gate_accepts_a_trial_in_two_parts(repo: Path, fake_bin: Path)
     assert result.returncode == 0, result.stderr
 
 
+def joined(body: dict[str, Any], first: str, second: str, ended: str) -> dict[str, Any]:
+    """The joins at these times; part A ends in the second it joined, part B at `ended`."""
+    first_ended = f"{first[:19]}Z"
+    changed = change_part(body, 0, joinSentAt=first, runAt=first_ended)
+    return {**change_part(changed, 1, joinSentAt=second, runAt=ended), "runAt": ended}
+
+
+# The joins of a trial are timed to the millisecond (QA-419). A record from before that has whole
+# seconds: its first join may have been almost a second later, so it counts as 999 ms later.
+RIGHT_JOINS = {
+    "32-minutes-exactly": ("2026-12-23T22:15:00.000Z", "2026-12-23T22:47:00.000Z"),
+    "32-minutes-late-in-the-second": ("2026-12-23T22:15:00.999Z", "2026-12-23T22:47:00.999Z"),
+    "32-minutes-over-the-second": ("2026-12-23T22:15:00.999Z", "2026-12-23T22:47:01.000Z"),
+    "leading-zeros": ("2026-12-23T22:15:00.008Z", "2026-12-23T22:47:00.009Z"),
+    "24-hours-exactly": ("2026-12-23T22:15:00.250Z", "2026-12-24T22:15:00.250Z"),
+    "whole-seconds": ("2026-12-23T22:15:00Z", "2026-12-23T22:47:01Z"),
+    "the-record-of-0.3.42": ("2026-12-23T21:35:51Z", "2026-12-23T22:08:29Z"),
+}
+WRONG_JOINS = {
+    "one-millisecond-short": (
+        ("2026-12-23T22:15:00.500Z", "2026-12-23T22:47:00.499Z"),
+        "less than",
+    ),
+    "short-but-32-minutes-in-whole-seconds": (
+        ("2026-12-23T22:15:00.999Z", "2026-12-23T22:47:00.000Z"),
+        "less than",
+    ),
+    "whole-seconds-that-may-be-short": (
+        ("2026-12-23T22:15:00Z", "2026-12-23T22:47:00Z"),
+        "less than",
+    ),
+    "one-millisecond-over-24-hours": (
+        ("2026-12-23T22:15:00.250Z", "2026-12-24T22:15:00.251Z"),
+        "more than",
+    ),
+    "a-fraction-of-another-length": (
+        ("2026-12-23T22:15:00.5Z", "2026-12-23T22:50:00.000Z"),
+        "UTC",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", RIGHT_JOINS)
+def test_joins_far_enough_apart_are_accepted(repo: Path, fake_bin: Path, case: str) -> None:
+    first, second = RIGHT_JOINS[case]
+    body = joined(two_parts("0.3.0", head(repo)), first, second, "2026-12-24T23:00:00Z")
+    commit_record(repo, "0.3.0", body)
+    commit_production(repo, "0.3.0")
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("case", WRONG_JOINS)
+def test_joins_too_close_or_too_far_apart_are_refused(
+    repo: Path, fake_bin: Path, case: str
+) -> None:
+    (first, second), reason = WRONG_JOINS[case]
+    body = joined(two_parts("0.3.0", head(repo)), first, second, "2026-12-24T23:00:00Z")
+    commit_record(repo, "0.3.0", body)
+    commit_production(repo, "0.3.0")
+
+    result = run(repo, fake_bin, "--check")
+
+    assert result.returncode != 0
+    assert reason in result.stderr
+
+
 def refused_two_parts() -> dict[str, tuple[Any, str]]:
     """What the gate must refuse: a change to a good record, and a word of the reason."""
 
@@ -882,3 +951,10 @@ def test_the_gate_and_the_script_agree_on_the_times() -> None:
         found = re.search(rf"^{name}=(\d+)$", gate, re.M)
         assert found is not None
         assert re.search(rf"^readonly {name}={found.group(1)}\b", script, re.M)
+
+
+def test_the_gate_and_the_script_read_a_join_s_time_alike() -> None:
+    texts = [(REPO / path).read_text() for path in ("scripts/brain-promote.sh", PARTS_LIB)]
+    found = [re.findall(r"^ *(def join_ms\(.*;)$", text, re.M) for text in texts]
+    assert all(found)
+    assert len({*found[0], *found[1]}) == 1
