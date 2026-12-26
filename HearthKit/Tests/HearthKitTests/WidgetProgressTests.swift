@@ -173,6 +173,59 @@ struct AlarmProgressTimelineTests {
         #expect(atDeadline?.progress == nil)
     }
 
+    @Test("A running Arm or Disarm: one read after the store's 90 s limit, which ends it; none once it has ended (QA-258)",
+          arguments: AlarmAction.allCases.map(\.rawValue))
+    func alarmBackupRead(action: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("backup-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HaStateStore(directory: folder, initialConfig: Self.config, initialScope: "scope")
+        let revision = try store.snapshot().alarmRevision
+        let running = try #require(try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: revision,
+            entityID: "alarm_control_panel.home", action: action, now: Self.tap))
+        let at = Self.tap.addingTimeInterval(96)
+        #expect(alarmProgressTimeline(running, now: Self.tap) == AlarmProgressTimeline(redraws: [], reloadAt: at))
+        #expect(alarmProgressTimeline(running, now: at.addingTimeInterval(-2)).reloadAt == at)
+        #expect(alarmProgressTimeline(running, now: at).reloadAt == nil, "one read, never a loop")
+        // A garage step beside it keeps its own, earlier read.
+        let both = HaStoreSnapshot(config: Self.config, scope: "scope", alarmOperation: running.alarmOperation,
+                                   doorOperation: DoorOperation(entityID: "cover.garage", action: "open", startedAt: Self.tap))
+        #expect(alarmProgressTimeline(both, now: Self.tap).reloadAt == Self.tap.addingTimeInterval(31))
+        // The read finds it over, so the doors are read too.
+        let ended = try store.expireAlarmOperation(now: at)
+        #expect(ended.alarmOperation?.pending == false && alarmProgressTimeline(ended, now: at).reloadAt == nil)
+    }
+
+    @Test("With Safety alerts on or off: a read after 90 s, never two for a Disarm; at exactly 90 s it isn't over and the read is asked for again (QA-258)",
+          arguments: AlarmAction.allCases.map(\.rawValue), [false, true])
+    func alarmBackupReadBesideTheAlerts(action: String, alerts: Bool) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("backup-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HaStateStore(directory: folder, initialConfig: Self.config, initialScope: "scope")
+        let begun = try #require(try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: store.snapshot().alarmRevision,
+            entityID: "alarm_control_panel.home", action: action, now: Self.tap)?.alarmOperation)
+        let at = Self.tap.addingTimeInterval(96), early = Self.tap.addingTimeInterval(90)
+        var first = at, later: Date?
+        if alerts, action == AlarmAction.disarm.rawValue {
+            // Its own check has another store; the widget takes the earlier of the two (`GoodnightShared.readAt`).
+            let check = try GoodnightRunStore(directory: folder.appendingPathComponent("Disarm")).disarmAlone(begun.entityID, home: "home", now: Self.tap)
+            #expect(check.readAt == Self.tap.addingTimeInterval(95))
+            first = min(at, check.readAt)
+            let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let widget = try String(contentsOf: root.appendingPathComponent("HearthWidgets/HearthWidgetBundle.swift"), encoding: .utf8)
+            #expect(widget.contains("[progress.reloadAt ?? Date().addingTimeInterval(interval), GoodnightShared.readAt()].compactMap { $0 }.min()!"))
+        } else if alerts {
+            #expect(try store.beginFirstArmCheck(expectedScope: "scope", operationID: begun.id, now: Self.tap))
+            later = try #require(try store.snapshot().armCheck?.readAt)
+            #expect(try #require(later) > at)
+        }
+        #expect(alarmProgressTimeline(try store.snapshot(), now: Self.tap).reloadAt == at)
+        let same = try store.expireAlarmOperation(now: early)
+        #expect(same.alarmOperation == begun && alarmProgressTimeline(same, now: early).reloadAt == at)
+        let over = try store.expireAlarmOperation(now: first)
+        #expect(over.alarmOperation?.id == begun.id && over.alarmOperation?.pending == false)
+        #expect(alarmProgressTimeline(over, now: first).reloadAt == later, "no second read for the Disarm; the Arm's alert keeps its own")
+    }
+
     @Test("A held failed Unlock redraws once just after its Try again window; a settled card has no entries")
     func unlockWindowEntry() {
         var operation = AlarmOperation(entityID: "lock.front", action: "unlock", startedAt: Self.tap, error: "Lock jammed · Try again")
