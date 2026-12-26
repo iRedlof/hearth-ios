@@ -305,11 +305,12 @@ extension HaStateStore {
 
     /// An Alarm action its dispatch deadline stopped before it was sent (F-62): held as "Arm
     /// wasn't sent · Check again", whose key re-reads only.
-    public func finishAlarmNotSent(expectedScope: String, operationID: String) throws -> HaStoreSnapshot? {
+    public func finishAlarmNotSent(expectedScope: String, operationID: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending else { return (false, false) }
             operation.notSent = true
+            if operation.action == AlarmAction.disarm.rawValue { operation.endedAt = now }
             operation.error = alarmNotSentTitle(operation.action) + " · " + widgetCheckAgain
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString
