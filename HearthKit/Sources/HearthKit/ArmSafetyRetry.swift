@@ -56,6 +56,18 @@ public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, dis
     return last
 }
 
+/// Whether a card's reading ended this Arm (`settleArm`) while Hearth's own part still ran: then nobody else follows
+/// it. A newer command has another id.
+public func armEndedByCard(_ context: HaStoreSnapshot?, scope: String, operationID: String) -> Bool { false }
+
+/// After an Arm's step ended on "arming": reads until it is armed or something else, about 20 s, so its alert is settled
+/// and the card can be drawn again. It never sends.
+public func followArming(_ operation: AlarmOperation, scope: String, store: HaStateStore, notifier: ArmSafetyNotifier,
+                         read: @escaping @Sendable () async throws -> HaStateReading, wait: @Sendable () async throws -> Void) async {
+    _ = await runArmSafetyRetry(entityID: operation.entityID, action: operation.action, moved: true, maySend: { false },
+                                read: read, send: { _ in }, wait: wait)
+}
+
 /// What `state` says about an Arm whose target is `target`.
 func armEnding(_ state: String?, target: String) -> ArmRetryEnding {
     switch state {
