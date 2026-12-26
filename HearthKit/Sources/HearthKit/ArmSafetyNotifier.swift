@@ -39,9 +39,9 @@ public struct ArmSafetyNotifier: Sendable {
 
     /// The first Arm's own step ended. Without an answer the alert stays due, for a later reading to settle. Once
     /// the retry has begun this does nothing.
-    public func firstEnded(_ ending: FirstArmEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore) {
+    public func firstEnded(_ ending: FirstArmEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) {
         do {
-            guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending) else {
+            guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending, now: now) else {
                 // A reading ended it already. An older Arm's alert may have been put back for this one meanwhile.
                 if ending == .armed { try cancelIfNobodys(operation.id, store) }
                 return

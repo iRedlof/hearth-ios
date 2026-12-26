@@ -46,8 +46,8 @@ struct FirstArmSafetyTests {
         func fail(_ operation: AlarmOperation) throws {
             _ = try store.finishAlarmOperation(expectedScope: "home", operationID: operation.id, error: "Couldn't confirm · Refresh to check")
         }
-        func end(_ ending: FirstArmEnding, _ operation: AlarmOperation) {
-            phone.notifier.firstEnded(ending, operation, scope: "home", store: store)
+        func end(_ ending: FirstArmEnding, _ operation: AlarmOperation, at seconds: TimeInterval = 10) {
+            phone.notifier.firstEnded(ending, operation, scope: "home", store: store, now: now + seconds)
         }
         func read(_ state: String, at seconds: TimeInterval, changed: TimeInterval = -600, _ extra: String = "", now later: TimeInterval? = nil) async {
             let date = ISO8601DateFormatter().string(from: now + changed)
@@ -133,9 +133,11 @@ struct FirstArmSafetyTests {
 
     @Test("How the first Arm ended", arguments: [
         (FirstArmEnding.armed, true, nil, true), (.refused, true, "Home alarm won't arm (Away)", true),
-        (.left, true, nil, true), (.notSent, true, nil, true),
+        (.left, true, nil, true),            // no reading says how it is
+        // It never left the phone, also when its time ran out right at the send (QA-539).
+        (.notSent, true, "Arm wasn't sent", true), (.notSent, false, "Arm wasn't sent", true),
         (.unknown, true, nil, false),        // no answer: it stays due
-        (.unknown, false, nil, true),        // an error before it left
+        (.unknown, false, "Arm wasn't sent", true),        // an error before it left
     ] as [(FirstArmEnding, Bool, String?, Bool)])
     func endings(_ ending: FirstArmEnding, _ sent: Bool, _ told: String?, _ gone: Bool) async throws {
         let house = House(), arm = try await house.tap()
@@ -145,6 +147,66 @@ struct FirstArmSafetyTests {
         #expect(house.phone.showing == told)
         #expect((house.phone.due == nil) == gone)
         #expect(try (house.store.snapshot().armCheck == nil) == gone)
+    }
+
+    /// The step's own look at the panel, while it runs. It settles nothing.
+    private func look(_ house: House, _ arm: AlarmOperation, _ state: String, at seconds: TimeInterval) throws {
+        let json = #"{"entity_id":"\#(Self.panel)","state":"\#(state)","last_changed":"2027-01-01T00:00:00+00:00","attributes":{}}"#
+        #expect(try house.store.observeAlarmOperation(expectedScope: "home", operationID: arm.id,
+            reading: HaStateReading(entityID: Self.panel, json: json, checkedAt: Self.now + seconds)) != nil)
+    }
+
+    @Test("Never sent: silent only if a reading from after the tap shows it armed as asked (QA-539)", arguments: [
+        ("armed_away", 2, nil), ("armed_away", 0, "Arm wasn't sent"), ("armed_away", -5, "Arm wasn't sent"),
+        ("armed_home", 2, "Arm wasn't sent"), ("disarmed", 2, "Arm wasn't sent"), ("arming", 2, "Arm wasn't sent"),
+        ("triggered", 2, "Arm wasn't sent"), ("unavailable", 2, "Arm wasn't sent"),
+    ] as [(String, TimeInterval, String?)], [FirstArmEnding.notSent, .unknown])
+    func neverSent(_ row: (String, TimeInterval, String?), _ ending: FirstArmEnding) async throws {
+        let house = House(), arm = try await house.tap()
+        try look(house, arm, row.0, at: row.1)
+        try house.fail(arm)
+        for _ in 0..<2 { house.end(ending, arm) }
+        #expect(house.phone.showing == row.2 && house.phone.posts == (row.2 == nil ? 0 : 1), "once")
+        #expect(house.phone.due == nil)
+        await house.read("armed_away", at: 4_000)
+        #expect(house.phone.showing == nil, "armed after all takes it away")
+    }
+
+    @Test("A reading from before the tap, or stamped later than it can be, silences nothing (QA-539)",
+          arguments: [(-5, false), (0, false), (3, true), (11, true), (12, false), (600, false)] as [(TimeInterval, Bool)],
+          [(FirstArmEnding.notSent, false, "Arm wasn't sent"), (.unknown, false, "Arm wasn't sent"), (.refused, true, "Home alarm won't arm (Away)")])
+    func readingsTime(_ read: (at: TimeInterval, counts: Bool), _ end: (ending: FirstArmEnding, sent: Bool, told: String)) async throws {
+        #expect(widgetDispatchSkewTolerance == 1, "the times above stand around it")
+        let house = House(), arm = try await house.tap()
+        if end.sent { try house.send(arm) }
+        try look(house, arm, "armed_away", at: read.at)
+        try house.fail(arm)
+        house.end(end.ending, arm, at: 10)
+        #expect(house.phone.showing == (read.counts ? nil : end.told))
+        #expect(house.phone.due == nil)
+    }
+
+    @Test("Refused, and armed another way by then: told as that (QA-539)", arguments: [
+        ("armed_home", true, "Armed home instead"), ("armed_home", false, nil), ("triggered", true, nil), ("armed_away", true, nil),
+    ] as [(String, Bool, String?)])
+    func leftAnotherWay(_ state: String, _ sent: Bool, _ told: String?) async throws {
+        let house = House(), arm = try await house.tap()
+        if sent { try house.send(arm) }
+        try look(house, arm, state, at: 3)
+        _ = try house.store.finishArmLeft(expectedScope: "home", operationID: arm.id, state: state)
+        for _ in 0..<2 { house.end(.left, arm) }
+        #expect(house.phone.showing?.lowercased() == told?.lowercased() && house.phone.posts == (told == nil ? 0 : 1))
+        #expect(house.phone.due == nil)
+        #expect(try house.store.snapshot().toldFailures.isEmpty == (told == nil))
+    }
+
+    @Test("Never sent with Safety alerts switched off meanwhile: nothing")
+    func neverSentWhileOff() async throws {
+        let house = House(), arm = try await house.tap()
+        house.phone.enabled = false
+        try house.fail(arm)
+        house.end(.notSent, arm)
+        #expect(house.phone.due == nil && house.phone.showing == nil && house.phone.posts == 0)
     }
 
     @Test("What an error says about the first Arm")
