@@ -60,9 +60,20 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
     var held: [Date] = []
     if start.armDimmed == true, let from = keys.armHeldFrom, let until = keys.armHeldUntil {
         held = AlarmDrawnKeys.armHeldRedraws.map(from.addingTimeInterval).filter { $0 > now && $0 < until } + [until]
+    } else if first.requestScope == context.scope, ownAlarmCommandEnded(context, at: handed) {
+        // Not past an exit delay: only a new reading may say then that it didn't arm.
+        let arming = context.alarmOperation.flatMap { armArmingUntil($0, reading: context.readings[$0.entityID]) } ?? .distantFuture
+        held = AlarmDrawnKeys.armHeldRedraws.map(handed.addingTimeInterval).filter { $0 < arming }
     }
     let dates = Set(alarmProgressTimeline(context, now: now).redraws + held + (start.disarmDimmed == true ? [bright].compactMap { $0 } : []))
-    return [(at: now, card: start)] + dates.sorted().map { (at: $0, card: dimming(alarmStoredSnapshot(context, now: $0), at: $0)) }
+    return [(at: now, card: start)] + dates.sorted().map { (at: $0, card: dimming(alarmCurrentFeedback(first, context: context, now: $0), at: $0)) }
+}
+
+/// This card's own Disarm or Arm is over, whatever came of it: iOS can keep the old card over a failure (QA-532). The store
+/// keeps a failed one; of an Arm that worked only its tap is known.
+private func ownAlarmCommandEnded(_ context: HaStoreSnapshot, at date: Date) -> Bool {
+    if let last = context.alarmOperation { return !last.pending && last.entityID == context.config?.entityId }
+    return context.drawnKeys?.ownArmAt.map { (0..<alarmCommandLimit).contains(date.timeIntervalSince($0)) } ?? false
 }
 
 /// Readings can change without a command revision changing; always rebuild at the display sink.
