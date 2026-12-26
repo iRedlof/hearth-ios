@@ -74,6 +74,26 @@ struct ArmHandoffTests {
         #expect(log.lines == ["over", "action ended"])
     }
 
+    @Test("iOS gives no extra time: the action keeps waiting, as before the hand-over, and ends with the Arm", arguments: [false, true])
+    func noExtraTime(fails: Bool) async throws {
+        let log = Log(), answer = Gate(), asked = Gate()
+        let action = Task {
+            defer { log.add("action ended") }
+            try await ArmHandoff.run(quick: .milliseconds(20)) { sent in
+                sent()
+                try await answer.wait()
+                log.add("answered")
+                if fails { throw Refused() }
+            } handedOff: { _ in log.add("no time"); asked.open(); return false }
+        }
+        try await asked.wait()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(log.lines == ["no time"], "still waiting, the Arm not cancelled")
+        answer.open()
+        if fails { await #expect(throws: Refused.self) { try await action.value } } else { try await action.value }
+        #expect(log.lines == ["no time", "answered", "action ended"])
+    }
+
     @Test("iOS ends the action before the send: the Arm stops with it and is never sent")
     func cancelledBeforeTheSend() async throws {
         let log = Log(), read = Gate()
@@ -478,7 +498,8 @@ struct ArmHandoffTests {
         #expect(runtime.contains("guard AlarmAction(rawValue: action)?.isArm == true else {\n            return try await run("))
         #expect(runtime.contains("jammedRetry: jammedRetry, injectedRecord: injectedRecord, armSent: nil)"))
         let handed = try #require(runtime.range(of: "} handedOff: { arm in")), awake = try #require(runtime.range(of: "CpProcessAwake(reason: \"Arm command\")"))
-        #expect(handed.upperBound < awake.lowerBound && runtime.contains("                arm.cancel()\n            }\n            Task { _ = await arm.result; awake.end() }"))
+        #expect(handed.upperBound < awake.lowerBound && runtime.contains("            Task { _ = await arm.result; awake.end() }\n            guard await awake.granted() else {"))
+        #expect(runtime.contains("                return false\n            }\n            awake.onExpiry {\n"), "without extra time nothing is cancelled")
         #expect(runtime.contains("if armSent != nil, armEndedByCard(HaConfigStore.context(), scope: scope, operationID: operation.id) {"))
         #expect(runtime.contains("endsWhileArming: armSent != nil,") && runtime.contains("disarmedSince: first.disarmedSince,"))
         #expect(runtime.contains("}, bodySent: bodySent)") && runtime.contains("armSent.map { tell in { gone.set(); tell() } }"))
