@@ -24,13 +24,9 @@ enum TileRunRuntime {
 
     /// The last taps on the entities a widget shows, whichever widget they were made on, as a
     /// drawing made at `now` shows them. `family` nil: a snapshot (`TileRunStore.runs(of:drawnIn:at:)`).
-    /// `on`: the switches as that drawing shows them.
-    static func runs(of ids: [String], kind: String, family: WidgetFamily?, showing on: [String: Bool] = [:], at now: Date) -> [String: TileRun] {
+    static func runs(of ids: [String], kind: String, family: WidgetFamily?, at now: Date) -> [String: TileRun] {
         guard let scope = HaConfigStore.context()?.scope, let store = store(scope: scope) else { return [:] }
-        let runs = store.runs(of: ids, drawnIn: family.map { "\(kind)|\($0.rawValue)" }, showing: on, at: now)
-        // A tap test measures from here: this key takes no tap for a second.
-        if runs.values.contains(where: { $0.showsNewKey(from: now) }) { StepTiming.mark("key.new", "tile") }
-        return runs
+        return store.runs(of: ids, drawnIn: family.map { "\(kind)|\($0.rawValue)" }, at: now)
     }
 
     /// The widgets that show `id`: a script chosen on both draws one run on both.

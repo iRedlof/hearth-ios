@@ -26,7 +26,6 @@ enum LightsPageStore {
                 save(page, kind: widgetKind, size: size)
                 return nil
             case .doubleTap: return "a double tap"
-            case .newKey: return "its key had just appeared"
             case .otherLight: return "another light was there"
             }
         }
@@ -43,8 +42,6 @@ enum LightsPageStore {
         writing.withLock {
             guard state != stored, load(kind: kind, size: size) == stored else { return }
             save(state, kind: kind, size: size)
-            // A tap test measures from here: this key takes no tap for a second.
-            if state.newKeys?.hasNewer(than: stored?.newKeys) == true { StepTiming.mark("key.new", "light") }
         }
     }
 

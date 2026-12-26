@@ -14,12 +14,6 @@ public struct FavSnapshot: Sendable, Equatable {
     /// What the card drew before: a tile that moved or came back takes no tap yet (`TileCardHistory`).
     public private(set) var history: TileCardHistory?
 
-    /// Whether each tile that reports is on, by id: what its key's command turns on (`TileRunStore.runs(of:drawnIn:showing:at:)`).
-    public var shownOn: [String: Bool] {
-        guard state != .failed else { return [:] }
-        return Dictionary(items.filter(\.available).map { ($0.id, $0.on) }, uniquingKeysWith: { first, _ in first })
-    }
-
     public func after(_ history: TileCardHistory) -> FavSnapshot {
         var next = self
         next.history = history

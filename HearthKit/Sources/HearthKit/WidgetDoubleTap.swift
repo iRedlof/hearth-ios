@@ -4,12 +4,6 @@ import Foundation
 /// double tap lands on it (`AlarmDrawnKeys`, QA-253). ChargePoint's step has the same second.
 public let widgetDoubleTapWindow: TimeInterval = 1
 
-/// Whether a key that took another's place at `since` is still too new for a tap at `tapped`, by the rule of `AlarmDrawnKeys`.
-/// nil, not known, never blocks, nor does a time after the tap (the clock was set back).
-func widgetKeyIsNew(since: Date?, tapped: Date) -> Bool {
-    since.map { (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince($0)) } ?? false
-}
-
 /// A drawing first noted later than this after the command isn't the key's first: that note was lost
 /// (a failed write), and the key has been there all along.
 let widgetFirstDrawingLatest: TimeInterval = 5
