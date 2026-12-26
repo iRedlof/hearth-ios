@@ -313,6 +313,8 @@ public struct HaClient: Sendable {
             result = try await serviceGate.dispatch(isAuthorized: { isAuthorized?() != false }) {
                 try await transport(request)
             }
+        } else if let bodySent, let reporting {
+            result = try await reporting(request, bodySent)
         } else {
             result = try await transport(request)
         }

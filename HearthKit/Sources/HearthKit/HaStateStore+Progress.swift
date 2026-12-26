@@ -374,7 +374,16 @@ extension HaStateStore {
     /// A card's reading of a running Arm, in case iOS stopped the look that waited for it (QA-462): ends it only if the
     /// panel, read after the Arm was sent, is armed as asked. Then Disarm is there. Anything else leaves it running.
     public func settleArm(expectedScope: String, operationID: String, reading: HaStateReading) throws -> HaStoreSnapshot? {
-        nil
+        try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending, let arm = AlarmAction(rawValue: operation.action), arm.isArm,
+                  let sent = operation.dispatchedAt, reading.checkedAt > sent,
+                  alarmObservation(reading, entityID: operation.entityID)?.state == arm.target else { return (false, false) }
+            state.keep(reading)
+            state.alarmOperation = nil
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        })
     }
 }
 

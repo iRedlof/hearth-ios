@@ -114,6 +114,13 @@ enum AlarmLiveSnapshot {
                 return try store.settleLockStep(expectedScope: context.scope, operationID: lock.id,
                     reading: HaStateReading(entityID: lock.entityID, json: json, checkedAt: .now), now: now)
             }
+            // An Arm that was sent goes on in the background (`ArmHandoff`), where iOS may stop it.
+            if let arm = context.alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, arm.dispatchedAt != nil,
+               now.timeIntervalSince(arm.startedAt) >= settleAfter {
+                let json = try await client.stateJson(arm.entityID)
+                return try store.settleArm(expectedScope: context.scope, operationID: arm.id,
+                    reading: HaStateReading(entityID: arm.entityID, json: json, checkedAt: .now))
+            }
         } catch {
             // Unreachable now: the step's deadline entry and the store's expiry still end it.
             return nil

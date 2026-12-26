@@ -56,7 +56,7 @@ public enum AlarmActionResult: Sendable, Equatable {
 
 /// When the card looks at the panel after its Arm: seconds before each look. The first come early, so a quick home's
 /// "Armed" is there before the key's action ends (`ArmHandoff.quick`). About 20 s in all, as with ten looks 2 s apart.
-public let armCardLooks: [TimeInterval] = Array(repeating: 2, count: 10)
+public let armCardLooks: [TimeInterval] = [0.3, 0.5, 1.2] + Array(repeating: 2, count: 9)
 
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
 /// Transition states and HTTP acknowledgement never stand in for confirmed security telemetry.
@@ -135,8 +135,7 @@ public func executeAlarmAction(entityID: String, action: String,
         do {
             try Task.checkCancellation()
             guard isCurrent() else { return .obsolete }
-            _ = look
-            try await wait()
+            if let waitForLook { try await waitForLook(look) } else { try await wait() }
             try Task.checkCancellation()
         } catch where refused { return .refusedUnconfirmed }
         guard isCurrent() else { return .obsolete }

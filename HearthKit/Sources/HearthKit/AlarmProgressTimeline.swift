@@ -13,7 +13,7 @@ public struct AlarmProgressTimeline: Equatable, Sendable {
     /// expected time (a phone may not keep the extension's own wait running after the intent
     /// returns, so this read is what closes the step there), then just after its deadline plus
     /// the store's grace, so a step nothing settled is ended once. At most two reads per step.
-    /// An Arm or Disarm that still runs: one read 96 s after its tap (QA-258).
+    /// An Arm or Disarm that still runs: one read 96 s after its tap (QA-258). An Arm that was sent: one more at 6 s (QA-462).
     public let reloadAt: Date?
 }
 
@@ -27,6 +27,9 @@ func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
 /// the command and reads every door again (QA-258). It never sends anything. 96: a Disarm's "still on" counts from
 /// 95 s (QA-224), so one read does for both.
 private let alarmBackupReadAfter: TimeInterval = 96
+/// The Arm key's action ends before the alarm has answered (`ArmHandoff`), so iOS may stop Hearth's own looks. This
+/// read ends the Arm if the panel is armed (`settleArm`), so Disarm doesn't wait for the one at 96 s.
+private let armEarlyReadAfter: TimeInterval = 6
 
 public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
     var dates: [Date] = []
@@ -63,6 +66,8 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
     if let alarm = context.alarmOperation, alarm.pending, alarm.stepAction == nil {
         let backup = alarm.startedAt.addingTimeInterval(alarmBackupReadAfter)
         if backup > now { reload = min(reload ?? backup, backup) }
+        let early = alarm.startedAt.addingTimeInterval(armEarlyReadAfter)
+        if AlarmAction(rawValue: alarm.action)?.isArm == true, alarm.dispatchedAt != nil, early > now { reload = min(reload ?? early, early) }
     }
     // An Arm's or a Lock's owed alert: one read shortly before it is due may settle it first.
     for at in [context.armCheck?.readAt, context.lockCheck?.readAt].compactMap({ $0 }) where at > now { reload = min(reload ?? at, at) }

@@ -18,7 +18,7 @@ public enum ArmHandoff {
         let (signal, tell) = AsyncStream<Bool>.makeStream()   // true: it is over
         let task = Task {
             defer { tell.yield(true); tell.finish() }
-            try await arm {}
+            try await arm { Task { try await Task.sleep(for: quick); tell.yield(false) } }
         }
         let over = await withTaskCancellationHandler {
             for await over in signal { return over }
