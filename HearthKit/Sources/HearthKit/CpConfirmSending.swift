@@ -132,28 +132,41 @@ public func cpConfirmFindingLine(_ step: CpConfirmStep) -> String {
 /// until the deadline, then no answer.
 public func cpConfirmSendPhase(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?, now: Date,
                                readingAfter: String? = nil, corrected: CpBrainCorrection? = nil) -> CpConfirmSendPhase {
-    // The brain's re-read did not bear its "done" out (brain 0.3.12, `corrected`): the failure, with Try again.
-    if let corrected, corrected.requestId.lowercased() == sending.requestId.lowercased() {
-        return .failed(corrected.note)
-    }
+    // The brain's re-read did not bear its "done" out (brain 0.3.12, `corrected`): the failure, with Try again. A re-read
+    // that could not be made bears out nothing either way: ChargePoint said yes, so the step never says it failed (QA-416).
+    let correction = corrected.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
+    let unread = correction?.note == CpBrainText.confirmedNotRead
+    if let correction, !unread { return .failed(correction.note) }
     let mine = feedback.flatMap { $0.requestId.lowercased() == sending.requestId.lowercased() ? $0 : nil }
-    if sending.doneAt != nil || mine?.done == true {
-        let doneAt = sending.doneAt ?? mine?.endedAt ?? now
-        let reading = readingAfter?.lowercased() == sending.requestId.lowercased()
+    if sending.doneAt != nil || mine?.done == true || unread {
+        let doneAt = sending.doneAt ?? mine?.endedAt ?? sending.startedAt.addingTimeInterval(cpConfirmWaitBound)
+        let reading = unread || readingAfter?.lowercased() == sending.requestId.lowercased()
         return reading && now < doneAt.addingTimeInterval(cpConfirmFindingFor) ? .finding : .done
     }
+    if mine?.stopIsOver == true { return .done }
     if let failure = sending.failure { return cpConfirmFailurePhase(failure) }
     if let mine, let failure = mine.failure, mine.endedAt != nil, failure != CpBrainCommandText.timeout {
         return cpConfirmFailurePhase(failure)
     }
-    return now < sending.deadline ? .loading : .noAnswer
+    if now < sending.deadline { return .loading }
+    return mine?.shown == true ? .done : .noAnswer
 }
 
 /// A failure line's phase: a join that went through with Auto refused is its own step.
+/// ChargePoint never confirmed it to the brain: not known, so no answer, never a failure (QA-416).
 func cpConfirmFailurePhase(_ line: String) -> CpConfirmSendPhase {
+    if CpBrainCommandText.isUnknownEnd(line) { return .noAnswer }
     guard line.hasPrefix(CP_JOIN_AUTO_NOT_STARTED) else { return .failed(line) }
     let why = line.dropFirst(CP_JOIN_AUTO_NOT_STARTED.count).drop { $0 == ":" || $0 == " " }
     return .joinedWithoutAuto(why.isEmpty ? CpBrainCommandText.autoNotStartedLine : String(why))
+}
+
+/// Whether the brain's request itself is over, ended without ChargePoint's confirmation: Try again is then a new request,
+/// since the same id would only read the same end again.
+func cpConfirmEndedUnconfirmed(_ sending: CpConfirmSending, feedback: CpBrainCommandFeedback?) -> Bool {
+    if let failure = sending.failure { return failure == CP_ACTION_UNCERTAIN }
+    guard let feedback, feedback.requestId.lowercased() == sending.requestId.lowercased() else { return false }
+    return feedback.failure == CP_ACTION_UNCERTAIN
 }
 
 /// How a handed-off run's own end leaves its step (`CpConfirmHandoff`).

@@ -127,22 +127,31 @@ public func lightsPage<Item>(_ ordered: [Item], page: Int, pageSize: Int) -> [It
     return Array(ordered[start..<min(start + pageSize, ordered.count)])
 }
 
-/// The stored page and the lit set it was turned under.
+/// The stored page and the lit set it was turned under, and after a tap on a light the order kept (`LightsOrderHold`).
 public struct LightsPageState: Codable, Equatable, Sendable {
     public let page: Int
     public let onSignature: String
-    public init(page: Int, onSignature: String) {
-        self.page = page; self.onSignature = onSignature
+    public let hold: LightsOrderHold?
+    /// The waits it shows and the keys that took their places (QA-535); nil: neither.
+    public let newKeys: LightsNewKeys?
+    public init(page: Int, onSignature: String, hold: LightsOrderHold? = nil, newKeys: LightsNewKeys? = nil) {
+        self.page = page; self.onSignature = onSignature; self.hold = hold; self.newKeys = newKeys
+    }
+
+    func with(newKeys: LightsNewKeys?) -> LightsPageState {
+        LightsPageState(page: page, onSignature: onSignature, hold: hold, newKeys: newKeys)
     }
 }
 
 /// Back to the first page when nothing is stored or the lit set changed; otherwise the stored page,
-/// clamped to `0..<pageCount` (lights hidden or removed while on the last page).
+/// clamped to `0..<pageCount` (lights hidden or removed while on the last page). For an order that isn't held
+/// (`lightsPagedPanel`): a held one keeps its page though the lit set changed.
 public func resolveLightsPage(_ stored: LightsPageState?, onSignature: String, pageCount: Int) -> LightsPageState {
     guard let stored, stored.onSignature == onSignature else { return LightsPageState(page: 0, onSignature: onSignature) }
-    let last = max(pageCount, 1) - 1
-    return LightsPageState(page: min(max(stored.page, 0), last), onSignature: onSignature)
+    return LightsPageState(page: lightsClampedPage(stored.page, pageCount: pageCount), onSignature: onSignature)
 }
+
+func lightsClampedPage(_ page: Int, pageCount: Int) -> Int { min(max(page, 0), max(pageCount, 1) - 1) }
 
 // MARK: - Stored page
 

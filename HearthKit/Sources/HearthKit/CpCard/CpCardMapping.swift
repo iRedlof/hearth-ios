@@ -8,7 +8,7 @@ public extension CpCardModel {
     static func live(_ c: CpLiveContent, account: String?, now: Date) -> CpCardModel {
         let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .liveActivity, account: account, elapsed: elapsed, now: now)
-        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed), autoOn: c.autoOn,
+        card.keys = cpCardKeys(liveCommands(cpCardCommands(c, elapsed: elapsed), origin: c.origin), autoOn: c.autoOn,
                                snoozeNow: c.autoSnoozeFailed == true) { liveAction($0, content: c) }
         if let working = cpLiveWorkingLabel(c) {
             card.working = CpCardWorking(title: working, ring: c.stepUntil.map { cpConfirmLoadingRing(until: $0) })
@@ -22,7 +22,7 @@ public extension CpCardModel {
                                          warn: true)
             card.keys = cpCardStepKeys(failed.buttons, autoOn: c.autoOn) { button in
                 button.isChoice ? .liveAnswer(token: failed.token, answer: button.answer) : .liveCancel(token: failed.token)
-            }
+            }.map { spokenWithLength($0, repeats: step) }
             card.body.note = nil
         } else if let step = c.pendingStep, let buttons = cpLiveStepButtons(c),
                   let kind = CpConfirmKind(rawValue: cpLiveStepKind(step)) {
@@ -43,14 +43,15 @@ public extension CpCardModel {
     /// "Checked" time, its status line and an open step. `sessionKw`: the session's power the brain
     /// read itself, when ChargePoint's reading has none (as the brain's own push, F-98b);
     /// `autoSnoozeFailed`: the phone's store says Auto's snooze of this hold failed
-    /// (`cpAutoSnoozeFailed`, F-99a), so Snooze now leads as on the Live Activity.
+    /// (`cpAutoSnoozeFailed`, F-99a), so Snooze now leads as on the Live Activity; `unanswered`:
+    /// nobody knows how the last command ended (QA-416).
     /// Nil when the state is not one the card shows (signed out, idle, no site): `CpBeaconView` then.
     /// `signInLapsed`: the brain says the sign-in lapsed with no good reading since (F-98b), as its
     /// Live Activity push says it.
     static func widget(_ snap: CpSnapshot, state: CpState?, sessionKw: Double?, autoSnoozeFailed: Bool,
                        signInLapsed: Bool = false, confirm: CpPendingConfirm? = nil,
                        confirmPhase: CpConfirmSendPhase? = nil, keyOrigin: String,
-                       brainMode: Bool, now: Date) -> CpCardModel? {
+                       brainMode: Bool, unanswered: Bool = false, now: Date) -> CpCardModel? {
         // A notice or a setup card (by its sentence's presence) is drawn as itself, never as the
         // run card of a state it kept (#278 review: Home Assistant signed out while in line).
         guard snap.setupSentence == nil, let state,
@@ -68,6 +69,10 @@ public extension CpCardModel {
             // A command on the card ("Accepting…"): its key alone, never twice, never in the header.
             card.working = CpCardWorking(title: line, ring: nil)
             card.keys = []
+        } else if unanswered {
+            // Nobody knows how the last command ended (QA-416): said on a card without a clock too, whose
+            // line is `sub`, and over an excluded offer's keys.
+            card.caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)
         } else if let line = snap.statusLine, snap.offerExcluded != true {
             // (An excluded offer's line is the body's warning, `cpCardBase`; the brain sends it only
             // with `offerExcluded`, brain 0.3.7.)
@@ -89,7 +94,7 @@ public extension CpCardModel {
         guard let stage else { return nil }
         return widget(snap, state: stage.state, sessionKw: stage.sessionKw, autoSnoozeFailed: stage.autoSnoozeFailed,
                       signInLapsed: stage.signInLapsed, confirm: confirm, confirmPhase: confirmPhase,
-                      keyOrigin: stage.keyOrigin, brainMode: stage.brainMode, now: now)
+                      keyOrigin: stage.keyOrigin, brainMode: stage.brainMode, unanswered: stage.unanswered, now: now)
     }
 
     /// One confirm pattern: the widget's open step asks in the key row of the card it covers.
@@ -110,10 +115,10 @@ public extension CpCardModel {
             caption = nil
         case .failed(let why)?:
             caption = CpCardCaption(text: step.sentStep.map(cpCardFailedCaption) ?? why, warn: true)
-            keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
+            keys = settledKeys(step, .failed(why), autoOn: autoOn, action: action)
         case .noAnswer?:
             caption = CpCardCaption(text: cpCardNoAnswerCaption, warn: true)
-            keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
+            keys = settledKeys(step, .noAnswer, autoOn: autoOn, action: action)
         case nil:
             caption = cpPendingConfirmCaption(step).map { CpCardCaption(text: $0, warn: true) }
                 ?? CpCardCaption(text: cpCardStepCaption(step.kind, autoOn: autoOn), warn: false)
@@ -126,10 +131,37 @@ public extension CpCardModel {
     }
 }
 
+/// A step's keys once its choice failed or got no answer. Only the choice that was sent is taken again
+/// (`cpPendingConfirmAnswer`), so Snooze draws one "Try again" in place of its three lengths, as the Live Activity does
+/// (QA-464); the length it repeats is no longer on the key, so VoiceOver says it. The other steps have one choice, which
+/// keeps its own word.
+private func settledKeys(_ step: CpPendingConfirm, _ phase: CpConfirmSendPhase, autoOn: Bool,
+                         action: (CpPendingConfirmButton) -> CpCardKeyAction) -> [CpCardKey] {
+    guard step.kind == .snooze else { return cpCardStepKeys(cpPendingConfirmButtons(step.content), autoOn: autoOn, action: action) }
+    return cpCardStepKeys(cpPendingConfirmSendingButtons(step, phase: phase), autoOn: autoOn, action: action)
+        .map { spokenWithLength($0, repeats: step.sentStep) }
+}
+
+/// "Try again" after a Snooze, on either surface: VoiceOver also says the length it repeats. Every other key as it is.
+private func spokenWithLength(_ key: CpCardKey, repeats step: CpConfirmStep?) -> CpCardKey {
+    guard case .perform("snooze", let minutes?)? = step else { return key }
+    switch key.action {
+    case .widgetAnswer, .liveAnswer:
+        return CpCardKey(title: key.title, command: key.command, style: key.style, action: key.action,
+                         spoken: "\(key.title), snooze \(minutes) minutes")
+    default: return key
+    }
+}
+
 /// A widget key's route: Sign in to the phone's sign-in (Hearth Brain's page in brain mode), every
 /// other one as `CpBeaconView` routes it (`cpKeyRoute`).
 private func widgetRoute(_ command: String, snap: CpSnapshot, origin: String, brainMode: Bool) -> CpKeyRoute {
     command == cpCardSignInCommand ? (brainMode ? .brainPage : .signIn) : cpKeyRoute(command, in: snap, origin: origin)
+}
+
+/// QA-520: with no origin Stop can't name what it stops, so ChargePoint's own app is offered instead.
+private func liveCommands(_ commands: [String], origin: String) -> [String] {
+    origin.isEmpty ? commands.map { $0 == "stop" ? "open" : $0 } : commands
 }
 
 /// A Live Activity key, never one that opens Hearth (QA-109, F-103): Accept, Snooze, Leave, Rejoin,
