@@ -151,6 +151,9 @@ struct AlarmNewKeyTests {
           arguments: turns, [0, 0.4, 0.9, 1, 1.1])
     func unsentTap(turn: Turn, after: TimeInterval) throws {
         let home = try turned(turn, drawn: 0.25)
+        // Someone else has armed, so this Arm wasn't sent: Disarm waits for 4 s after the tap all the same (main, 2026-12-26).
+        // Who sees nothing happen taps again, and that tap would disarm a house someone else has armed.
+        if turn.first == "armHome", turn.second == "disarm" { return #expect(try refused(home, turn.place, at: 0.25 + after) == (0.25 + after < 4)) }
         #expect(try refused(home, turn.place, at: 0.25 + after) == ((turn.second == "stop" ? 0.25 + after : after) < 1))
     }
 
@@ -162,7 +165,8 @@ struct AlarmNewKeyTests {
             #expect(try !refused(home, turn.place, at: 4.7))
         } else {
             #expect(try refused(home, turn.place, at: 5))
-            #expect(try !refused(home, turn.place, at: 5.7))
+            // Disarm after an Arm that wasn't sent: 4 s after its tap at 3, as above.
+            #expect(try !refused(home, turn.place, at: turn.first == "armHome" && turn.second == "disarm" ? 7.1 : 5.7))
         }
     }
 
