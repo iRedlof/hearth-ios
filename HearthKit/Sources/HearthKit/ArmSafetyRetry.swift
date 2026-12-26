@@ -23,7 +23,8 @@ public enum ArmRetryEnding: Equatable, Sendable {
 /// Reads until the Arm's ending is known, or `readings` reads have passed. Sends once more only when a
 /// fresh read offers the Arm, no read since the first send showed the panel moving (`moved`), and
 /// `maySend` allows it. A send that fails, for whatever reason, is never repeated.
-public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, readings: Int = 10,
+/// `disarmedSince`: since when the panel was off before the first send (`ArmPanelReadings`).
+public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, disarmedSince: Date? = nil, readings: Int = 10,
                               maySend: @Sendable () -> Bool,
                               read: @Sendable () async throws -> HaStateReading,
                               send: @Sendable (AlarmCommand) async throws -> Void,
@@ -69,6 +70,21 @@ func armEnding(_ state: String?, target: String) -> ArmRetryEnding {
 public func armMoved(_ state: String?) -> Bool {
     guard let state else { return false }
     return state == "arming" || state == "pending" || state == "triggered" || state.hasPrefix("armed_")
+}
+
+/// What the readings of one Arm showed, for the steps after it.
+public struct ArmPanelReadings: Sendable {
+    public private(set) var last: String?
+    /// The Arm did something, so it is never sent again.
+    public private(set) var moved = false
+    /// Home Assistant's own time for the "disarmed" before the send.
+    public private(set) var disarmedSince: Date?
+    public init() {}
+
+    public mutating func saw(_ panel: AlarmState?) {
+        last = panel?.state
+        moved = moved || armMoved(last)
+    }
 }
 
 /// The one alert an Arm's ending posts.

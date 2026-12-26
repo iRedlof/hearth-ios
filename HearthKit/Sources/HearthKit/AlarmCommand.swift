@@ -63,6 +63,7 @@ public let armCardLooks: [TimeInterval] = [0.3, 0.5, 1.2] + Array(repeating: 2, 
 /// `lateArm`: an Arm from before may still arm the panel (`CardDisarm`). The command then goes whatever the
 /// panel reads, once. "disarmed" confirms it only after a reading that showed the Arm, or once it can't arm
 /// the panel any more: before that the panel may only be behind.
+/// `endsWhileArming`: a look that shows the panel arming ends it as unconfirmed, not only the last look.
 /// `waitForLook`: the wait before look 0, 1, … after the command, instead of `wait`. The reads after a refusal keep `wait`.
 @discardableResult
 public func executeAlarmAction(entityID: String, action: String,
@@ -72,6 +73,7 @@ public func executeAlarmAction(entityID: String, action: String,
                               observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                               wait: @Sendable () async throws -> Void,
                               waitForLook: (@Sendable (Int) async throws -> Void)? = nil,
+                              endsWhileArming: Bool = false,
                               confirmationAttempts: Int = 10, lateArm: LateArm? = nil) async throws -> AlarmActionResult {
     guard let target = alarmTarget(entityID: entityID, action: action) else { return .rejected }
     guard isCurrent() else { return .obsolete }
