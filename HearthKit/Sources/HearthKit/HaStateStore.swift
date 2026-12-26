@@ -843,8 +843,9 @@ public struct HaStateStore: Sendable {
             }
             stored.alarmOperation = operation
             if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted() }
-            if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else { stored.lockCheck = nil }
-            stored.toldFailures?[entityID] = nil
+            // A new Lock leaves an earlier one's alert and its record alone until it has left itself (QA-492).
+            if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else if action != LockAction.lock.rawValue { stored.lockCheck = nil }
+            if action != LockAction.lock.rawValue { stored.toldFailures?[entityID] = nil }
             stored.alarmRevision = UUID().uuidString
             stored.personCommands = (stored.personCommands ?? [:]).adding(action, to: entityID, at: now)
             try write(stored)

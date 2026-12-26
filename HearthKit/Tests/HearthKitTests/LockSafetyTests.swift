@@ -8,27 +8,60 @@ struct LockSafetyTests {
     static let door = "lock.front", panel = "alarm_control_panel.home", now = Date(timeIntervalSince1970: 1_800_000_000)
     static let config = HaConfig(baseUrl: "https://home.example", token: "t", entityId: panel, lockId: door)
 
-    /// The phone's notifications under the Lock's one id.
+    /// The phone's notifications under the Lock's two ids.
     final class Phone: @unchecked Sendable {
         private let lock = NSLock()
-        private var _due: Date?, _showing: String?, _posts = 0, _removes = 0, _schedules = 0
+        private var _due = [String: Date](), _showing = [(id: String, title: String)](), _posts = 0, _removes = 0, _schedules = 0
         var enabled = true
+        /// Every one it showed, each of them a sound.
+        var alerts: [String] { lock.withLock { _alerts } }
+        private var _alerts = [String]()
+        /// iOS takes none for later.
+        var refusesLater = false
         /// A newer command's alert gets to iOS.
-        func gets(_ date: Date) { lock.withLock { _due = date } }
+        func gets(_ date: Date) { lock.withLock { _due[LockSafetyText.secondID] = date } }
+        /// All still to come, and all showing (QA-492).
+        var waiting: [Date] { lock.withLock { _due.values.sorted() } }
+        var notices: [String] { lock.withLock { _showing.map { $0.title } } }
+        /// How often iOS was left without any, as Hearth asked for it.
+        var gaps: Int { lock.withLock { _gaps } }
+        private var _gaps = 0
+        private func change(_ change: () -> Void) { lock.withLock { change(); if _due.isEmpty && _showing.isEmpty { _gaps += 1 } } }
         /// What iOS does with one to show at once, before Hearth hears of it. By default it has it.
         var takes: (_ taken: @escaping @Sendable () -> Void) -> Void = { $0() }
-        var due: Date? { lock.withLock { _due } }
-        var showing: String? { lock.withLock { _showing } }
+        /// The next to come, and the last shown.
+        var due: Date? { lock.withLock { _due.values.min() } }
+        var showing: String? { lock.withLock { _showing.last?.title } }
         var posts: Int { lock.withLock { _posts } }
         var removes: Int { lock.withLock { _removes } }
         var schedules: Int { lock.withLock { _schedules } }
-        func pass() { lock.withLock { if _due != nil { _due = nil; _showing = "Couldn't confirm Front Door locked" } } }
+        func pass() {
+            lock.withLock {
+                for (id, _) in _due.sorted(by: { $0.value < $1.value }) { show(id, "Couldn't confirm Front Door locked") }
+                _due = [:]
+            }
+        }
+        /// In place of the one showing with this id.
+        private func show(_ id: String, _ title: String) {
+            _showing = _showing.filter { $0.id != id } + [(id, title)]
+            _alerts.append(title)
+        }
 
         var notifier: LockSafetyNotifier {
-            LockSafetyNotifier(schedule: { _, date in self.lock.withLock { self._due = date; self._schedules += 1 } },
-                               post: { alert, taken in self.lock.withLock { self._showing = alert.title; self._posts += 1 }; self.takes(taken) },     // one still to come stays (QA-478)
-                               cancelScheduled: { self.lock.withLock { self._due = nil } },
-                               remove: { self.lock.withLock { self._due = nil; self._showing = nil; self._removes += 1 } },
+            // For later, it takes one that is showing with this id away too, as the app's (`NoticeHandover.replace`).
+            LockSafetyNotifier(schedule: { id, _, date in
+                                   self.change { self._showing.removeAll { $0.id == id }; self._schedules += 1; if !self.refusesLater { self._due[id] = date } }
+                                   return !self.refusesLater
+                               },
+                               post: { id, alert, taken in self.change { self.show(id, alert.title); self._posts += 1 }; self.takes(taken) },     // one still to come stays (QA-478)
+                               cancelScheduled: { id in self.change { self._due[id] = nil } },
+                               remove: { id in
+                                   self.change {
+                                       if self._due[id] != nil || self._showing.contains(where: { $0.id == id }) { self._removes += 1 }
+                                       self._due[id] = nil
+                                       self._showing.removeAll { $0.id == id }
+                                   }
+                               },
                                enabled: { self.enabled }, failed: { Issue.record($0) })
         }
     }
@@ -40,11 +73,16 @@ struct LockSafetyTests {
 
         /// A tap on Lock or Unlock, up to before its send.
         func tap(_ action: String = "lock", at seconds: TimeInterval = 0) async throws -> AlarmOperation {
-            let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
-                                                      entityID: action.hasPrefix("arm") ? panel : door, action: action, now: now + seconds)
-            let operation = try #require(begun?.alarmOperation)
-            if LockAction(rawValue: action) != nil { phone.notifier.replaced() }
+            let operation = try begins(action, at: seconds)
             await phone.notifier.begin(operation, name: "Front Door", scope: "home", store: store, now: now + seconds)
+            return operation
+        }
+        /// Its record, as the app writes it before anything else.
+        func begins(_ action: String = "lock", at seconds: TimeInterval = 0) throws -> AlarmOperation {
+            let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
+                                                      entityID: LockAction(rawValue: action) == nil ? panel : door, action: action, now: now + seconds)
+            let operation = try #require(begun?.alarmOperation)
+            if LockAction(rawValue: action) == .unlock { phone.notifier.replaced() }
             return operation
         }
         func send(_ operation: AlarmOperation, at seconds: TimeInterval = 1) throws {
@@ -89,7 +127,7 @@ struct LockSafetyTests {
         #expect(LockSafetyText.cantConfirm("Front Door") == LockSafetyAlert(title: "Couldn't confirm Front Door locked", body: "Check the door."))
         #expect(LockSafetyText.didntLock("Front Door") == LockSafetyAlert(title: "Front Door didn't lock", body: "Tap to check"))
         #expect(LockSafetyText.wontLock("Front Door") == LockSafetyAlert(title: "Front Door won't lock", body: "Tap to check"))
-        #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.alertID))
+        #expect(houseSafetyAlertPresentsInForeground(LockSafetyText.alertID) && houseSafetyAlertPresentsInForeground(LockSafetyText.secondID))
     }
 
     @Test("Never sent, and someone else locked it: gone, but only once nothing can be sent")
@@ -412,8 +450,12 @@ struct LockSafetyTests {
         let house = House(), first = try await house.tap()
         try house.send(first)
         try house.hold(first, .noAnswer)
-        _ = try await house.tap(at: 40)
-        #expect(house.phone.due == Self.now + 190)
+        let second = try await house.tap(at: 40)
+        #expect(house.phone.waiting == [Self.now + 150, Self.now + 190], "the first's stays until the second has left (QA-492)")
+        try house.send(second, at: 41)
+        try house.hold(second, .noAnswer, at: 70)
+        house.end(.unknown, second)
+        #expect(house.phone.waiting == [Self.now + 190])
         for ending in [LockSafetyEnding.notSent, .wontLock, .unknown, .locked] { house.end(ending, first) }
         #expect(house.phone.due == Self.now + 190 && house.phone.posts == 0)
     }
@@ -449,7 +491,7 @@ struct LockSafetyTests {
         house.phone.notifier.switchedOff(scope: "home", store: house.store)
         #expect(house.phone.due == nil)
         #expect(try house.store.snapshot().lockCheck == nil)
-        #expect(goesWithSafetyAlerts(LockSafetyText.alertID))
+        #expect(goesWithSafetyAlerts(LockSafetyText.alertID) && goesWithSafetyAlerts(LockSafetyText.secondID))
     }
 
     @Test("Another lock or account takes it away; another alarm panel doesn't")
@@ -528,6 +570,14 @@ struct LockSafetyTests {
         #expect(alarmProgressTimeline(try house.store.snapshot(), now: Self.now + 40).reloadAt == Self.now + 125)
     }
 
+    @Test("A record from before QA-492 has its alert under the first id, and none before it")
+    func oldRecord() throws {
+        let check = try JSONDecoder().decode(LockSafetyCheck.self, from: Data(#"{"operationID":"a","entityID":"lock.front","name":"Front Door","noticeAt":0,"over":false}"#.utf8))
+        #expect(check.noticeID == LockSafetyText.alertID && check.earlier == nil)
+        let told = try JSONDecoder().decode(ToldFailure.self, from: Data(#"{"operationID":"a","target":"locked","at":0}"#.utf8))
+        #expect(told.lockNoticeID == LockSafetyText.alertID)
+    }
+
     /// The runtime compiles only with the app.
     @Test("The Lock's runtime: alert first, then the send; every ending is told")
     func runtime() throws {
@@ -552,7 +602,14 @@ struct LockSafetyTests {
                        "ended(locked.value ? .locked : .unknown,", "LockSafety.notifier.replaced()"] { #expect(code.contains(ending), "\(ending)") }
         // The alert is with the system when `schedule` returns, not some time after.
         let alerts = try String(contentsOf: root.appendingPathComponent("Shared/LockSafety.swift"), encoding: .utf8)
-        #expect(alerts.contains("schedule: { await HouseNotify.replace(id: LockSafetyText.alertID,"))
+        #expect(alerts.contains("""
+                    if id == LockSafetyText.secondID {
+                        return await HouseNotify.replace(id: LockSafetyText.secondID, title: alert.title, body: alert.body, after: due.timeIntervalSinceNow)
+                    }
+                    return await HouseNotify.replace(id: LockSafetyText.alertID, title: alert.title, body: alert.body, after: due.timeIntervalSinceNow)
+                },
+        """), "each id gets its own, and the answer is iOS's")
+        #expect(alerts.components(separatedBy: "HouseNotify.replace(").count == 3)
         let settings = try String(contentsOf: root.appendingPathComponent("Shared/HaConfigStore.swift"), encoding: .utf8)
         #expect(settings.components(separatedBy: "LockSafety.notifier.saved(before: before, after: saved)").count == 4)   // save, edit, clear
         let live = try String(contentsOf: root.appendingPathComponent("Shared/AlarmLiveSnapshot.swift"), encoding: .utf8)
