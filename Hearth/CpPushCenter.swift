@@ -489,6 +489,9 @@ final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
+        #if DEBUG
+        TapMatrixSeams.noteNotice(request.identifier)
+        #endif
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, [GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {
             await MainActor.run { AlarmPageRequest.shared.request = UUID() }
             return

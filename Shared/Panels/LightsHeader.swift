@@ -15,6 +15,7 @@ struct LightsHeader: View {
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.drawsKeysOnly) private var drawsKeysOnly
 
     private var fit: LightsHeaderFit {
         let measured = LightsHeaderMeasure(panel: panel, showsFreshness: showsFreshness, slot: slot, textScale: textScale,
@@ -29,21 +30,13 @@ struct LightsHeader: View {
 
     var body: some View {
         HStack(spacing: LightsMetrics.headerSpacing * growth) {
-            Link(destination: LightsLink.url) {
-                HStack(spacing: LightsMetrics.titleChevronGap * growth) {
-                    Text("Lights")
-                        .font(.system(size: PanelMetrics.titleSize * textScale, weight: .bold))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: LightsMetrics.titleChevronSize * growth, weight: .heavy))
-                        .opacity(LightsMetrics.titleChevronOpacity)
-                }
-                .foregroundStyle(ink)
+            Group {
+                if drawsKeysOnly { title } else { Link(destination: LightsLink.url) { title } }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Lights")
-            .accessibilityHint("Opens All lights")
-            .accessibilityAddTraits(.isLink)
+            .accessibilityHint(drawsKeysOnly ? "" : "Opens All lights")
+            .accessibilityAddTraits(drawsKeysOnly ? [] : .isLink)
             .layoutPriority(1)
             if showsCount && fit.showsCount { count }
             Spacer(minLength: LightsMetrics.headerMinimumGap * growth)
@@ -52,6 +45,18 @@ struct LightsHeader: View {
                                 showsStamp: panel.checked != nil && fit.showsStamp)
             }
         }
+    }
+
+    private var title: some View {
+        HStack(spacing: LightsMetrics.titleChevronGap * growth) {
+            Text("Lights")
+                .font(.system(size: PanelMetrics.titleSize * textScale, weight: .bold))
+                .lineLimit(1)
+            Image(systemName: "chevron.right")
+                .font(.system(size: LightsMetrics.titleChevronSize * growth, weight: .heavy))
+                .opacity(LightsMetrics.titleChevronOpacity)
+        }
+        .foregroundStyle(ink)
     }
 
     private var count: some View {

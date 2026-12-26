@@ -82,7 +82,7 @@ struct AlarmKeySourceTests {
           #"!snap.commandPending && panelUnreachable"#,
           #"else"#,
           #"!hasOrigin || snap.commandPending || !snap.actions.contains(action)"#,
-          #"snap.operation?.sendUncertain == true || snap.operation?.notSent == true, snap.operation?.action == action.rawValue"#,
+          #"snap.operation?.onlyChecks == true, snap.operation?.action == action.rawValue"#,
           #"WidgetRefreshIntent"#,
           #"action.needsConfirm"#,
           #"AlarmGatedIntent"#,

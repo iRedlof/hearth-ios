@@ -19,7 +19,7 @@ CPW_ASK = ["CPW-01-LEAVE", "CPW-02-LEAVE", "CPW-03-LEAVE", "CPW-04-ACCEPT", "CPW
 CPW_OPEN = ["CPW-18-OPEN", "CPW-20-OPEN", "CPW-27-OPEN", "CPW-28-OPEN", "CPW-X-LAPSED-OPEN", "CPW-X-CANSTOPFALSE"]
 LA_ASK = ["LA-01-LEAVE", "LA-04-ACCEPT", "LA-04-SNOOZE", "LA-07-LEAVE", "LA-10-SNOOZE", "LA-18-LEAVE",
           "LA-19-LEAVE", "LA-20-SNOOZE", "LA-08-SECOND"]
-LA_OPEN = ["LA-18-OPEN", "LA-20-OPEN", "LA-27-OPEN", "LA-X-LAPSED-OPEN", "LA-X-CANSTOPFALSE", "LA-X-PROMPTUP"]
+LA_OPEN = ["LA-18-OPEN", "LA-20-OPEN", "LA-27-OPEN", "LA-X-LAPSED-OPEN", "LA-X-CANSTOPFALSE", "LA-X-PROMPTUP", "LA-23-OPEN"]
 RULES = [
     # --- the one card (widget + Live Activity) ---
     ("CpLiveIslandViews.swift::CpLiveIslandKey.body::hit-shape", ["DI-X-EDGE"]),
@@ -89,7 +89,7 @@ RULES = [
     ("Panels/BeaconPanelMore.swift", ["W-ALL-MORE"]),
     ("Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.body", ["W-ALL-SETUP"]),
     ("Panels/BeaconPanelPrompt.swift::BeaconPanelPrompt.key::key-face", ["W-ALL-SETUP", "W-ALL-TAPTO"]),
-    ("Panels/BeaconTilePanelView.swift", ["W-FAV-TILE", "W-QUICK-TILE", "W-TILE-UNAVAIL"]),
+    ("Panels/BeaconTilePanelView.swift", ["W-FAV-TILE", "W-QUICK-TILE", "W-TILE-MOVED", "W-TILE-UNAVAIL"]),
     ("Panels/LightsHeader.swift", ["W-LIGHTS-TITLE", "DL-LIGHTS"]),
     ("Panels/LightsPagedPanelView.swift", ["W-LIGHTS-TILE", "W-LIGHTS-TILE-PENDING"]),
     ("Panels/LightsPager.swift", ["W-LIGHTS-PAGE", "W-ALL-DISABLED"]),

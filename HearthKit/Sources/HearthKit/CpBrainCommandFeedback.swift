@@ -233,6 +233,11 @@ public struct CpBrainCommandFeedbackStore: Sendable {
         }
     }
 
+    #if DEBUG
+    /// No command is remembered any more (the tap matrix, as each of its cases starts).
+    public func clear() throws { try storage.remove() }
+    #endif
+
     /// A command ended. Only the command that is showing is changed; a later one keeps its place.
     /// A known end stays: a second wait on the same id (QA-312) may have had no answer.
     /// Done still replaces a failure: only the brain's own row says done, a failure can be one refused try.

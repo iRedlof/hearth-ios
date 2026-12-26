@@ -13,6 +13,10 @@ import HearthKit
 /// - While a stub is set, every URL Hearth is asked to open (`onOpenURL`, `openFirst`) is posted to
 ///   the stub (`POST /_stub/event`), so "opens ChargePoint app" is proven on a Simulator that has
 ///   no ChargePoint app.
+/// - `-tapMatrixRoutine`, `-tapMatrixDays`: settings lent to one case (`lendSettings`).
+/// - `-tapMatrixFourthTile systemMedium`: three favourites, then the fourth without a reload (`addFourthTile`).
+/// - `-tapMatrixGoodnight` (with a stub): runs the app's own `RunGoodnightIntent` once, as Shortcuts would, so that its real
+///   notices can be tapped (N-GOODNIGHT). It never runs against anything but the loopback stub.
 /// - `-tapMatrixExport`: writes the stub's data to Documents/tap-matrix/: each card stage's brain
 ///   snapshot (`stages/<id>.json`, the phone view exactly as the stage catalog's) and the demo
 ///   house's Home Assistant answers (`ha.json`).
@@ -21,10 +25,18 @@ enum TapMatrixSeams {
     static let stubOffFlag = "-tapMatrixStubOff"
     static let placeholderFlag = "-tapMatrixPlaceholder"
     static let noDoorFlag = "-tapMatrixNoDoor"
+    static let noAlarmFlag = "-tapMatrixNoAlarm"
+    static let noGarageFlag = "-tapMatrixNoGarage"
     static let signedOutFlag = "-tapMatrixSignedOut"
     static let signInAfterFlag = "-tapMatrixSignInAfter"
     static let exportFlag = "-tapMatrixExport"
+    static let goodnightFlag = "-tapMatrixGoodnight"
+    static let fourthTileFlag = "-tapMatrixFourthTile"
+    static let routineFlag = "-tapMatrixRoutine"
+    static let daysFlag = "-tapMatrixDays"
     private static let stubKey = "tapMatrix.stub"
+    private static let routineLentKey = "tapMatrix.routineLent"
+    private static let daysLentKey = "tapMatrix.daysLent"
     static let stubToken = "tap-matrix-stub-token"
 
     private static var defaults: UserDefaults? { UserDefaults(suiteName: HaConfigStore.appGroup) }
@@ -45,6 +57,7 @@ enum TapMatrixSeams {
     static func applyLaunchArguments() {
         #if targetEnvironment(simulator)
         if arguments.contains(stubOffFlag) {
+            lendSettings()
             defaults?.removeObject(forKey: stubKey)
             do { try HaConfigStore.clear() } catch { NSLog("[TapMatrix] clearing the stub config failed: \(error)") }
             WidgetReloads.all(.app)
@@ -56,6 +69,7 @@ enum TapMatrixSeams {
             NSLog("[TapMatrix] refused stub \(raw): only https://127.0.0.1 or https://localhost")
             return
         }
+        lendSettings()
         // CPB-PLACEHOLDER: the ChargePoint widget draws its placeholder entry while this seed lasts;
         // any other stub launch removes it, so it never outlives its case.
         if arguments.contains(placeholderFlag) {
@@ -72,14 +86,26 @@ enum TapMatrixSeams {
             config.lockId = ""; config.garageId = nil
             config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
         }
+        if arguments.contains(noAlarmFlag) { config.entityId = "" }   // APP-GOODNIGHT-ADDALARM: connected, no alarm chosen
+        // W-NEAR-*: the alarm card's single door row. "" is None; nil is "never chosen", and Hearth then takes the one garage in Doors.
+        // It leaves Doors too: there, a garage that isn't the card's own is a plain "Garage" line of the door table.
+        if arguments.contains(noGarageFlag) {
+            config.garageId = ""
+            config.doorIdsJson = #"["binary_sensor.back_door","binary_sensor.patio_door"]"#
+        }
+        let fourthTile = arguments.firstIndex(of: fourthTileFlag).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+        if fourthTile != nil { config.favouriteIdsJson = DemoHouseCatalog.json(Array(DemoHouseCatalog.favouriteIDs.prefix(3))) }
         do {
             try HaConfigStore.save(config)
             defaults?.set(config.baseUrl, forKey: stubKey)
         } catch {
             NSLog("[TapMatrix] saving the stub config failed: \(error)")
         }
+        forgetBrainCommand()
         WidgetReloads.all(.app)
         noteScope()
+        runGoodnight()
+        if let fourthTile { addFourthTile(size: fourthTile, launched: Date()) }
         // APP-HOME-TOAST: HA needs sign-in at launch, then is signed in again N s later (as a finished
         // web sign-in leaves it), while Home is showing.
         if let i = arguments.firstIndex(of: signInAfterFlag), i + 1 < arguments.count, let delay = Double(arguments[i + 1]) {
@@ -97,6 +123,120 @@ enum TapMatrixSeams {
         #endif
     }
 
+    /// W-TILE-MOVED: once the Favourites card of `size` has drawn three tiles for over 3 s, the fourth is a favourite again, and nothing
+    /// reloads the card: its next read, a tap on ↻, draws a tile that has just come back. The stub is told when. Only while Hearth is in front.
+    private static func addFourthTile(size: String, launched: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            // The launch's own reload reads the three picks first: the card's record alone can be from before it.
+            guard Date().timeIntervalSince(launched) > 5, tilesDrawn(size: size).map({ $0.count == 3 && Date().timeIntervalSince($0.from) > 3.5 }) == true,
+                  let scope = HaConfigStore.context()?.scope else {
+                if Date().timeIntervalSince(launched) < 40 { addFourthTile(size: size, launched: launched) }
+                return
+            }
+            do {
+                _ = try HaConfigStore.editConfig(expectedScope: scope) { $0.favouriteIdsJson = DemoHouseCatalog.json(DemoHouseCatalog.favouriteIDs) }
+                note(["kind": "picks", "favourites": "\(HaConfigStore.load()?.favouriteIds.count ?? 0)"])
+            } catch { NSLog("[TapMatrix] the fourth favourite wasn't added: \(error)") }
+        }
+    }
+
+    /// How many tiles the Favourites card of `size` drew last, and since when (its App Group record, `TileCardHistoryStore`).
+    private static func tilesDrawn(size: String) -> (count: Int, from: Date)? {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: HaConfigStore.appGroup),
+              let data = try? Data(contentsOf: container.appendingPathComponent("Library/Application Support/TileRuns/tile-cards.json")),   // not there yet: asked again
+              let all = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let last = ((all["com.rohit.hearth.favourites|\(size)"] as? [String: Any])?["steps"] as? [[String: Any]])?.last,
+              let names = (last["drawn"] as? [String: Any])?["names"] as? [Any], let from = last["from"] as? Double else { return nil }
+        return (names.count, Date(timeIntervalSinceReferenceDate: from))
+    }
+
+    /// APP-SWITCH-ROUTINES-* and -COMMUTE-DAYS / -LASTDAY: what such a case changes on this phone is only lent. `-tapMatrixRoutine`
+    /// turns Routines on with one routine learned; `-tapMatrixDays` lets the commute days stay as they were tapped. The first launch
+    /// with the stub flag, or the stub-off one, that doesn't ask for it puts back what was there before, ahead of any widget's read, however the case ended.
+    private static func lendSettings() {
+        // What was there before: kept once, at the first launch that borrows it.
+        if arguments.contains(routineFlag) {
+            if defaults?.object(forKey: routineLentKey) == nil {
+                do {
+                    let history = try JSONEncoder().encode(ActionHistoryStore.load())
+                    defaults?.set(["on": HouseFeaturesStore.routinesEnabled, "history": history] as [String: Any], forKey: routineLentKey)
+                } catch { return NSLog("[TapMatrix] no routine lent, what was there can't be kept: \(error)") }
+            }
+            HouseFeaturesStore.routinesEnabled = true
+            ActionHistoryStore.save(learnedRoutine(now: Date()))
+        } else if let was = defaults?.dictionary(forKey: routineLentKey) {
+            HouseFeaturesStore.routinesEnabled = was["on"] as? Bool ?? false
+            do { ActionHistoryStore.save(try JSONDecoder().decode([ActionHistoryRecord].self, from: was["history"] as? Data ?? Data())) } catch {
+                NSLog("[TapMatrix] the history before can't be read, none is left: \(error)")
+                ActionHistoryStore.save([])
+            }
+            defaults?.removeObject(forKey: routineLentKey)
+        }
+        if arguments.contains(daysFlag) {
+            if defaults?.object(forKey: daysLentKey) == nil { defaults?.set(CommuteStore.window.days.sorted(), forKey: daysLentKey) }
+        } else if let was = defaults?.array(forKey: daysLentKey) as? [Int] {
+            var window = CommuteStore.window
+            window.days = Set(was)
+            CommuteStore.window = window
+            defaults?.removeObject(forKey: daysLentKey)
+        }
+    }
+
+    /// The same two lights at 9:00 on each of the last six days: more than the four in seven that RoutinesSuggester asks for.
+    private static func learnedRoutine(now: Date) -> [ActionHistoryRecord] {
+        (1...6).compactMap { ago in
+            Calendar.current.date(byAdding: .day, value: -ago, to: now)
+                .flatMap { Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
+                .map { ActionHistoryRecord(timestamp: $0, entityIDs: ["light.kitchen", "light.living_room"], sourceKey: "tapMatrix") }
+        }
+    }
+
+    /// A seed starts a new case: the ChargePoint command of the one before, if its end was never heard, is not what this one's
+    /// first command repeats (QA-312). Before the cards are drawn again. A command still waiting then writes nothing either.
+    private static func forgetBrainCommand() {
+        do { try CpBrainCommands.feedbackStore?.clear() } catch { NSLog("[TapMatrix] clearing the last brain command failed: \(error)") }
+    }
+
+    /// N-GOODNIGHT: the app's own action, nothing of it skipped or changed. Only with the flag, and only while the saved home
+    /// is the loopback stub this launch named. As iOS does for an action, the app may go on for a while in the background.
+    private static func runGoodnight() {
+        guard arguments.contains(goodnightFlag) else { return }
+        guard let stub = stubURL, let home = HaConfigStore.load()?.baseUrl, loopbackStub(home) == stub else {
+            return NSLog("[TapMatrix] refused Goodnight: the saved home isn't the loopback stub")
+        }
+        Task {
+            let held = await beginGoodnight()
+            note(["kind": "goodnight", "run": "started"])
+            do {
+                _ = try await RunGoodnightIntent().perform()
+                note(["kind": "goodnight", "run": "ended"])
+            } catch {
+                note(["kind": "goodnight", "run": "failed: \(error)"])
+            }
+            await endGoodnight(held)
+        }
+    }
+
+    /// The run's background task, ended once: by the run, or by iOS when its time is over, which the stub is told.
+    private final class Held: @unchecked Sendable { var id = UIBackgroundTaskIdentifier.invalid }
+
+    @MainActor private static func beginGoodnight() -> Held {
+        let held = Held()
+        held.id = UIApplication.shared.beginBackgroundTask(withName: "tapMatrix.goodnight") {
+            note(["kind": "goodnight", "run": "expired"]) { Task { @MainActor in endGoodnight(held) } }
+        }
+        return held
+    }
+
+    @MainActor private static func endGoodnight(_ held: Held) {
+        guard held.id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(held.id)
+        held.id = .invalid
+    }
+
+    /// The id of a notice the person tapped, told to the stub before anything is done about it: a banner shows no id.
+    static func noteNotice(_ id: String) { note(["kind": "notice", "id": id]) }
+
     /// One opened URL, told to the stub (fire and forget: the harness reads the stub's log).
     static func noteOpened(_ url: URL, via: String) {
         note(["kind": "open", "url": url.absoluteString, "via": via])
@@ -109,18 +249,22 @@ enum TapMatrixSeams {
         note(["kind": "scope", "scope": scope])
     }
 
-    private static func note(_ body: [String: String]) {
-        guard let stub = stubURL else { return }
+    /// `done`: once the stub has it, or it can't be told (2 s at most).
+    private static func note(_ body: [String: String], done: (@Sendable () -> Void)? = nil) {
+        guard let stub = stubURL else { done?(); return }
         var request = URLRequest(url: stub.appendingPathComponent("_stub/event"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if done != nil { request.timeoutInterval = 2 }
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {
+            done?()
             return NSLog("[TapMatrix] open note not encoded: \(error)")
         }
         URLSession.shared.dataTask(with: request) { _, _, error in
             if let error { NSLog("[TapMatrix] open note not delivered: \(error.localizedDescription)") }
+            done?()
         }.resume()
     }
 }

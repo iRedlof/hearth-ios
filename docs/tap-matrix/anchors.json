@@ -284,6 +284,7 @@
    "LA-X-LAPSED-OPEN",
    "LA-X-CANSTOPFALSE",
    "LA-X-PROMPTUP",
+   "LA-23-OPEN",
    "DL-CPOPEN"
   ],
   "Shared/CpCard/CpCardView.swift::CpCardKeyButton.body::link::cpBrainPageLink": [
@@ -514,6 +515,7 @@
   "Shared/Panels/BeaconTilePanelView.swift::BeaconTilePanelView.cell::button-intent::intent": [
    "W-FAV-TILE",
    "W-QUICK-TILE",
+   "W-TILE-MOVED",
    "W-TILE-UNAVAIL"
   ],
   "Shared/Panels/LightsHeader.swift::LightsHeader.body::link::LightsLink.url": [
@@ -533,6 +535,7 @@
   ],
   "Shared/Panels/UsableKey.swift::UsableKey.body::button-intent::intent": [
    "W-THERMO-STEP",
+   "W-THERMO-SECOND",
    "W-LIGHTS-PAGE",
    "W-ALL-DISABLED"
   ],
@@ -550,10 +553,12 @@
   ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::button-intent::ClimateSetpointIntent": [
    "W-THERMO-STEP",
+   "W-THERMO-SECOND",
    "W-ALL-DISABLED"
   ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::button-intent::ClimateSetpointIntent#2": [
    "W-THERMO-STEP",
+   "W-THERMO-SECOND",
    "W-ALL-DISABLED"
   ],
   "Shared/ThermostatBeaconView.swift::ThermostatBeaconView.setpointRow::hit-shape::frameMin": [
