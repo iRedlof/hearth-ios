@@ -167,21 +167,30 @@ public struct HaClient: Sendable {
     private let tokenProvider: (@Sendable () async throws -> String)?
     private let auth: HaAuth
     private let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// The same request, and the moment its whole body has gone out to the network. nil: it can't be told.
+    private let reporting: (@Sendable (URLRequest, @escaping @Sendable () -> Void) async throws -> (Data, URLResponse))?
     public init(_ config: HaConfig) {
         self.config = config
         self.tokenProvider = nil
         self.auth = .shared
         self.transport = { try await URLSession.shared.data(for: $0) }
+        #if canImport(Darwin)
+        self.reporting = { try await URLSession.shared.data(for: $0, delegate: BodySent($1)) }
+        #else
+        self.reporting = nil
+        #endif
     }
     /// Internal transport seam verifies the actual service dispatch boundary without real accounts.
     init(_ config: HaConfig, tokenProvider: @escaping @Sendable () async throws -> String,
-         transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
+         transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse),
+         reporting: (@Sendable (URLRequest, @escaping @Sendable () -> Void) async throws -> (Data, URLResponse))? = nil) {
         self.config = config; self.tokenProvider = tokenProvider; self.auth = .shared; self.transport = transport
+        self.reporting = reporting
     }
     /// Internal seam for the real renewal path: bearer renewal and the 401 `forget()` use `auth`.
     init(_ config: HaConfig, auth: HaAuth,
          transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
-        self.config = config; self.tokenProvider = nil; self.auth = auth; self.transport = transport
+        self.config = config; self.tokenProvider = nil; self.auth = auth; self.transport = transport; self.reporting = nil
     }
 
     /// Renders a Home Assistant template (`POST /api/template`); the reply is the raw rendered string.
@@ -192,14 +201,16 @@ public struct HaClient: Sendable {
 
     /// Call a Home Assistant service: `POST /api/services/{domain}/{service}` with `{entity_id}`.
     /// Every widget action (arm/disarm, lock/unlock, climate set, button.press) goes through here.
+    /// `bodySent`: runs once the whole request has gone out to the network, before any answer. It says nothing about
+    /// whether it arrived, may run more than once, and never runs if the system doesn't tell.
     public func callService(domain: String, service: String, entityId: String, data: [String: Any] = [:],
-                            isAuthorized: (@Sendable () -> Bool)? = nil,
+                            isAuthorized: (@Sendable () -> Bool)? = nil, bodySent: (@Sendable () -> Void)? = nil,
                             serviceGate: (any HaServiceGate)? = nil) async throws {
         var payload = data
         payload["entity_id"] = entityId
         let body = try JSONSerialization.data(withJSONObject: payload)
         _ = try await request("POST", "/api/services/\(domain)/\(service)", body,
-            isAuthorized: isAuthorized, serviceGate: serviceGate)
+            isAuthorized: isAuthorized, bodySent: bodySent, serviceGate: serviceGate)
     }
 
     /// One service call on several entities: `POST /api/services/{domain}/{service}` with
@@ -233,8 +244,9 @@ public struct HaClient: Sendable {
     }
 
     private func request(_ method: String, _ path: String, _ body: Data?, isRead: Bool = false,
-                         isAuthorized: (@Sendable () -> Bool)? = nil, serviceGate: (any HaServiceGate)? = nil) async throws -> String {
-        let (data, code) = try await send(method, path, body, isRead: isRead, isAuthorized: isAuthorized, serviceGate: serviceGate)
+                         isAuthorized: (@Sendable () -> Bool)? = nil, bodySent: (@Sendable () -> Void)? = nil,
+                         serviceGate: (any HaServiceGate)? = nil) async throws -> String {
+        let (data, code) = try await send(method, path, body, isRead: isRead, isAuthorized: isAuthorized, bodySent: bodySent, serviceGate: serviceGate)
         if code == 404 { throw HaError("Not found: check the entity", code: code) }
         guard (200..<300).contains(code) else {
             throw haUnavailable(code) ?? HaError("Home Assistant replied \(code)", code: code)
@@ -250,10 +262,10 @@ public struct HaClient: Sendable {
     /// `headers`: extra request headers (the brain's `X-Hearth-Install`); never a secret.
     /// `isRead`: a POST that only reads (a template); a GET always is one.
     func send(_ method: String, _ path: String, _ body: Data?, headers: [String: String] = [:], isRead: Bool = false,
-              isAuthorized: (@Sendable () -> Bool)? = nil,
+              isAuthorized: (@Sendable () -> Bool)? = nil, bodySent: (@Sendable () -> Void)? = nil,
               serviceGate: (any HaServiceGate)? = nil) async throws -> (Data, Int) {
         let token = try await bearerToken()
-        let first = try await sendOnce(method, path, body, headers: headers, token: token, isAuthorized: isAuthorized, serviceGate: serviceGate)
+        let first = try await sendOnce(method, path, body, headers: headers, token: token, isAuthorized: isAuthorized, bodySent: bodySent, serviceGate: serviceGate)
         guard first.1 == 401 else { return first }
         // A pasted token can't be renewed.
         guard tokenProvider == nil, config.token.isEmpty else { throw await rejectedSignIn() }
@@ -282,7 +294,8 @@ public struct HaClient: Sendable {
     }
 
     private func sendOnce(_ method: String, _ path: String, _ body: Data?, headers: [String: String], token: String,
-                          isAuthorized: (@Sendable () -> Bool)?, serviceGate: (any HaServiceGate)?) async throws -> (Data, Int) {
+                          isAuthorized: (@Sendable () -> Bool)?, bodySent: (@Sendable () -> Void)? = nil,
+                          serviceGate: (any HaServiceGate)?) async throws -> (Data, Int) {
         guard let url = URL(string: config.baseUrl.trimmedTrailingSlash + path) else { throw HaError("Bad URL") }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -314,6 +327,19 @@ public struct HaClient: Sendable {
         return HaError(config.isSignedIn ? HaClientText.signedOut : "Sign-in rejected: check the token", code: 401)
     }
 }
+
+#if canImport(Darwin)
+/// Tells when a request's whole body has gone out to the network.
+private final class BodySent: NSObject, URLSessionTaskDelegate {
+    private let report: @Sendable () -> Void
+    init(_ report: @escaping @Sendable () -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        if totalBytesExpectedToSend > 0, totalBytesSent >= totalBytesExpectedToSend { report() }
+    }
+}
+#endif
 
 /// Classify a thrown error into a user-facing line (network vs HA refusal). Ported from `friendlyError`.
 public func friendlyError(_ error: Error) -> String {

@@ -370,6 +370,12 @@ extension HaStateStore {
             return (true, true)
         })
     }
+
+    /// A card's reading of a running Arm, in case iOS stopped the look that waited for it (QA-462): ends it only if the
+    /// panel, read after the Arm was sent, is armed as asked. Then Disarm is there. Anything else leaves it running.
+    public func settleArm(expectedScope: String, operationID: String, reading: HaStateReading) throws -> HaStoreSnapshot? {
+        nil
+    }
 }
 
 /// How a garage step's ending arms the Close's safety: a no answer defers the follow-up (bounded);

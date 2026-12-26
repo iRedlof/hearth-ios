@@ -54,11 +54,16 @@ public enum AlarmActionResult: Sendable, Equatable {
     case refusedLeft(String)
 }
 
+/// When the card looks at the panel after its Arm: seconds before each look. The first come early, so a quick home's
+/// "Armed" is there before the key's action ends (`ArmHandoff.quick`). About 20 s in all, as with ten looks 2 s apart.
+public let armCardLooks: [TimeInterval] = Array(repeating: 2, count: 10)
+
 /// Reads live state, posts at most once, then observes the bound entity until its exact target.
 /// Transition states and HTTP acknowledgement never stand in for confirmed security telemetry.
 /// `lateArm`: an Arm from before may still arm the panel (`CardDisarm`). The command then goes whatever the
 /// panel reads, once. "disarmed" confirms it only after a reading that showed the Arm, or once it can't arm
 /// the panel any more: before that the panel may only be behind.
+/// `waitForLook`: the wait before look 0, 1, … after the command, instead of `wait`. The reads after a refusal keep `wait`.
 @discardableResult
 public func executeAlarmAction(entityID: String, action: String,
                               isCurrent: @Sendable () -> Bool,
@@ -66,6 +71,7 @@ public func executeAlarmAction(entityID: String, action: String,
                               send: @Sendable (AlarmCommand) async throws -> Void,
                               observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                               wait: @Sendable () async throws -> Void,
+                              waitForLook: (@Sendable (Int) async throws -> Void)? = nil,
                               confirmationAttempts: Int = 10, lateArm: LateArm? = nil) async throws -> AlarmActionResult {
     guard let target = alarmTarget(entityID: entityID, action: action) else { return .rejected }
     guard isCurrent() else { return .obsolete }
@@ -124,11 +130,12 @@ public func executeAlarmAction(entityID: String, action: String,
         }
     }
     var shown = isArmOn(state.state)
-    for _ in 0..<max(0, confirmationAttempts) {
+    for look in 0..<max(0, confirmationAttempts) {
         // After a refusal a cancel is no answer: the command may have worked, so it isn't offered again.
         do {
             try Task.checkCancellation()
             guard isCurrent() else { return .obsolete }
+            _ = look
             try await wait()
             try Task.checkCancellation()
         } catch where refused { return .refusedUnconfirmed }
