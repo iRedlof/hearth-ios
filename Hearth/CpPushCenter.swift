@@ -478,16 +478,25 @@ final class HearthAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         CpPushCenter.didFailToRegister(error)
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
-        async -> UNNotificationPresentationOptions {
+    // Both with iOS's own completion handler, never `async`: it must be called on the main thread (`NotificationAnswer`, QA-577).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
         // Brain alerts, and Safety alerts (the garage's and the lock's "didn't" / "Can't confirm"),
         // show with Hearth in the foreground too.
-        Self.isBrainAlert(notification) || houseSafetyAlertPresentsInForeground(notification.request.identifier)
-            ? [.banner, .list, .sound] : []
+        let options: UNNotificationPresentationOptions = Self.isBrainAlert(notification)
+            || houseSafetyAlertPresentsInForeground(notification.request.identifier) ? [.banner, .list, .sound] : []
+        NotificationAnswer.onMain({ completionHandler(options) })
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive tapped: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        // Unsafe only by name: iOS made it for this call, and nothing changes it.
+        nonisolated(unsafe) let tapped = tapped
+        NotificationAnswer.onMain({ completionHandler() }, after: { await self.open(didReceive: tapped) })
+    }
+
+    /// What a tap opens. iOS is answered after it, whichever way it returns.
+    @MainActor private func open(didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, [GoodnightAlert.id, GoodnightAlert.disarmID, GoodnightGarageAlert.id].contains(request.identifier) {
             await MainActor.run { AlarmPageRequest.shared.request = UUID() }
