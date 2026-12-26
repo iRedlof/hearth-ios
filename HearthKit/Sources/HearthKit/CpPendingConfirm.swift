@@ -205,7 +205,7 @@ public func cpPendingConfirmAnswer(_ record: CpPendingConfirm?, surface: CpConfi
     if let sending = record.sending {
         // A running choice ignores every tap; a failed one takes Try again (the same choice) or
         // Cancel; one the brain confirmed has closed.
-        let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now)
+        let phase = cpConfirmSendPhase(sending, feedback: feedback, now: now, corrected: corrected)
         switch phase {
         case .loading, .finding: return .busy
         case .done: return .expired
