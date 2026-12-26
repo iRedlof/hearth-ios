@@ -473,6 +473,11 @@ final class TapMatrix {
                         if hits.count != 1 { Thread.sleep(forTimeInterval: 0.3) }
                     } while hits.count != 1 && Date() < until
                     guard hits.count == 1 else { lastAmbiguity = "\(hits.count) texts match /\(pattern)/ after 12 s: \(hits)"; return false }
+                } else if let words = step["notDrawn"] as? [String] {
+                    // Always after a waitDrawn, so it is the new card that is read: none of `words` is on it, as a key or as a
+                    // text (QA-464: a length Try again doesn't send). A card that can't be read (-1) proves nothing and fails.
+                    let left = words.filter { word in [true, false].contains { liveCount(word, button: $0, in: frame) != 0 } }
+                    guard left.isEmpty else { lastAmbiguity = "still drawn (or unread): \(left)"; return false }
                 } else if let words = step["stepOpen"] as? [String] {
                     // What follows is judged on the open step, not on the card before it: every word of it drawn, then
                     // the card shown afresh (a quick page away and back: a full re-host would outlast the step).

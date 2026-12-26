@@ -490,7 +490,7 @@ struct LightsOrderHoldTests {
         // The tap tests tell the two refusals and a repeat apart by these words.
         let store = try source("Shared/LightsPageStore.swift")
         #expect(intent.contains("\"light tap sends nothing: \\(refusal, privacy: .public)\""))
-        #expect(store.contains("case .doubleTap: return \"a double tap\"\n            case .otherLight: return \"another light was there\""))
+        #expect(store.contains("case .doubleTap: return \"a double tap\"\n            case .newKey: return \"its key had just appeared\"\n            case .otherLight: return \"another light was there\""))
         let begin = try #require(intent.range(of: "widgetStepPerform(begin:"))
         #expect(held.lowerBound < begin.lowerBound)
         let view = try source("Shared/Panels/LightsPagedPanelView.swift")

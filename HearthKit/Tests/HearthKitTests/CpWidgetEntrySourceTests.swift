@@ -104,6 +104,24 @@ struct CpWidgetEntrySourceTests {
         }
     }
 
+    /// QA-416: all three makers of a brain card fill the flag, from the feedback and the moment its snapshot is drawn with.
+    @Test("Every brain card's stage says whether its command had no answer")
+    func everyBrainStageSaysNoAnswer() throws {
+        func text(_ path: String) throws -> String {
+            try String(contentsOf: CpLayoutCopyGuardTests.root.appendingPathComponent(path), encoding: .utf8)
+        }
+        let widget = try text("HearthWidgets/CpWidget.swift"), source = try text("Shared/CpCardSource.swift")
+        for (file, now) in [(widget, "$0"), (source, "now")] {
+            #expect(file.components(separatedBy: "widgetStage(snap, record: record)").count == 2)
+            #expect(file.contains("CpBrainCard.actionable(record, feedback: feedback, now: \(now))"))
+            #expect(file.contains(".saying(unanswered: CpBrainCard.unanswered(record, feedback: feedback, now: \(now)))"))
+        }
+        let cache = try text("Shared/CpBrainViewCache.swift")
+        #expect(cache.contains("read.unanswered = CpBrainCard.unanswered(read.record, feedback: feedback, now: now)"))
+        #expect(cache.contains("CpBrainCard.actionable(read, scope: scope, feedback: feedback, now: now)"))
+        #expect(try text("Shared/CpLiveSnapshot.swift").contains("brain: Optional(drawn.read)"))
+    }
+
     @Test("Nothing in the widget's provider reads the state while the card draws")
     func noDrawTimeStateRead() throws {
         let source = try Self.bundle()

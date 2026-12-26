@@ -126,6 +126,32 @@ struct CpLiveOutcomeTests {
         #expect(Self.keys(Self.drawn(Self.offer(at: 6), failed, at: 4 + CpBrainCommandFeedback.failureShownFor)))
     }
 
+    @Test("The brain's push after an Accept ChargePoint never confirmed: no answer, never Couldn't accept; Try again is a new request (QA-416)")
+    func aPushKeepsNotKnown() throws {
+        let ended = try Self.record(.accept, on: Self.offer(), ends: .failed(CP_ACTION_UNCERTAIN))
+        let row = try #require(cpLiveFailedButtons(Self.drawn(Self.offer(at: 6), ended, at: 6)))
+        #expect(row.title == cpLiveNoAnswerTitle && row.buttons.contains { $0.title == "Try again" })
+        let read = Self.refreshed(Self.offer(at: 9), over: Self.offer(at: 6), ended, at: 9)
+        #expect(cpLiveFailedButtons(read)?.title == cpLiveNoAnswerTitle)
+        let box = Box(ended), accept = CpConfirmStep.perform("accept")
+        #expect(box.book.answer(.liveActivity, token: "tok", answer: .choose(accept), now: Self.at(10), shownOrigin: "origin-a",
+                                runId: "run2", requestIds: ["r2"]) == .send(accept, origin: "origin-a"))
+        #expect(box.record?.sending?.requestIds == ["r2"])
+    }
+
+    @Test("A run's end: a failure is drawn, a Stop whose session is over closes, not known is drawn again (QA-182, QA-416)")
+    func whatARunsEndDraws() {
+        for phase in [CpConfirmSendPhase.failed("no"), .noAnswer, .loading, nil] {
+            #expect(cpLiveSettled(.failed("no"), phase: phase) == .failed("no"))
+        }
+        #expect(cpLiveSettled(.failed(CpBrainCommandText.sessionChanged), phase: .done) == .close)
+        for phase in [CpConfirmSendPhase.done, .loading, nil] {
+            #expect(cpLiveSettled(.unsettled, phase: phase) == .redraw)
+            #expect(cpLiveSettled(.done, phase: phase) == .nothing)
+            #expect(cpLiveSettled(nil, phase: phase) == .nothing, "another run owns the step now")
+        }
+    }
+
     @Test("A push while the record says running: the keys, never Accepting for the push's whole life; no answer once its wait is over")
     func aPushNeverDrawsRunning() throws {
         let running = try Self.record(.accept, on: Self.offer())

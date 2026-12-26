@@ -11,7 +11,8 @@ public let lightsOrderHoldTime: TimeInterval = 120
 let lightsOtherLightLimit: TimeInterval = 30
 
 /// How soon after its last command a light's tile sends the next one, in seconds from that tap: a double tap is one command, though
-/// the light may have answered in between and its tile asks for the opposite by then. As `tileScriptRepeatAfter` for scripts.
+/// the light may have answered in between and its tile asks for the opposite by then. As `tileScriptRepeatAfter` for scripts. The
+/// lights, switches, fans and helpers on Favourites use it too (`TileRun.isDoubleTap`).
 let lightsDoubleTapLimit: TimeInterval = 1.5
 
 /// The order kept after a tap.
@@ -94,6 +95,8 @@ public enum LightsTapAnswer: Equatable, Sendable {
     case go(LightsPageState)
     /// Too soon after the same light's last command: a double tap (`lightsDoubleTapLimit`).
     case doubleTap
+    /// Its opposite key took the place of a waiting tile less than a second ago (`LightsNewKeys`).
+    case newKey
     /// Another light is where the finger expects a different one.
     case otherLight
 }
@@ -108,6 +111,7 @@ public func lightsPageAfterTap(_ stored: LightsPageState?, id: String, isRepeat:
     let tile = place % lightsPageSize(size)
     let switched = stored?.hold?.justSwitched(at: now) ?? [:]
     if switched[id] != nil { return .doubleTap }
+    if widgetKeyIsNew(since: stored?.newKeys?.since[id], tapped: now) { return .newKey }
     if let stored, let hold = stored.hold, hold.isWithin(lightsOtherLightLimit, of: now) {
         let cameTooSoon = hold.wasHeld && !drawn.isHeld
         if cameTooSoon {
@@ -118,7 +122,7 @@ public func lightsPageAfterTap(_ stored: LightsPageState?, id: String, isRepeat:
     }
     let hold = LightsOrderHold(order: drawn.order, tapped: id, tile: tile, touchedAt: now, wasHeld: drawn.isHeld,
                                switched: isRepeat ? switched : switched.merging([id: now]) { _, new in new })
-    return .go(LightsPageState(page: drawn.page, onSignature: drawn.onSignature, hold: hold))
+    return .go(LightsPageState(page: drawn.page, onSignature: drawn.onSignature, hold: hold, newKeys: stored?.newKeys))
 }
 
 /// The record after a page key of `drawn`. It holds nothing by itself; an order that is held stays so for two more minutes.
@@ -126,7 +130,7 @@ public func lightsPageAfterTurn(_ stored: LightsPageState?, to page: Int, drawn:
     let order = stored?.hold.flatMap { $0.isActive(at: now) ? $0.order : nil } ?? (drawn.isHeld ? drawn.order : nil)
     let hold = order.map { LightsOrderHold(order: $0, tapped: nil, tile: nil, touchedAt: now, wasHeld: true,
                                           switched: stored?.hold?.justSwitched(at: now) ?? [:]) }
-    return LightsPageState(page: page, onSignature: drawn.onSignature, hold: hold)
+    return LightsPageState(page: page, onSignature: drawn.onSignature, hold: hold, newKeys: stored?.newKeys)
 }
 
 /// When a widget drawing `page` must redraw by itself, soonest first: as each waiting tap runs out (`lightsRedrawDates`),
@@ -162,5 +166,6 @@ public func lightsDrawings(_ snap: LightsSnapshot, hidden: Set<String>, size: Pa
                                      size: size, readAt: now, now: date).panel
         drawings.append((date: date, panel: panel))
     }
-    return LightsDrawings(drawings: drawings, page: result.page, remaining: result.remaining, stored: stored, pending: pending)
+    let newKeys = LightsNewKeys.after(stored?.newKeys, drawing: result.panel, pending: result.remaining, now: now)
+    return LightsDrawings(drawings: drawings, page: result.page.with(newKeys: newKeys), remaining: result.remaining, stored: stored, pending: pending)
 }

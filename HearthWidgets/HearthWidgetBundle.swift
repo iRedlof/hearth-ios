@@ -280,7 +280,7 @@ struct FavouritesProvider: TimelineProvider {
             let snap = await FavouritesProvider.fetch()
             // Read after the entities: a run that ended meanwhile is drawn ended.
             let now = Date()
-            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: family, at: now)
+            let runs = TileRunRuntime.runs(of: snap.items.map(\.id), kind: TileRunRuntime.favouritesKind, family: family, showing: snap.shownOn, at: now)
             let history = TileCardRuntime.draw(favouritesPanel(snap), kind: "com.rohit.hearth.favourites", family: family, scope: scope, now: now)
             let dates = Set([now] + tileRunRedrawDates(runs, after: now) + history.redrawDates(tileRunEndings(runs), after: now)).sorted()
             let entries = dates.map {

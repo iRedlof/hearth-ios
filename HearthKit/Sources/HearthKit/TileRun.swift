@@ -29,10 +29,16 @@ public struct TileRun: Codable, Equatable, Sendable {
     public var endedAt: Date?
     /// When each widget and size first drew that a script's run ended: `tileScriptRepeatAfter` counts from there.
     var endDrawn: [String: Date]?
+    /// The widgets and sizes that drew this switch waiting ("Turning on…"), and when each first drew the opposite key in that
+    /// place: it takes no tap for `widgetDoubleTapWindow` (QA-535).
+    var waitDrawn: [String]?
+    var newKeyDrawn: [String: Date]?
+    /// When the drawing this copy was read for first showed that key; never stored.
+    var newKeySince: Date?
     /// Until when the drawing this copy was read for keeps its script resting; never stored.
     var restsUntil: Date?
 
-    private enum CodingKeys: String, CodingKey { case id, opID, turnOn, startedAt, sentAt, ending, endedAt, endDrawn }
+    private enum CodingKeys: String, CodingKey { case id, opID, turnOn, startedAt, sentAt, ending, endedAt, endDrawn, waitDrawn, newKeyDrawn }
 
     public init(id: String, opID: String, turnOn: Bool, startedAt: Date, sentAt: Date? = nil,
                 ending: Ending? = nil, endedAt: Date? = nil) {
@@ -53,8 +59,9 @@ public let tileRunReadBackAfter: TimeInterval = 5
 public let tileRunEndingShownFor: TimeInterval = CpBrainCommandFeedback.failureShownFor
 
 /// How soon after its last accepted tap a script may start again: a double tap whose tile was redrawn
-/// between the two still runs it once. "Running…" stays up that long. Switches have no such wait: each
-/// tap asks for a state.
+/// between the two still runs it once. "Running…" stays up that long. A switch shows its state at once, and
+/// takes the next tap after `lightsDoubleTapLimit` (`TileRun.isDoubleTap`), or later where a key took a wait's
+/// place (`TileRun.newKeyDrawn`).
 public let tileScriptRepeatAfter: TimeInterval = 3
 /// How soon after its last run ended a script may start again (QA-270): when Home Assistant answers late, the
 /// tile is redrawn under a finger already on its way, and a second run could undo the first (a garage pulse).
@@ -135,6 +142,18 @@ extension TileRun {
         endIsNews(now) || (endDrawn ?? [:]).values.contains { now < $0.addingTimeInterval(tileScriptRepeatAfter) }
     }
 
+    /// Whether a tap at `now` on a switch's own key is the second half of a double tap: when Home Assistant answers at once, the
+    /// tile asks for the opposite by then (QA-535). A clock set back never makes it one.
+    func isDoubleTap(_ now: Date) -> Bool {
+        !isScript && (0..<lightsDoubleTapLimit).contains(now.timeIntervalSince(startedAt))
+    }
+
+    /// Whether the drawing made at `now`, for which this was read, is the first with the key that takes a wait's place.
+    public func showsNewKey(from now: Date) -> Bool { newKeySince == now }
+
+    /// A switch's wait is over so long that no drawing can be the first to show what came of it.
+    func waitIsOld(_ now: Date) -> Bool { now.timeIntervalSince(ended) >= tileScriptEndIsNewsFor }
+
     /// Whether a new tap at `now` may not start: a call may be in flight, or its script just ran or may have.
     func holds(_ now: Date) -> Bool {
         phase(now: now) == .running || (isScript && ending != .notSent && ranRecently(now))
@@ -163,17 +182,24 @@ extension TileRun {
 public struct TileTapToken: Equatable, Sendable {
     let opID: String
     let phase: TileRunPhase
+    /// When this key first took a waiting tile's place, on a switch (QA-535); nil: it took none.
+    let newSince: Date?
 
     /// "" for a tile no tap was ever recorded on.
-    public var encoded: String { opID.isEmpty ? "" : "\(opID)|\(phase.rawValue)" }
+    public var encoded: String { opID.isEmpty ? "" : ([opID, phase.rawValue] + (newSince.map { ["\($0.timeIntervalSinceReferenceDate)"] } ?? [])).joined(separator: "|") }
 
-    init(run: TileRun?, phase: TileRunPhase) { opID = run?.opID ?? ""; self.phase = run == nil ? .idle : phase }
+    init(run: TileRun?, phase: TileRunPhase) {
+        opID = run?.opID ?? ""; self.phase = run == nil ? .idle : phase
+        newSince = phase == .idle ? run?.newKeySince : nil
+    }
 
     init?(_ encoded: String) {
-        if encoded.isEmpty { opID = ""; phase = .idle; return }
+        if encoded.isEmpty { opID = ""; phase = .idle; newSince = nil; return }
         let parts = encoded.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 2, !parts[0].isEmpty, let phase = TileRunPhase(rawValue: parts[1]) else { return nil }
-        opID = parts[0]; self.phase = phase
+        guard (2...3).contains(parts.count), !parts[0].isEmpty, let phase = TileRunPhase(rawValue: parts[1]) else { return nil }
+        let since = parts.count == 3 ? TimeInterval(parts[2]) : nil
+        guard parts.count == 2 || since != nil else { return nil }
+        opID = parts[0]; self.phase = phase; newSince = since.map(Date.init(timeIntervalSinceReferenceDate:))
     }
 }
 
@@ -183,13 +209,17 @@ public enum TileTapDecision: Equatable, Sendable {
     case start
     /// "No answer · Check again": read the switch again, send nothing.
     case recheck
-    /// Drawn before the last tap or its end (a double tap, a stale card): send nothing, redraw.
+    /// Drawn before the last tap or its end (a double tap, a stale card), or a key that only just took a waiting
+    /// tile's place: send nothing, redraw.
     case used
 }
 
 public func tileTapDecision(shown: String, last: TileRun?, now: Date) -> TileTapDecision {
     guard let token = TileTapToken(shown), token.opID == last?.opID ?? "" else { return .used }
     guard let last else { return .start }
+    guard !widgetKeyIsNew(since: token.newSince, tapped: now) else { return .used }
+    // "Try again" and "Check again" are no second half: each says what became of the first tap.
+    if token.phase == .idle, last.isDoubleTap(now) { return .used }
     guard !last.holds(now) else { return .used }
     let phase = last.phase(now: now)
     // A failed or unanswered switch that then read as asked for is drawn plain: its tap is a new one.
@@ -326,9 +356,10 @@ public struct TileRunStore: Sendable {
 
     /// The runs of `ids` as a drawing made at `now` shows them: a script whose end it is the first to show rests
     /// `tileScriptRepeatAfter` from then (QA-270). `place`: the widget and size drawn; nil: a snapshot, which
-    /// rests too but starts nothing.
-    public func runs(of ids: [String], drawnIn place: String?, at now: Date) -> [String: TileRun] {
+    /// rests too but starts nothing. `on`: each switch as this drawing shows it, for the key that takes a wait's place.
+    public func runs(of ids: [String], drawnIn place: String?, showing on: [String: Bool] = [:], at now: Date) -> [String: TileRun] {
         runs().filter { ids.contains($0.key) }.mapValues { run in
+            guard run.isScript else { return switchDrawn(run, on: on[run.id], in: place, at: now) }
             guard run.endIsNews(now) || place.flatMap({ run.endDrawn?[$0] }) != nil else { return run }
             var drawn = run
             drawn.restsUntil = firstDrawn(run, in: place, at: now).addingTimeInterval(tileScriptRepeatAfter)
@@ -336,20 +367,43 @@ public struct TileRunStore: Sendable {
         }
     }
 
+    /// A switch's `run` as `place` draws it: its wait is noted, and so is the first drawing where the opposite key stands there
+    /// instead. Refused or unanswered, its key asks for the same again or only reads, and nothing is held.
+    private func switchDrawn(_ run: TileRun, on: Bool?, in place: String?, at now: Date) -> TileRun {
+        guard let place else { return run }
+        let waited = run.waitDrawn?.contains(place) == true
+        if run.phase(now: now) == .running {
+            if !waited { note(run, at: now) { $0.waitDrawn = ($0.waitDrawn ?? []) + [place] } }
+            return run
+        }
+        guard waited, on == run.turnOn, !run.waitIsOld(now) else { return run }
+        var drawn = run
+        drawn.newKeySince = run.newKeyDrawn?[place] ?? now
+        if run.newKeyDrawn?[place] == nil {
+            note(run, at: now) { $0.newKeyDrawn = ($0.newKeyDrawn ?? [:]).merging([place: now]) { first, _ in first } }
+        }
+        return drawn
+    }
+
     /// When `place` first drew the end of `run`: now, if it hasn't yet or that can't be recorded.
     private func firstDrawn(_ run: TileRun, in place: String?, at now: Date) -> Date {
         guard let place else { return now }
         if let first = run.endDrawn?[place] { return first }
+        note(run, at: now) { $0.endDrawn = ($0.endDrawn ?? [:]).merging([place: now]) { first, _ in first } }
+        return now
+    }
+
+    /// Writes what a drawing of `run` showed, unless another tap came since.
+    private func note(_ run: TileRun, at now: Date, _ edit: (inout TileRun) -> Void) {
         do {
             try change(run.id, now: now) { last in
                 guard var last, last.opID == run.opID else { return nil }
-                last.endDrawn = (last.endDrawn ?? [:]).merging([place: now]) { first, _ in first }
+                edit(&last)
                 return last
             }
         } catch {
             Self.logger.error("tile run's first drawing not recorded: \(error.localizedDescription, privacy: .public)")
         }
-        return now
     }
 
     /// An unwritten tap counts only if the stored run would have let it start: else it was a double tap.
@@ -438,10 +492,10 @@ public struct TileRunStore: Sendable {
             guard let next = body(last) else { return nil }
             wrote = true
             let merged = all.merging([key: next]) { _, new in new }.mapValues { run in
-                guard run.endDrawn != nil, !run.endDrawnCounts(now) else { return run }
-                var old = run
-                old.endDrawn = nil
-                return old
+                var kept = run
+                if !run.endDrawnCounts(now) { kept.endDrawn = nil }
+                if run.waitIsOld(now) { kept.waitDrawn = nil; kept.newKeyDrawn = nil }
+                return kept
             }
             let newest = merged.sorted { $0.value.startedAt > $1.value.startedAt }.prefix(Self.keepAtMost)
             return try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }))
