@@ -122,7 +122,7 @@ public func lightsPageAfterTap(_ stored: LightsPageState?, id: String, isRepeat:
     }
     let hold = LightsOrderHold(order: drawn.order, tapped: id, tile: tile, touchedAt: now, wasHeld: drawn.isHeld,
                                switched: isRepeat ? switched : switched.merging([id: now]) { _, new in new })
-    return .go(LightsPageState(page: drawn.page, onSignature: drawn.onSignature, hold: hold, newKeys: stored?.newKeys))
+    return .go(LightsPageState(page: drawn.page, onSignature: drawn.onSignature, hold: hold))
 }
 
 /// The record after a page key of `drawn`. It holds nothing by itself; an order that is held stays so for two more minutes.
