@@ -137,8 +137,8 @@ struct ArmHandoffTests {
             #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: read)) == nil, "\(state) \(read)")
         }
         #expect(try home.store.snapshot().alarmOperation?.pending == true)
-        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(6)).reloadAt == AlarmKeyHome.at(19), "18 s after the send")
-        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(19)).reloadAt == AlarmKeyHome.at(96))
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(6)).reloadAt == AlarmKeyHome.at(21), "20 s after the send")
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(21)).reloadAt == AlarmKeyHome.at(96))
         home.set(Self.panel, "armed_home")
         #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: "another", reading: home.reading(Self.panel, at: 6)) == nil)
         #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 6)) != nil)
@@ -148,8 +148,8 @@ struct ArmHandoffTests {
         #expect(try claim(home, id, at: 9) == .notCurrent, "the Arm isn't sent again")
     }
 
-    @Test("iOS stops Hearth and the exit delay runs, or the alarm goes off: Disarm is back with the read at 6 s or 19 s", arguments: [
-        ("arming", 6.0), ("arming", 19), ("triggered", 19), ("armed_away", 19), ("pending", 19),
+    @Test("iOS stops Hearth and the exit delay runs, or the alarm goes off: Disarm is back with the read at 6 s or 21 s", arguments: [
+        ("arming", 6.0), ("arming", 21), ("triggered", 21), ("armed_away", 21), ("pending", 21),
     ])
     func stoppedInTheExitDelay(_ state: String, _ read: TimeInterval) throws {
         let (home, id, _) = try tapped()
@@ -167,15 +167,15 @@ struct ArmHandoffTests {
         #expect(try home.tap(.panel, at: read + 3) != nil, "a Disarm begins")
     }
 
-    @Test("Off or unreadable 18 s after the send: nothing is ended or offered, and the read at 96 s stays", arguments: ["disarmed", "unavailable", "unknown"])
+    @Test("Off or unreadable 20 s after the send: nothing is ended or offered, and the read at 96 s stays", arguments: ["disarmed", "unavailable", "unknown"])
     func stoppedAndOff(_ state: String) throws {
         let (home, id, _) = try tapped()
         #expect(try claim(home, id, at: 1) == .claimed)
         home.set(Self.panel, state)
-        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 19)) == nil)
-        try home.draw(at: 19)
+        #expect(try home.store.settleArm(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: 21)) == nil)
+        try home.draw(at: 21)
         #expect(title(home) == "Working…")
-        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(19)).reloadAt == AlarmKeyHome.at(96))
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: AlarmKeyHome.at(21)).reloadAt == AlarmKeyHome.at(96))
     }
 
     @Test("The read doesn't take away the alert that is still owed")
@@ -280,6 +280,77 @@ struct ArmHandoffTests {
         home.set(Self.panel, "armed_home")
         try home.draw(at: 31)
         #expect(home.key(.panel) == "disarm" && home.card.commandFeedback == nil)
+    }
+
+    // MARK: A second tap on the same spot
+
+    /// The Arm key `index` (0 Home, 1 Away) tapped at 0; its Arm over at `over` with the panel in `state`, that card handed to iOS at `drawn`.
+    private func armed(_ index: Int, _ state: String = "arming", over: TimeInterval, drawn: TimeInterval) throws -> (home: AlarmKeyHome, id: String, before: AlarmSnapshot) {
+        let home = AlarmKeyHome()
+        try home.draw(at: -600)
+        let before = home.card
+        #expect(home.key(.panel, index) == Self.arms[index])
+        let id = try #require(try home.tap(.panel, index, at: 0))
+        #expect(try claim(home, id, at: 0.1) == .claimed)
+        home.set(Self.panel, state)
+        _ = try home.store.observeAlarmOperation(expectedScope: Self.scope, operationID: id, reading: home.reading(Self.panel, at: over))
+        _ = try home.store.finishAlarmOperation(expectedScope: Self.scope, operationID: id, error: state == "arming" ? "Couldn't confirm · Refresh to check" : nil)
+        try home.draw(at: drawn)
+        #expect(home.key(.panel) == "disarm")
+        return (home, id, before)
+    }
+    private static let arms = ["armHome", "armAway"]
+    /// The command in the store: it stays the Arm (or none, once that is confirmed) while a tap is refused.
+    private func command(_ home: AlarmKeyHome) throws -> String? { try home.store.snapshot().alarmOperation?.id }
+
+    @Test("Arm, then a second tap on the same spot at 1.0, 1.5 or 2.5 s: one Arm and nothing else; at 4.1 s Disarm goes out, once",
+          arguments: [0, 1], ["arming", "armed"])
+    func secondTap(index: Int, state: String) throws {
+        let panel = state == "arming" ? state : ["armed_home", "armed_away"][index]
+        for drawn in [0.4, 1.0] {
+            for second in [1.0, 1.5, 2.5, 3.9] {
+                let (home, _, before) = try armed(index, panel, over: 0.3, drawn: drawn)
+                let kept = try command(home)
+                #expect(try home.tap(.panel, at: second) == nil, "\(drawn) \(second)")
+                #expect(try begin(home, Self.arms[index], on: before, at: second) == nil, "from the old picture")
+                #expect(try command(home) == kept)
+                // The refused tap doesn't hold the next one back, nor does drawing it again.
+                try home.draw(at: 4)
+                let sent = try #require(try home.tap(.panel, at: 4.1), "\(drawn) \(second)")
+                #expect(try home.tap(.panel, at: 4.3) == nil && command(home) == sent)
+            }
+        }
+    }
+
+    @Test("A siren in those seconds: Disarm goes out at once, once", arguments: [0, 1])
+    func secondTapInASiren(index: Int) throws {
+        let (home, _, _) = try armed(index, over: 0.9, drawn: 1)
+        home.set(Self.panel, "triggered")
+        try home.draw(at: 1.3)
+        let sent = try #require(try home.tap(.panel, at: 1.5))
+        #expect(try home.tap(.panel, at: 1.7) == nil && command(home) == sent)
+    }
+
+    @Test("A slow home: Disarm takes no tap for a second after its card is handed over, then it works", arguments: [0, 1], [3.5, 6])
+    func secondTapInASlowHome(index: Int, drawn: TimeInterval) throws {
+        let (home, _, _) = try armed(index, over: drawn - 0.1, drawn: drawn)
+        #expect(try home.tap(.panel, at: drawn + 0.7) == nil)
+        #expect(try home.tap(.panel, at: drawn + 1.1) != nil)
+    }
+
+    @Test("Disarm that comes by way of Check again waits for the 4 s too")
+    func secondTapAfterNoAnswer() throws {
+        let (home, id, _) = try tapped()
+        #expect(try claim(home, id, at: 0.1) == .claimed)
+        try home.store.markLockSendUncertain(expectedScope: Self.scope, operationID: id)
+        _ = try home.store.finishAlarmOperation(expectedScope: Self.scope, operationID: id, error: "Update interrupted · Refresh to check")
+        try home.draw(at: 1.4)
+        #expect(title(home) == "Check again")
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: 1.8)
+        #expect(home.key(.panel) == "disarm")
+        #expect(try home.tap(.panel, at: 2.5) == nil)
+        #expect(try home.tap(.panel, at: 4.1) != nil)
     }
 
     // MARK: Safety alerts' retry after a pause
