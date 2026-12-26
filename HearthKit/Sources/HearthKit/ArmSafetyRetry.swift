@@ -58,14 +58,21 @@ public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, dis
 
 /// Whether a card's reading ended this Arm (`settleArm`) while Hearth's own part still ran: then nobody else follows
 /// it. A newer command has another id.
-public func armEndedByCard(_ context: HaStoreSnapshot?, scope: String, operationID: String) -> Bool { false }
+public func armEndedByCard(_ context: HaStoreSnapshot?, scope: String, operationID: String) -> Bool {
+    guard let context, context.scope == scope, let operation = context.alarmOperation, operation.id == operationID else { return false }
+    return AlarmAction(rawValue: operation.action)?.isArm == true && !operation.pending && operation.sendUncertain == true
+}
 
 /// After an Arm's step ended on "arming": reads until it is armed or something else, about 20 s, so its alert is settled
 /// and the card can be drawn again. It never sends.
 public func followArming(_ operation: AlarmOperation, scope: String, store: HaStateStore, notifier: ArmSafetyNotifier,
                          read: @escaping @Sendable () async throws -> HaStateReading, wait: @Sendable () async throws -> Void) async {
     _ = await runArmSafetyRetry(entityID: operation.entityID, action: operation.action, moved: true, maySend: { false },
-                                read: read, send: { _ in }, wait: wait)
+                                read: {
+                                    let reading = try await read()
+                                    await notifier.settle(reading, scope: scope, store: store)
+                                    return reading
+                                }, send: { _ in }, wait: wait)
 }
 
 /// What `state` says about an Arm whose target is `target`.
@@ -119,8 +126,9 @@ public struct ArmSafetyAlert: Equatable, Sendable {
 public enum ArmSafetyText {
     /// Handed to the system before anything is sent, so the ending is never silent if iOS stops Hearth.
     public static let cantConfirm = ArmSafetyAlert(title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
-    /// Longer than the retry can take: 11 reads 2 s apart and one send, each up to its 10 s timeout. And than the
-    /// first Arm's step, which is over 90 s after the tap.
+    /// Longer than a retry that may send can take: 11 reads 2 s apart and one send, each up to its 10 s timeout. And than
+    /// the first Arm's step, which is over 90 s after the tap. After "arming" it reads up to 21 times and never sends: with
+    /// a home that keeps not answering, the alert can come while it still reads. "Armed" then takes it away.
     public static let cantConfirmAfter: TimeInterval = 150
     /// One id for every alert about the alarm not arming: a newer one replaces the older.
     public static let alertID = "safety-arm"

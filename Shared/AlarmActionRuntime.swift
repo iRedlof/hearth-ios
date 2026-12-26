@@ -189,6 +189,9 @@ enum AlarmActionRuntime {
                     error: "Update interrupted · Refresh to check")
                 // Its alert stays, as after a cancel: the card doesn't say whether it was sent.
                 await notify()
+                if armSent != nil, armEndedByCard(HaConfigStore.context(), scope: scope, operationID: operation.id) {
+                    follow(operation, scope: scope, client: client, store: store)
+                }
             case .refusedUnconfirmed:
                 // HA's 401 and no read that says how it ended (QA-193): it may have started, so "No answer from the
                 // alarm · Check again", and no retry sends it again.
@@ -232,9 +235,7 @@ enum AlarmActionRuntime {
                     }
                     awake.onExpiry { retry.cancel() }
                 } else if outcome == .unconfirmed, armSent != nil, panel.last == "arming" {
-                    let awake = CpProcessAwake(reason: "Arm exit delay")
-                    let follow = Task { await followArming(operation, client: client); awake.end() }
-                    awake.onExpiry { follow.cancel() }
+                    follow(operation, scope: scope, client: client, store: store)
                 }
                 throw HaError(outcome == .rejected ? "Action no longer available · Refresh to check" : "Couldn't confirm · Refresh to check")
             }
@@ -295,14 +296,18 @@ enum AlarmActionRuntime {
         await notify()
     }
 
-    /// Without Safety alerts: the Arm's step ended on "arming" so Disarm is there, and this draws the card again once the
-    /// exit delay is over, or after about 20 s. It only reads.
-    private static func followArming(_ operation: AlarmOperation, client: HaClient) async {
-        let entityID = operation.entityID
-        _ = await runArmSafetyRetry(entityID: entityID, action: operation.action, moved: true, maySend: { false },
-            read: { HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now) },
-            send: { _ in }, wait: { try await Task.sleep(for: .seconds(2)) })
-        await notify()
+    /// The Arm's step ended on "arming" so Disarm is there, and no retry runs: this settles its alert and draws the card
+    /// again once the exit delay is over, or after about 20 s. It only reads.
+    private static func follow(_ operation: AlarmOperation, scope: String, client: HaClient, store: HaStateStore) {
+        let awake = CpProcessAwake(reason: "Arm exit delay"), entityID = operation.entityID
+        let task = Task {
+            await followArming(operation, scope: scope, store: store, notifier: ArmSafety.notifier,
+                read: { HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now) },
+                wait: { try await Task.sleep(for: .seconds(2)) })
+            await notify()
+            awake.end()
+        }
+        awake.onExpiry { task.cancel() }
     }
 }
 

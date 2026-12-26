@@ -387,7 +387,7 @@ extension HaStateStore {
             if panel == arm.target {
                 state.alarmOperation = nil
             } else {
-                operation.sendUncertain = true
+                operation.sendUncertain = true   // as far as this reading can tell
                 operation.error = "Couldn't confirm · Refresh to check"
                 state.alarmOperation = operation
             }
