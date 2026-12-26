@@ -305,6 +305,7 @@ extension AlarmSnapshot {
     public var railDetail: String {
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
         if operationFailed { return beaconRailDetail(commandFeedback ?? detail) }
+        if let armFromLine { return armFromLine }
         return alarmRailDroppingAnswer(alarmRailTimeLine(beaconRailDetail(detail)), answer: stateWord)
     }
 
@@ -322,7 +323,7 @@ extension AlarmSnapshot {
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
     /// else the failure in full or the alarm's own line.
     public var railDetailSpoken: String {
-        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? armFromLine ?? detail
     }
 
     private var houseDetailLines: [String]? {

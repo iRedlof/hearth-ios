@@ -369,7 +369,7 @@ public struct AlarmBeaconView: View {
         return BeaconPanelKey(title: title ?? action.label, icon: armIcon(action), style: style,
                               tint: snap.operationFailed && title != nil && style == .plain ? attention : nil)
             .opacity(held ? PanelMetrics.keyPendingOpacity : 1)
-            .accessibilityLabel((title.map { "\($0): \(action.label)" } ?? action.label) + (held ? ", unavailable" : ""))
+            .accessibilityLabel((title.map { "\($0): \(action.label)" } ?? action.label) + (held ? snap.armUnavailable : ""))
     }
 
     private static let doorButtonHeight = CGFloat(AlarmSingleDoorKeyMetrics.keyHeight)

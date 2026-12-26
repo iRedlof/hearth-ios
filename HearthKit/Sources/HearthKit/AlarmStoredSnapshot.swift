@@ -44,10 +44,12 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
     // What the store will hold once this timeline is noted: the hold may only begin with it.
     let handed = max(handedOver ?? now, now)
     let keys = (context.drawnKeys ?? AlarmDrawnKeys()).drawing([(at: now, card: first)], now: handed)
+    let armFrom = keys.armHeldUntil.map { HearthTimeFormatter.shortTime(armSaidFrom($0), locale: locale, timeZone: zone) }
     func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
         if keys.holdsArm(at: max(date, handed)), card.actions.contains(where: \.isArm) {
             var card = card
             card.armDimmed = true
+            card.armFrom = armFrom
             return card
         }
         guard let bright, let tapped = context.drawnKeys?.ownArmAt, tapped <= date, date < bright, card.actions.contains(.disarm),
@@ -76,9 +78,22 @@ private func ownAlarmCommandEnded(_ context: HaStoreSnapshot, at date: Date) -> 
     return context.drawnKeys?.ownArmAt.map { (0..<alarmCommandLimit).contains(date.timeIntervalSince($0)) } ?? false
 }
 
-func armSaidFrom(_ until: Date) -> Date { until }
+/// The time a card names for held Arm keys: the full minute after `until`, and a second is kept for writing the hold down.
+/// So they are never still held at the time it promises.
+func armSaidFrom(_ until: Date) -> Date {
+    Date(timeIntervalSince1970: ((until.timeIntervalSince1970 + 1) / 60).rounded(.up) * 60)
+}
+
 extension AlarmSnapshot {
-    public var armUnavailable: String { ", unavailable" }
+    /// What VoiceOver adds to the name of a held Arm key.
+    public var armUnavailable: String { ", unavailable" + (armFrom.map { " until \($0)" } ?? "") }
+
+    /// "Arm from 5:24 PM", in place of the line that says since when the alarm is off and of no other: a failure or a
+    /// card without a reading keeps its words.
+    var armFromLine: String? {
+        guard armDimmed == true, let armFrom, detail.hasPrefix(eventWord("disarmed")) else { return nil }
+        return "Arm from \(armFrom)"
+    }
 }
 
 /// Readings can change without a command revision changing; always rebuild at the display sink.
