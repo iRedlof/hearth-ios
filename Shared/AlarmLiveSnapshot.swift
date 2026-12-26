@@ -45,8 +45,7 @@ enum AlarmLiveSnapshot {
     static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
         guard let context = HaConfigStore.context() else { return ([(now, snapshot)], nil) }
         let timeline = alarmProgressTimeline(context, now: now)
-        let later = timeline.redraws.map { ($0, alarmStoredSnapshot(context, now: $0)) }
-        return ([(now, snapshot)] + later, timeline.reloadAt)
+        return (alarmWidgetCards(snapshot, context, now: now).map { ($0.at, $0.card) }, timeline.reloadAt)
     }
 
     /// This timeline is about to be drawn: a key that takes another's place waits a second (`AlarmDrawnKeys`).
@@ -113,6 +112,13 @@ enum AlarmLiveSnapshot {
                 let json = try await client.stateJson(lock.entityID)
                 return try store.settleLockStep(expectedScope: context.scope, operationID: lock.id,
                     reading: HaStateReading(entityID: lock.entityID, json: json, checkedAt: .now), now: now)
+            }
+            // An Arm that was sent goes on in the background (`ArmHandoff`), where iOS may stop it.
+            if let arm = context.alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, arm.dispatchedAt != nil,
+               now.timeIntervalSince(arm.startedAt) >= settleAfter {
+                let json = try await client.stateJson(arm.entityID)
+                return try store.settleArm(expectedScope: context.scope, operationID: arm.id,
+                    reading: HaStateReading(entityID: arm.entityID, json: json, checkedAt: .now))
             }
         } catch {
             // Unreachable now: the step's deadline entry and the store's expiry still end it.

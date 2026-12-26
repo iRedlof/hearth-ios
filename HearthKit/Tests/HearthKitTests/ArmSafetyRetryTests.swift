@@ -155,9 +155,18 @@ struct ArmSafetyRetryTests {
         #expect(retry.contains("await ArmSafety.notifier.sends(operation, scope: scope, store: store)\n                try await sendArmRetry(operation, target: command.target, store: store, maySend: maySend,"))
         #expect(!runtime.contains("HouseNotify"))   // only ArmSafety posts, after the store said yes
         #expect(retry.components(separatedBy: "callService(").count == 2 && retry.contains("isAuthorized: allowed)"))
-        #expect(runtime.contains("panel.saw(alarmObservation(reading, entityID: entityID)?.state)"))
+        #expect(runtime.contains("panel.saw(alarmObservation(reading, entityID: entityID))\n"))
+        #expect(runtime.contains("func saw(_ panel: AlarmState?) { lock.withLock { kept.saw(panel) } }"))
+        #expect(runtime.contains("var readings: ArmPanelReadings { lock.withLock { kept } }"))
         // An Arm that moved the panel is never sent again.
-        #expect(runtime.contains("started = panel.moved\n") && runtime.contains("safetyRetry(operation, moved: started,"))
+        #expect(runtime.contains("readings = panel.readings\n") && runtime.contains("safetyRetry(operation, after: readings,"))
+        #expect(retry.contains("runArmSafetyRetry(entityID: entityID, action: operation.action, moved: first.moved, disarmedSince: first.disarmedSince,"))
+        for state in ["arming", "pending", "triggered", "armed_home", "armed_away"] {
+            var seen = ArmPanelReadings()
+            for next in ["disarmed", state, "disarmed"] { seen.saw(AlarmState.fromJson(#"{"entity_id":"alarm_control_panel.home","state":"\#(next)","attributes":{}}"#)) }
+            seen.saw(nil)
+            #expect(seen.moved, "\(state): once moved, always moved")
+        }
         // Rejected, so never sent: decided by what the panel read, before any retry.
         let never = try #require(runtime.range(of: "switch armNeverSent(panel.last) {")), begins = try #require(runtime.range(of: "ArmSafety.notifier.begin("))
         #expect(never.lowerBound < begins.lowerBound)

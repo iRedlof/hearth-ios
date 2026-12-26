@@ -230,6 +230,7 @@ public struct HaStateStore: Sendable {
         /// Without an unchanged Arm's line that the panel has moved on from (`armLeftPassed`), and without a failed
         /// Arm the panel shows as armed after all. While that Arm's own check is open it stays: its retry and its
         /// alert need it, and the check's end takes it away. Armed another way, it is only marked (`seenArmed`).
+        /// A Disarm with no answer, or never sent, goes once the alarm reads off, and has its key back while it reads on.
         var standingAlarmOperation: AlarmOperation? {
             guard var operation = alarmOperation else { return nil }
             let reading = readings[operation.entityID]
@@ -239,6 +240,9 @@ public struct HaStateStore: Sendable {
             case .otherMode: operation.seenArmed = true
             default: break
             }
+            let disarm = disarmShown(operation, reading: reading, hearthArm: hearthArm)
+            if disarm == .off { return nil }
+            operation.stillOn = disarm == .stillOn ? true : nil
             return operation
         }
         var snapshot: HaStoreSnapshot {
@@ -842,7 +846,7 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             stored.alarmOperation = operation
-            if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted() }
+            if AlarmAction(rawValue: action)?.isArm == true { stored.drawnKeys = stored.drawnKeys?.armStarted(at: tappedAt ?? now) }
             // A new Lock leaves an earlier one's alert and its record alone until it has left itself (QA-492).
             if AlarmAction(rawValue: action) != nil { stored.armCheck = nil } else if action != LockAction.lock.rawValue { stored.lockCheck = nil }
             if action != LockAction.lock.rawValue { stored.toldFailures?[entityID] = nil }
@@ -953,13 +957,14 @@ public struct HaStateStore: Sendable {
     }
 
     public func finishAlarmOperation(expectedScope: String, operationID: String,
-                                     error: String?) throws -> HaStoreSnapshot? {
+                                     error: String?, now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, var operation = stored.alarmOperation,
                   operation.id == operationID, operation.pending else { return nil }
             if let error {
                 operation.error = error.isEmpty ? "Couldn't confirm · Refresh to check" : error
+                if operation.action == AlarmAction.disarm.rawValue { operation.endedAt = now }
                 stored.alarmOperation = operation
             } else { stored.alarmOperation = nil }
             stored.alarmRevision = UUID().uuidString
@@ -991,8 +996,10 @@ public struct HaStateStore: Sendable {
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)
             } else if var operation = stored.alarmOperation, operation.pending,
-               now.timeIntervalSince(operation.startedAt) > 90 {
+               now.timeIntervalSince(operation.startedAt) > alarmCommandLimit {
                 operation.error = "Update interrupted · Refresh to check"
+                // Not `now`: the reading that comes with this look at the store began after it was over.
+                if operation.action == AlarmAction.disarm.rawValue { operation.endedAt = operation.startedAt.addingTimeInterval(alarmCommandLimit) }
                 stored.alarmOperation = operation
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)

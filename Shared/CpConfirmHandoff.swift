@@ -55,6 +55,8 @@ final class CpProcessAwake: @unchecked Sendable {
     private var ended = false
     private var expired = false
     private var expiry: (@Sendable () -> Void)?
+    private var given: Bool?
+    private var asks: CheckedContinuation<Bool, Never>?
 
     init(reason: String) {
         ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { [self] expiring in
@@ -63,9 +65,11 @@ final class CpProcessAwake: @unchecked Sendable {
                     expired = true
                     return expiry
                 }
+                answer(false)
                 run?()
                 done.signal()
             } else {
+                answer(true)
                 // The process stays up while this block waits: until `end()` or the expiry.
                 done.wait()
             }
@@ -77,7 +81,30 @@ final class CpProcessAwake: @unchecked Sendable {
             defer { ended = true }
             return !ended
         }
+        answer(false)
         if first { done.signal() }
+    }
+
+    /// Whether iOS gave the time; waits for its answer. false too if `end()` came first. For one caller.
+    func granted() async -> Bool {
+        await withCheckedContinuation { asking in
+            let known: Bool? = lock.withLock {
+                if given == nil { asks = asking }
+                return given
+            }
+            if let known { asking.resume(returning: known) }
+        }
+    }
+
+    /// The first answer stands.
+    private func answer(_ yes: Bool) {
+        let asking: CheckedContinuation<Bool, Never>? = lock.withLock {
+            guard given == nil else { return nil }
+            given = yes
+            defer { asks = nil }
+            return asks
+        }
+        asking?.resume(returning: yes)
     }
 
     /// `body` runs at the expiry; at once if it has already come.

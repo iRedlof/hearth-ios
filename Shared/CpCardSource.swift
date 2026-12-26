@@ -111,8 +111,10 @@ import HearthKit
     nonisolated static func keptEntry(now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?)? {
         if CpBrainModeCache.runsChargePoint {
             guard let record = CpBrainViewCache.current() else { return nil }
-            let snap = CpBrainCard.actionable(record, feedback: CpBrainCommands.feedback(), now: now)
-            return (snap, widgetStage(snap, record: record))
+            let feedback = CpBrainCommands.feedback()
+            let snap = CpBrainCard.actionable(record, feedback: feedback, now: now)
+            return (snap, widgetStage(snap, record: record)
+                .saying(unanswered: CpBrainCard.unanswered(record, feedback: feedback, now: now)))
         }
         do {
             let stored = try CpSessionStore.repository().store.snapshot(now: now)

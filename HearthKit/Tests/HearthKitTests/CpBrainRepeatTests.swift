@@ -128,6 +128,20 @@ import Testing
         }
     }
 
+    /// QA-416: the card it was tapped on is kept beside the request, and changes neither its id nor what was sent, on a repeat too.
+    @Test func theCardBeforeItLeavesTheRepeatAsItWas() throws {
+        try store(sent("accept"), ended: .done) {
+            for tap in 0..<2 {
+                let at = F.t0.addingTimeInterval(Double(tap) * 10)
+                try $0.begin(scope: F.scope, command: "still", requestId: "tapped", sent: sent("still"), at: at, before: F.offered)
+                let kept = try #require($0.latest(scope: F.scope))
+                #expect(kept.requestId == "tapped" && kept.sent == sent("still") && kept.deadlineBefore != nil)
+                #expect(earlier($0, sent("still")) == "tapped")
+                #expect(earlier($0, sent("accept")) == nil && earlier($0, sent("still", Self.otherOffer)) == nil)
+            }
+        }
+    }
+
     @Test(arguments: [CpBrainCommandResult.done, .failed("Not in line"), .failed(HaBrainText.notAllowed)])
     func aCommandWithAKnownEndIsNewWhenTappedAgain(ended: CpBrainCommandResult) throws {
         try store(sent("still"), ended: ended) { #expect(earlier($0, sent("still")) == nil) }
@@ -192,6 +206,7 @@ import Testing
         #expect(commands.contains("requestId ?? earlier ?? CpBrainCommandRequest.newRequestId()"))
         #expect(commands.contains("looksFirst: earlier != nil"))
         #expect(commands.contains("requestId: requestId, sent: sent, at: Date()"))
+        #expect(commands.contains("CpBrainCommandRun.run(request, target: target, requestId: requestId,"), "what is sent carries the recorded id")
     }
 }
 

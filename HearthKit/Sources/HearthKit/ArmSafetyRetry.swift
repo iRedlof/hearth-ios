@@ -23,7 +23,8 @@ public enum ArmRetryEnding: Equatable, Sendable {
 /// Reads until the Arm's ending is known, or `readings` reads have passed. Sends once more only when a
 /// fresh read offers the Arm, no read since the first send showed the panel moving (`moved`), and
 /// `maySend` allows it. A send that fails, for whatever reason, is never repeated.
-public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, readings: Int = 10,
+/// `disarmedSince`: since when the panel was off before the first send (`ArmPanelReadings`).
+public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, disarmedSince: Date? = nil, readings: Int = 10,
                               maySend: @Sendable () -> Bool,
                               read: @Sendable () async throws -> HaStateReading,
                               send: @Sendable (AlarmCommand) async throws -> Void,
@@ -36,7 +37,9 @@ public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, rea
         }
         guard !Task.isCancelled else { return .unknown }
         let reading = try? await read()
-        last = armEnding(reading.flatMap { alarmObservation($0, entityID: entityID)?.state }, target: arm.target)
+        let panel = reading.flatMap { alarmObservation($0, entityID: entityID) }
+        last = armEnding(panel?.state, target: arm.target)
+        if armedAndOffAgain(panel, since: disarmedSince) { moved = true }
         switch last {
         case .armed, .otherMode, .triggered: return last
         case .stillArming: moved = true
@@ -51,6 +54,25 @@ public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, rea
         }
     }
     return last
+}
+
+/// Whether a card's reading ended this Arm (`settleArm`) while Hearth's own part still ran: then nobody else follows
+/// it. A newer command has another id.
+public func armEndedByCard(_ context: HaStoreSnapshot?, scope: String, operationID: String) -> Bool {
+    guard let context, context.scope == scope, let operation = context.alarmOperation, operation.id == operationID else { return false }
+    return AlarmAction(rawValue: operation.action)?.isArm == true && !operation.pending && operation.sendUncertain == true
+}
+
+/// After an Arm's step ended on "arming": reads until it is armed or something else, about 20 s, so its alert is settled
+/// and the card can be drawn again. It never sends.
+public func followArming(_ operation: AlarmOperation, scope: String, store: HaStateStore, notifier: ArmSafetyNotifier,
+                         read: @escaping @Sendable () async throws -> HaStateReading, wait: @Sendable () async throws -> Void) async {
+    _ = await runArmSafetyRetry(entityID: operation.entityID, action: operation.action, moved: true, maySend: { false },
+                                read: {
+                                    let reading = try await read()
+                                    await notifier.settle(reading, scope: scope, store: store)
+                                    return reading
+                                }, send: { _ in }, wait: wait)
 }
 
 /// What `state` says about an Arm whose target is `target`.
@@ -71,6 +93,30 @@ public func armMoved(_ state: String?) -> Bool {
     return state == "arming" || state == "pending" || state == "triggered" || state.hasPrefix("armed_")
 }
 
+/// What the readings of one Arm showed, for the steps after it.
+public struct ArmPanelReadings: Sendable {
+    public private(set) var last: String?
+    /// The Arm did something, so it is never sent again.
+    public private(set) var moved = false
+    /// Home Assistant's own time for the "disarmed" before the send.
+    public private(set) var disarmedSince: Date?
+    public init() {}
+
+    public mutating func saw(_ panel: AlarmState?) {
+        last = panel?.state
+        if disarmedSince == nil, panel?.state == "disarmed" { disarmedSince = panel?.lastChanged }
+        moved = moved || armMoved(last) || armedAndOffAgain(panel, since: disarmedSince)
+    }
+}
+
+/// The panel is off, but not since `since`: it was something else between two readings, however far apart they were,
+/// as when iOS paused Hearth. Someone may have turned it off, so the Arm isn't sent again. Both times are Home
+/// Assistant's, so the phone's clock doesn't matter.
+func armedAndOffAgain(_ panel: AlarmState?, since: Date?) -> Bool {
+    guard panel?.state == "disarmed", let since, let now = panel?.lastChanged else { return false }
+    return now != since
+}
+
 /// The one alert an Arm's ending posts.
 public struct ArmSafetyAlert: Equatable, Sendable {
     public let title: String
@@ -80,8 +126,9 @@ public struct ArmSafetyAlert: Equatable, Sendable {
 public enum ArmSafetyText {
     /// Handed to the system before anything is sent, so the ending is never silent if iOS stops Hearth.
     public static let cantConfirm = ArmSafetyAlert(title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
-    /// Longer than the retry can take: 11 reads 2 s apart and one send, each up to its 10 s timeout. And than the
-    /// first Arm's step, which is over 90 s after the tap.
+    /// Longer than a retry that may send can take: 11 reads 2 s apart and one send, each up to its 10 s timeout. And than
+    /// the first Arm's step, which is over 90 s after the tap. After "arming" it reads up to 21 times and never sends: with
+    /// a home that keeps not answering, the alert can come while it still reads. "Armed" then takes it away.
     public static let cantConfirmAfter: TimeInterval = 150
     /// One id for every alert about the alarm not arming: a newer one replaces the older.
     public static let alertID = "safety-arm"

@@ -370,12 +370,22 @@ struct CpCardView: View {
                                            tint: key.style == .alert ? Color(argb: look.alert) : nil,
                                            measured: fit.keys[safe: index])
                         }
+                        .modifier(CpCardKeySpoken(label: key.spoken))
                     }
                 }
             }
         }
         .dynamicTypeSize(...fit.keyType)
         .cardStyle(keyStyle)
+    }
+}
+
+/// VoiceOver's words for a key whose title doesn't say it all; nil leaves the key's own.
+struct CpCardKeySpoken: ViewModifier {
+    let label: String?
+
+    func body(content: Content) -> some View {
+        if let label { content.accessibilityLabel(label) } else { content }
     }
 }
 

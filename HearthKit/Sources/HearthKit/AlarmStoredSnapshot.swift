@@ -34,6 +34,23 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
         context.doorOperation, actionRevision: context.doorActionRevision, reading: garageReading, now: now)
 }
 
+/// The widget's cards from `now`: `first`, then the same record at each date it is drawn again. After this card's own
+/// Arm, Disarm is dimmed as long as it takes no tap, and drawn bright by an entry of its own. If iOS draws that one late,
+/// the dimmed key works all the same.
+public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, now: Date) -> [(at: Date, card: AlarmSnapshot)] {
+    let bright = context.drawnKeys?.ownArmAt?.addingTimeInterval(AlarmDrawnKeys.ownArmHolds)
+    func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
+        guard let bright, let tapped = context.drawnKeys?.ownArmAt, tapped <= date, date < bright, card.actions.contains(.disarm),
+              !alarmGoingOff(context.config.flatMap { context.readings[$0.entityId] }) else { return card }
+        var card = card
+        card.disarmDimmed = true
+        return card
+    }
+    let start = dimming(first, at: now)
+    let dates = Set(alarmProgressTimeline(context, now: now).redraws + (start.disarmDimmed == true ? [bright].compactMap { $0 } : []))
+    return [(at: now, card: start)] + dates.sorted().map { (at: $0, card: dimming(alarmStoredSnapshot(context, now: $0), at: $0)) }
+}
+
 /// Readings can change without a command revision changing; always rebuild at the display sink.
 public func alarmCurrentFeedback(_ snapshot: AlarmSnapshot, context: HaStoreSnapshot, now: Date = .now,
                                  zone: TimeZone = .current, locale: Locale = .current) -> AlarmSnapshot {

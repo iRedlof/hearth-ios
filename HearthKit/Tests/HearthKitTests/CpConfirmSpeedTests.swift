@@ -128,7 +128,7 @@ struct CpConfirmSpeedTests {
         return try #require(store.current(scope: F.scope))
     }
 
-    @Test func aRunningCommandIsDrawnWorkingThenAsAFailureAtItsDeadlineWithNoReload() throws {
+    @Test func aRunningCommandIsDrawnWorkingThenAsUnansweredAtItsDeadlineWithNoReload() throws {
         let running = try Self.feedback()
         let card = F.iPhoneDisplay(F.state(.notQueued))
         #expect(running.isRunning)
@@ -138,7 +138,7 @@ struct CpConfirmSpeedTests {
         #expect(running.applied(to: card, now: Self.t0.addingTimeInterval(1)).working, "Joining… at once")
         let atDeadline = running.applied(to: card, now: deadline)
         #expect(!atDeadline.working)
-        #expect(atDeadline.sub == CpBrainCommandText.timeout, "a clear failure, never a frozen Joining…")
+        #expect(atDeadline.sub == cpCardNoAnswerCaption, "no answer, never a frozen Joining… nor a failure nobody knows of")
         #expect(dates.last == deadline.addingTimeInterval(CpBrainCommandFeedback.failureShownFor))
         #expect(running.applied(to: card, now: dates.last!) == card, "then the card as the brain draws it")
     }
