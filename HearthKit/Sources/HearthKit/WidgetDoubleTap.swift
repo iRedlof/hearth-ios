@@ -7,7 +7,7 @@ public let widgetDoubleTapWindow: TimeInterval = 1
 /// Whether a key that took another's place at `since` is still too new for a tap at `tapped`, by the rule of `AlarmDrawnKeys`.
 /// nil, not known, never blocks, nor does a time after the tap (the clock was set back).
 func widgetKeyIsNew(since: Date?, tapped: Date) -> Bool {
-    since.map { (0..<widgetDoubleTapWindow).contains(tapped.timeIntervalSince($0)) } ?? false
+    since.map { tapped.timeIntervalSince($0) < widgetDoubleTapWindow } ?? false
 }
 
 /// A drawing first noted later than this after the command isn't the key's first: that note was lost

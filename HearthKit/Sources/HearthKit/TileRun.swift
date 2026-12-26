@@ -219,7 +219,7 @@ public func tileTapDecision(shown: String, last: TileRun?, now: Date) -> TileTap
     guard let last else { return .start }
     guard !widgetKeyIsNew(since: token.newSince, tapped: now) else { return .used }
     // "Try again" and "Check again" are no second half: each says what became of the first tap.
-    if token.phase == .idle, last.isDoubleTap(now) { return .used }
+    if last.isDoubleTap(now) { return .used }
     guard !last.holds(now) else { return .used }
     let phase = last.phase(now: now)
     // A failed or unanswered switch that then read as asked for is drawn plain: its tap is a new one.
