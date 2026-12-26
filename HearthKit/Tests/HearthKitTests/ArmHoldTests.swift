@@ -163,10 +163,10 @@ struct ArmHoldTests {
         #expect(home.cards.dropFirst().allSatisfy { $0.at > AlarmKeyHome.at(50) })
     }
 
-    @Test("After a slow read Arm gets bright only when it takes a tap; the redraws in between keep their times", arguments: [0, 0.25, 3, 12])
+    @Test("After a slow read the redraws and the bright Arm count from the hand-over, as the store does", arguments: [0, 0.25, 3, 12])
     func slowRead(read: TimeInterval) throws {
         let home = try disarmed(byThisCard: true, handedOver: read), end = read + Self.holds
-        #expect(home.cards.map(\.at) == [0, 2, 10, 30, 60, 120, end].map(AlarmKeyHome.at))
+        #expect(home.cards.map(\.at) == [0, read + 2, read + 10, read + 30, read + 60, read + 120, end].map(AlarmKeyHome.at))
         #expect(home.cards.map { $0.card.armDimmed == true } == [true, true, true, true, true, true, false])
         #expect(try home.tap(.panel, at: end + 0.1) != nil)
         #expect(try disarmed(byThisCard: true, handedOver: read).tap(.panel, at: end - 0.1) == nil)
