@@ -73,6 +73,29 @@ import Testing
         }
     }
 
+    /// The phone never saw the yes, and keeps no outcome of it: the brain's take-back alone says that it didn't take (QA-522).
+    @Test func aLateTryAfterATakeBackIsOneNewRequest() throws {
+        let target = Self.target("ACCEPT_PENDING"), origin = try Self.origin(target), step = CpConfirmStep.perform("accept")
+        let takenBack = CpBrainCorrection(requestId: Self.id, note: "It didn't take · Try again")
+        let seen = CpBrainCommandFeedback(scope: F.scope, command: "accept", requestId: Self.id, startedAt: Self.tappedAt,
+                                          endedAt: Self.tappedAt.addingTimeInterval(4), failure: nil, done: true)
+        func tap(_ corrected: CpBrainCorrection?, _ feedback: CpBrainCommandFeedback?, shown: String? = nil) throws -> (outcome: CpPendingConfirmOutcome, ids: [String]?) {
+            let book = try Self.book(.accept, step, target: target, unconfirmed: false)
+            let late = max(try #require(book.records[.liveActivity]?.expiresAt), Self.tappedAt.addingTimeInterval(360))
+            let outcome = book.book.answer(.liveActivity, token: "t", answer: .choose(step), now: late, shownOrigin: shown ?? origin,
+                                           feedback: feedback, corrected: corrected, runId: "run-2", requestIds: ["new"])
+            return (outcome, book.records[.liveActivity]?.sending?.requestIds)
+        }
+        let sent = try tap(takenBack, nil)
+        #expect(sent.outcome == .send(step, origin: origin) && sent.ids == ["new"])
+        let newer = Self.target("ACCEPT_PENDING", start: 1_800_000_300_000)
+        #expect(cpLateTryCheck(step, origin: origin, sentStop: nil, done: false, reading: Self.reading(newer)) == .gone, "another offer: nothing goes out")
+        #expect(try tap(takenBack, nil, shown: try Self.origin(newer)).outcome == .cardChanged)
+        let again = try tap(nil, nil)
+        #expect(again.outcome == .retry(step, origin: origin) && again.ids == [Self.id], "nobody knows: the same request")
+        #expect(try tap(takenBack, seen).outcome == .expired, "the kept yes closes a late step, taken back or not")
+    }
+
     // MARK: Another target, already done, or not known
 
     @Test func anotherOfferOrSessionOrAnEndedOneSendsNothing() throws {

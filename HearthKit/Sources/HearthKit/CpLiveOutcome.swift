@@ -92,6 +92,25 @@ public func cpLiveTapWaits(_ record: CpPendingConfirm?, kind: CpConfirmKind, on 
     return record.kind == kind || record.kind == .accept
 }
 
+/// What the Live Activity does once its run has ended.
+public enum CpLiveSettled: Equatable, Sendable {
+    /// A Stop tried again whose session is over: nothing failed, the step closes (QA-416).
+    case close
+    case failed(String)
+    /// Not known: it still loads, also where a newer state took its step away meanwhile (QA-182).
+    case redraw
+    case nothing
+}
+
+/// `end`: the end just recorded, nil when the run is no longer the step's; `phase`: the step's phase with it.
+public func cpLiveSettled(_ end: CpConfirmSendEnd?, phase: @autoclosure () -> CpConfirmSendPhase?) -> CpLiveSettled {
+    switch end {
+    case .failed(let line)?: phase() == .done ? .close : .failed(line)
+    case .unsettled?: .redraw
+    case .done?, nil: .nothing
+    }
+}
+
 /// How long a waiting tap asks the brain; no answer by then counts as still running.
 public let cpLiveRowWait: TimeInterval = 4
 

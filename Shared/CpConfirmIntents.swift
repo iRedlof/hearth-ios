@@ -354,17 +354,11 @@ struct CpConfirmWidgetAnswerIntent: AppIntent {
     switch surface {
     case .widget: CpPendingConfirmStore.reloadWidget(.ownWait)
     case .liveActivity:
-        switch settled {
-        case .failed(let line)?:
-            // A Stop tried again whose session is over: nothing failed, the step closes (QA-416).
-            if CpPendingConfirmStore.load(surface).flatMap({ CpPendingConfirmStore.phase($0) }) == .done {
-                await cpConfirmClose(surface, token: token)
-            } else {
-                await CpLiveActivityController.drawFailed(answer: wire, token: token, line: line)
-            }
-        // Not known: it still loads, also where a newer state took its step away meanwhile (QA-182).
-        case .unsettled?: await CpLiveActivityController.drawRun(token: token)
-        case .done?, nil: break
+        switch cpLiveSettled(settled, phase: CpPendingConfirmStore.load(surface).flatMap { CpPendingConfirmStore.phase($0) }) {
+        case .close: await cpConfirmClose(surface, token: token)
+        case .failed(let line): await CpLiveActivityController.drawFailed(answer: wire, token: token, line: line)
+        case .redraw: await CpLiveActivityController.drawRun(token: token)
+        case .nothing: break
         }
     }
 }
