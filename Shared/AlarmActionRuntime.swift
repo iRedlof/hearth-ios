@@ -36,6 +36,7 @@ enum AlarmActionRuntime {
                 arm.cancel()
             }
             Task { _ = await arm.result; awake.end() }
+            return true
         }
     }
 

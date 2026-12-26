@@ -36,7 +36,7 @@ struct ArmHandoffTests {
             log.add("sent"); sent(); sent()   // iOS may tell it more than once
             try await answer.wait()
             log.add("answered")
-        } handedOff: { kept = $0; log.add("handed over") }
+        } handedOff: { kept = $0; log.add("handed over"); return true }
         #expect(log.lines == ["sent", "handed over"])
         atLast.cancel()
         answer.open()
@@ -53,9 +53,9 @@ struct ArmHandoffTests {
             log.add("armed")
         }
         if fails {
-            await #expect(throws: Refused.self) { try await ArmHandoff.run(quick: .seconds(20), arm) { _ in log.add("handed over") } }
+            await #expect(throws: Refused.self) { try await ArmHandoff.run(quick: .seconds(20), arm) { _ in log.add("handed over"); return true } }
         } else {
-            try await ArmHandoff.run(quick: .seconds(20), arm) { _ in log.add("handed over") }
+            try await ArmHandoff.run(quick: .seconds(20), arm) { _ in log.add("handed over"); return true }
         }
         #expect(log.lines == (fails ? [] : ["armed"]))
     }
@@ -64,7 +64,7 @@ struct ArmHandoffTests {
     func notSentYet() async throws {
         let log = Log(), read = Gate()
         let action = Task {
-            try await ArmHandoff.run(quick: .zero) { _ in try await read.wait(); log.add("over") } handedOff: { _ in log.add("handed over") }
+            try await ArmHandoff.run(quick: .zero) { _ in try await read.wait(); log.add("over") } handedOff: { _ in log.add("handed over"); return true }
             log.add("action ended")
         }
         try await Task.sleep(for: .milliseconds(200))
@@ -78,7 +78,7 @@ struct ArmHandoffTests {
     func cancelledBeforeTheSend() async throws {
         let log = Log(), read = Gate()
         let action = Task {
-            try await ArmHandoff.run(quick: .zero) { sent in try await read.wait(); log.add("sent"); sent() } handedOff: { _ in log.add("handed over") }
+            try await ArmHandoff.run(quick: .zero) { sent in try await read.wait(); log.add("sent"); sent() } handedOff: { _ in log.add("handed over"); return true }
         }
         try await Task.sleep(for: .milliseconds(50))
         action.cancel()

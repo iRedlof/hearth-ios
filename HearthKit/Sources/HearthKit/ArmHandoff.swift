@@ -14,7 +14,7 @@ public enum ArmHandoff {
     /// Runs `arm` in a task of its own. Returns, or throws what it threw, when it ends; or returns `quick` after it
     /// called `sent`, if it still runs: `handedOff` then gets it. A cancel before that cancels the Arm, as before.
     public static func run(quick: Duration = quick, _ arm: @escaping @Sendable (_ sent: @escaping @Sendable () -> Void) async throws -> Void,
-                           handedOff: (Task<Void, any Error>) -> Void) async throws {
+                           handedOff: (Task<Void, any Error>) async -> Bool) async throws {
         let (signal, tell) = AsyncStream<Bool>.makeStream()   // true: it is over
         let task = Task {
             defer { tell.yield(true); tell.finish() }
@@ -24,7 +24,7 @@ public enum ArmHandoff {
             for await over in signal { return over }
             return true   // cancelled: the Arm ends too
         } onCancel: { task.cancel() }
-        guard over else { return handedOff(task) }
+        guard over else { _ = await handedOff(task); return }
         try await task.value
     }
 }
