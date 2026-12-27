@@ -18,11 +18,12 @@ enum AlarmLiveSnapshot {
             if let config = context.config { await LockSafety.notifier.settle(context.readings[config.lockId], scope: context.scope, store: store) }
         }
         // While one of the card's own commands is in flight, only that command's validated replies
-        // update the card; an ordinary refresh waits for it (the Doors card did the same).
-        if context.alarmOperation?.pending == true || garageCommandPending(context) {
-            return alarmStoredSnapshot(context, now: now)
-        }
-        let result = await fetchAlarmReadings(context.config, previous: context.readings, now: now)
+        // update the card; an ordinary refresh waits for it (the Doors card did the same). What a "Check
+        // again" there asked for is read all the same, and nothing else (QA-593).
+        let running = context.alarmOperation?.pending == true || garageCommandPending(context)
+        let asked = running ? alarmAskedMeanwhile(context, now: now, settleAfter: settleAfter) : nil
+        if asked?.isEmpty == true { return alarmStoredSnapshot(context, now: now) }
+        let result = await fetchAlarmReadings(context.config, previous: context.readings, now: now, only: asked)
         do {
             guard let store = HaConfigStore.store,
                   let merged = try store.merge(result.readings, expectedScope: context.scope,

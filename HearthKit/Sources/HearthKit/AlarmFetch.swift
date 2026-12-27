@@ -73,16 +73,16 @@ public struct AlarmFetchResult: Sendable {
 
 /// Panel, selected lock and selected garage are independent successful readings from one fetch.
 /// A failed lock or garage never borrows the panel's freshness; a successful unknown response
-/// replaces older security status.
+/// replaces older security status. `only`: just these of them.
 public func fetchAlarmReadings(_ config: HaConfig?, previous: [String: HaStateReading] = [:],
-                               now: Date = .now,
+                               now: Date = .now, only: [String]? = nil,
                                request: (@Sendable (String) async throws -> String)? = nil) async -> AlarmFetchResult {
     guard let config, config.isComplete else { return AlarmFetchResult(setup: true) }
     let garageID = garageSelectedID(config) ?? ""
     let houseIDs = alarmHouseDoorIDs(config)
     let ids = [config.entityId] + (config.hasLock ? [config.lockId] : []) + (garageID.isEmpty ? [] : [garageID])
         + houseIDs
-    let result = await fetchHaStateReadings(config, ids: ids, previous: previous, now: now) { id in
+    let result = await fetchHaStateReadings(config, ids: only.map { only in ids.filter(only.contains) } ?? ids, previous: previous, now: now) { id in
         let json: String
         if let request { json = try await request(id) }
         else { json = try await HaClient(config).stateJson(id) }
@@ -92,6 +92,27 @@ public func fetchAlarmReadings(_ config: HaConfig?, previous: [String: HaStateRe
     return AlarmFetchResult(entityID: config.entityId, lockID: config.hasLock ? config.lockId : "",
         lockName: config.lockName, garageID: garageID, readings: result.readings, errors: result.errors,
         houseIDs: houseIDs)
+}
+
+/// What the card's "Check again" keys asked for while another of its commands runs, and nothing has read since: read
+/// even then, and only that (QA-593). Never the thing the running command is for: its own replies speak for it. A
+/// command younger than `settleAfter` draws its ring first, unless the key was tapped after it.
+public func alarmAskedMeanwhile(_ context: HaStoreSnapshot, now: Date, settleAfter: TimeInterval) -> [String] {
+    guard let config = context.config, config.isComplete else { return [] }
+    let alarm = context.alarmOperation, garageID = garageSelectedID(config)
+    let garage = context.doorOperation.flatMap { $0.entityID == garageID ? $0 : nil }
+    let running = [alarm.flatMap { $0.pending ? $0.startedAt : nil }, garage.flatMap { $0.pending ? $0.startedAt : nil }].compactMap { $0 }
+    func open(_ id: String?, _ asked: Date?) -> String? {
+        guard let id, let asked, asked <= now,
+              running.allSatisfy({ asked > $0 || now.timeIntervalSince($0) >= settleAfter }) else { return nil }
+        let known = [context.readings[id]?.checkedAt, context.failures[id]?.checkedAt].compactMap { $0 }.max()
+        return known.map { $0 < asked } ?? true ? id : nil
+    }
+    // The alarm and the lock share one command, so neither is read while it runs.
+    let panel = alarm?.pending == true ? nil : open(config.entityId, context.drawnKeys?.panelCheckedAt)
+    let lock = alarm?.pending == true || alarm?.entityID != config.lockId ? nil : open(config.lockId, alarm?.recheckAt)
+    let door = garage?.pending == true ? nil : open(garageID, garage?.recheckAt)
+    return [panel, lock, door].compactMap { $0 }
 }
 
 /// The garage must parse as this garage/gate cover, a house door as this door; the panel and lock
