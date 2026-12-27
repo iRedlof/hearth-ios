@@ -129,7 +129,9 @@ enum CpAvoidSharedFixture {
     static func live(_ variant: Variant, now: Date) -> CpLiveContent {
         let view = read(variant, now: now)
         let phase: CpLivePhase = isCharging(variant) ? .charging : .offer
-        return cpLiveContent(view.state, checkedAt: view.observedAt, portNote: view.display.portNote)
+        // An offer's keys are a real card's (QA-543); charging keeps no origin and shows its Open app (QA-520).
+        let origin = isCharging(variant) ? "" : CpCardStageCatalog.origin
+        return cpLiveContent(view.state, origin: origin, checkedAt: view.observedAt, portNote: view.display.portNote)
             ?? CpLiveContent(phase: phase, word: "", site: site, autoOn: true, checkedAt: view.observedAt)
     }
 

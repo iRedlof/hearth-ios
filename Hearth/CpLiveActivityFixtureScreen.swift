@@ -47,7 +47,12 @@ struct CpLiveActivityFixtureScreen: View {
         }
     }
 
-    private var content: CpLiveContent { CpLiveFixture.content(fixture.phase, now: drawnFor) }
+    /// With a made-up origin, so its keys are a real card's and not the one Open app (QA-543); no tap reaches it.
+    private var content: CpLiveContent {
+        var drawn = CpLiveFixture.content(fixture.phase, now: drawnFor)
+        drawn.origin = CpCardStageCatalog.origin
+        return drawn
+    }
 
     @ViewBuilder private var stage: some View {
         switch fixture.surface {

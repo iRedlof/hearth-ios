@@ -41,7 +41,7 @@ struct CpCardStageLiveScreen: View {
             // decode (its keys refuse). It holds 20 s in the catalog; here while the shots are taken.
             content.stepUntil = now.addingTimeInterval(600)
         } else if !Self.liveKeys {
-            content.origin = ""   // the keys draw but send nothing
+            content.origin = ""   // as when it was dropped: one Open app for the keys that need it (QA-543)
         }
         do {
             _ = try Activity.request(attributes: CpLiveActivityAttributes(accountName: CpCardStageCatalog.account),

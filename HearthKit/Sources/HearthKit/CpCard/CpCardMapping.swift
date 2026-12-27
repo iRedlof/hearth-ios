@@ -132,15 +132,21 @@ private func widgetRoute(_ command: String, snap: CpSnapshot, origin: String, br
     command == cpCardSignInCommand ? (brainMode ? .brainPage : .signIn) : cpKeyRoute(command, in: snap, origin: origin)
 }
 
-/// QA-520: with no origin Stop can't name what it stops, so ChargePoint's own app is offered instead.
+/// With no origin a key can't name what it acts on, so ChargePoint's own app is offered instead, once
+/// (QA-520 for Stop, QA-543 for every other key): never a dead key, and always a way on.
 private func liveCommands(_ commands: [String], origin: String) -> [String] {
-    origin.isEmpty ? commands.map { $0 == "stop" ? "open" : $0 } : commands
+    guard origin.isEmpty else { return commands }
+    return commands.map { cpLiveNeedsNoOrigin.contains($0) ? $0 : "open" }
+        .reduce(into: []) { kept, command in if !kept.contains(command) { kept.append(command) } }
 }
+
+/// The Live Activity keys that act without an origin.
+private let cpLiveNeedsNoOrigin: Set<String> = ["open", cpCheckAgainCommand, cpCardSignInCommand]
 
 /// A Live Activity key, never one that opens Hearth (QA-109, F-103): Accept, Snooze, Leave, Rejoin,
 /// Stop and I'm done ask in the row (`liveAsk`, F-85); Keep charging is sent at once (F-105 Q6);
 /// Open app opens ChargePoint; Check again checks now; Sign in opens the Hearth Brain page (Q9).
-/// With no origin (dropped past the payload's budget) every other key is inert (Q11).
+/// With no origin (dropped past the payload's budget) no other key is drawn (`liveCommands`); one would be inert (Q11).
 private func liveAction(_ command: String, content: CpLiveContent) -> CpCardKeyAction {
     if command == "open" { return .openApp }
     if command == cpCheckAgainCommand { return .check }
