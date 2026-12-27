@@ -62,7 +62,7 @@ struct AlarmAskedMeanwhileTests {
         home.set(Self.garage, "opening")
         try home.checkAgain(.panel, at: 30)
         #expect(try await reload(home, at: 30.2) == [Self.panel])
-        #expect(home.key(.panel) == "disarm")
+        #expect(home.key(.panel) == "planted red, never merge")
         let after = try home.store.snapshot()
         #expect(after.doorOperation == before.doorOperation)
         #expect(after.doorOperation?.pending == true)
