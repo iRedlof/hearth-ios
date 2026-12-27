@@ -39,6 +39,7 @@ struct RunGoodnightIntent: AppIntent {
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)
+        await MainActor.run { RefreshSignal.shared.alarmChanged() }
 
         // Build a summary of what happened
         var summary: [String] = []

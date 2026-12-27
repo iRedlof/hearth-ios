@@ -86,6 +86,18 @@ enum AlarmLiveSnapshot {
         return nil
     }
 
+    /// When the alarm's stored reading was checked.
+    static func lastCheck() -> Date? {
+        guard let context = HaConfigStore.context(), let config = context.config else { return nil }
+        return context.readings[config.entityId]?.checkedAt
+    }
+
+    /// The last known alarm while a new read runs, never as current.
+    static func awaitingRead(now: Date = .now) -> AlarmSnapshot {
+        guard let context = HaConfigStore.context() else { return storageUnavailable(now: now) }
+        return alarmAwaitingRead(context, now: now)
+    }
+
     static func currentFeedback(_ snapshot: AlarmSnapshot, now: Date = .now) -> AlarmSnapshot {
         guard let context = try? HaConfigStore.alarmContext(now: now) else { return storageUnavailable(now: now) }
         return alarmCurrentFeedback(snapshot, context: context, now: now)
