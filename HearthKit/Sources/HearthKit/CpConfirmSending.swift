@@ -233,6 +233,7 @@ public func cpConfirmWorkingLabel(_ step: CpConfirmStep) -> String {
         case "join": return "Joining…"
         case "unsnooze", "rejoin": return "Rejoining…"
         case "stop": return "Stopping…"
+        case "done": return "Finishing…"
         default: return cpLiveWorkingWord(name)
         }
     case .setAuto(.join): return "Joining…"
@@ -252,6 +253,7 @@ public func cpConfirmFailedTitle(_ step: CpConfirmStep) -> String {
         case "snooze": return "Couldn't snooze"
         case "unsnooze", "rejoin": return "Couldn't rejoin"
         case "stop": return "Couldn't stop"
+        case "done": return "Couldn't finish"
         default: return "Didn't work"
         }
     case .setAuto(.join): return "Couldn't join"

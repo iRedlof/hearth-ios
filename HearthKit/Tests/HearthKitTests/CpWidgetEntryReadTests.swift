@@ -142,7 +142,7 @@ struct CpCardWidgetNoticeTests {
 }
 
 /// #278 review (minor): phone mode's keys route as `CpBeaconView` routes them (`cpKeyRoute`): the
-/// confirmed ones open their step (`CpConfirmOpenIntent`), Keep charging and I'm done run at once
+/// confirmed ones, I'm done included, open their step (`CpConfirmOpenIntent`), Keep charging runs at once
 /// (`CpCommandIntent`), Open app opens ChargePoint; a step's choice answers on the phone
 /// (`CpConfirmAnswerIntent(.widget)`), in brain mode through the brain (`CpConfirmWidgetAnswerIntent`).
 @Suite("ChargePoint unified card: the widget's key routes")
@@ -163,7 +163,7 @@ struct CpCardWidgetRouteTests {
         .widgetRoute(.confirm(CpConfirmRequest(kind: kind, origin: "o", autoMode: nil)!), origin: "o")
     }
 
-    @Test("Accept, Snooze, Leave, Rejoin and Stop open their step; Keep charging and I'm done run; Open app opens ChargePoint")
+    @Test("Accept, Snooze, Leave, Rejoin, Stop and I'm done open their step; Keep charging runs; Open app opens ChargePoint")
     func everyKey() {
         let P = CpCardSurfaceParityTests.self
         #expect(Self.routes(P.state("ACCEPT_PENDING")) == ["accept": Self.confirm(.accept), "snooze": Self.confirm(.snooze)])
@@ -171,7 +171,7 @@ struct CpCardWidgetRouteTests {
         #expect(Self.routes(P.state("PASS")) == ["unsnooze": Self.confirm(.unsnooze), "leave": Self.confirm(.leave)])
         #expect(Self.routes(P.state("CHARGING", charging: P.session)) == ["stop": Self.confirm(.stop)])
         #expect(Self.routes(P.state("CHARGING_FAULT")) == ["still": .widgetRoute(.command("still"), origin: "o"),
-                                                           "done": .widgetRoute(.command("done"), origin: "o")])
+                                                           "done": Self.confirm(.done)])
         #expect(Self.routes(P.state("PENDING_PLUG_IN"))["open"] == .widgetRoute(.openApp, origin: "o"))
         #expect(Self.routes(P.state("PENDING_PLUG_OUT")) == ["open": .widgetRoute(.openApp, origin: "o")])
     }
