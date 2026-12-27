@@ -513,10 +513,10 @@ struct ThermostatEntry: TimelineEntry {
     }
 }
 
-/// The medium is the Beacon Thermostat (with its Mode/Fan inline picker), read and refreshed as it
-/// always was. Only the small square and the Lock Screen pair draw the compact Thermostat (owner pick
-/// 2026-12-14, small only; the medium was restored 2026-12-15), with the outside weather (small) and
-/// the reload after a pending command.
+/// The medium is the Beacon Thermostat (with its Mode/Fan inline picker), read as it always was.
+/// Only the small square and the Lock Screen pair draw the compact Thermostat (owner pick 2026-12-14,
+/// small only; the medium was restored 2026-12-15), with the outside weather (small).
+/// Each reads again just after a pending command expires (`nextRead`, QA-607).
 struct ThermostatProvider: TimelineProvider {
     func placeholder(in context: Context) -> ThermostatEntry {
         var entry = ThermostatEntry(date: .now, snap: Self.sample(ThermostatWidgetSlot(context.family)))
