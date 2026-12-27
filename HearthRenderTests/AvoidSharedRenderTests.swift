@@ -87,7 +87,7 @@ final class AvoidSharedRenderTests: XCTestCase {
     func testIslandAndZeroIncluded() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for appearance in [Render.Appearance.light, .dark] {
-            let real = ["-cpLiveStart", "offer", "-cpLiveFixturePortNote", "offerBusy"]
+            let real = ["-cpLiveStart", "offer", "-cpLiveFixtureOrigin", "-cpLiveFixturePortNote", "offerBusy"]
             Render.launch(real, appearance: appearance, demoHouse: false)
             Render.settle(3)
             XCUIDevice.shared.press(.home)

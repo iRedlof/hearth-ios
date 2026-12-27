@@ -31,7 +31,7 @@ final class CpLiveActivityRenderTests: XCTestCase {
     private let cpLiveOffNote = "Live Activities are off for Hearth · Settings → Hearth → Live Activities"
 
     private func capture(_ phase: String) {
-        Render.launch(["-cpLiveStart", phase], appearance: .dark, demoHouse: false)
+        Render.launch(["-cpLiveStart", phase, "-cpLiveFixtureOrigin"], appearance: .dark, demoHouse: false)
         Render.settle(3)
         XCUIDevice.shared.press(.home)
         Render.settle(2.5)

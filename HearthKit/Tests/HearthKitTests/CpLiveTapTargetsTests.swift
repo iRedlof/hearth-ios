@@ -4,7 +4,7 @@ import Testing
 
 /// QA-109 (P1, F-103 / F-105): no tap on the ChargePoint Live Activity or the expanded island opens
 /// Hearth. Rejoin, Stop and I'm done ask in the row (F-85); Keep charging acts at once (F-105 Q6);
-/// Sign in opens the Hearth Brain page (Q9); a key with nothing to send is drawn inert (Q11).
+/// Sign in opens the Hearth Brain page (Q9); a key with nothing to send gives way to Open app (Q11, QA-520, QA-543).
 /// QA-110 (P2): the widget's I'm done asks first too; Keep charging stays direct.
 @Suite("The ChargePoint Live Activity's keys act in place (QA-109, QA-110)")
 struct CpLiveTapTargetsTests {
@@ -47,14 +47,77 @@ struct CpLiveTapTargetsTests {
         #expect(keys[cpOpenAppKeyLabel] == .openApp)
     }
 
-    @Test("LA-ALL-INERT: with no origin every key but Open app, Check again and Sign in is inert")
-    func noOriginIsInert() throws {
-        for state in [S.state("ACCEPT_PENDING"), S.state("PASS"), S.state("CHARGING_FAULT"),
-                      S.state("CHARGING", charging: S.session)] {
-            for (title, action) in try Self.actions(state, origin: "") {
-                #expect([.inert, .openApp, .check, .brainPage].contains(action), "\(title): \(action)")
-            }
+    @Test("LA-ALL-INERT: with no origin no key is dead: each opens ChargePoint, checks or signs in, Open app at most once (QA-543)",
+          arguments: CpLiveIslandKeysTests.states.indices)
+    func noOriginLeavesNoDeadKey(_ index: Int) throws {
+        let (name, content) = try Self.withoutOrigin(index)
+        let keys = CpCardModel.live(content, account: nil, now: Self.now).keys
+        #expect(!keys.isEmpty, "\(name): no way on")
+        for key in keys {
+            #expect([.openApp, .check, .brainPage].contains(key.action), "\(name): \(key.title) is \(key.action)")
         }
+        #expect(keys.filter { $0.action == .openApp }.count <= 1, "\(name): \(keys.map(\.title))")
+    }
+
+    @Test("With no origin, a stage whose keys all need one shows a single Open app, and its words and time stay (QA-543)",
+          arguments: ["offer", "offer, no snoozes", "snoozed", "not charging", "unplugged", "in line", "hold"])
+    func oneOpenApp(_ name: String) throws {
+        let index = try #require(CpLiveIslandKeysTests.states.firstIndex { $0.0 == name })
+        let (_, content) = try Self.withoutOrigin(index)
+        var card = CpCardModel.live(content, account: nil, now: Self.now)
+        #expect(card.keys.map(\.title) == [cpOpenAppKeyLabel])
+        #expect(card.keys.map(\.action) == [.openApp])
+        // Everything but the keys is the card with an origin: its state, its words, its clock.
+        let with = try Self.live(CpLiveIslandKeysTests.states[index].1)
+        #expect(with.keys.map(\.title) != card.keys.map(\.title))
+        card.keys = with.keys
+        #expect(card == with)
+    }
+
+    @Test("An excluded offer with no origin: Open app too, under its own warning (QA-543)")
+    func excludedOfferWithoutOrigin() throws {
+        let content = try #require(cpLiveContent(S.state("ACCEPT_PENDING"), origin: "", checkedAt: Self.now, offerExcluded: true))
+        let card = CpCardModel.live(content, account: nil, now: Self.now)
+        #expect(card.keys.map(\.action) == [.openApp])
+        #expect(card.body.warning != nil)
+    }
+
+    @Test("An offer with no origin still counts down (QA-543)")
+    func offerStillCountsDown() throws {
+        let content = try #require(cpLiveContent(S.state("ACCEPT_PENDING"), origin: "", checkedAt: Self.now))
+        let deadline = try #require(content.deadline)
+        #expect(CpCardModel.live(content, account: nil, now: Self.now).rail.hero == .countdown(deadline))
+    }
+
+    @Test("The island with no origin: the same Open app where it draws keys; in line and charging it draws none, as approved (QA-543)",
+          arguments: CpLiveIslandKeysTests.states.indices)
+    func islandWithoutOrigin(_ index: Int) throws {
+        let (name, content) = try Self.withoutOrigin(index)
+        guard content.phase != .inLine, content.phase != .charging else {
+            #expect(!cpLiveIslandHasKeys(content, now: Self.now), "\(name): the tracker, no keys")
+            return
+        }
+        #expect(cpLiveIslandHasKeys(content, now: Self.now), "\(name): no way on")
+        let keys = cpLiveIslandKeys(content, now: Self.now).keys
+        #expect(keys == CpCardModel.live(content, account: nil, now: Self.now).keys, "\(name)")
+        #expect(!keys.contains { $0.action == .inert }, "\(name): \(keys.map(\.title))")
+    }
+
+    @Test("Open app is a link to ChargePoint's app: it sends no command (QA-543)")
+    func openAppSendsNothing() throws {
+        let view = try WidgetNoOpenSourceTests.source("Shared/CpCard/CpCardView.swift")
+        let button = try #require(view.range(of: "struct CpCardKeyButton"))
+        let start = try #require(view[button.upperBound...].range(of: "        case .openApp:\n"))
+        let end = try #require(view[start.upperBound...].range(of: "        case "))
+        let body = view[start.upperBound..<end.lowerBound]
+        #expect(body.contains(#"Link(destination: URL(string: "chargepoint://")!)"#))
+        #expect(!body.contains("intent:"))
+    }
+
+    /// `CpLiveIslandKeysTests`' state at `index`, its origin dropped past the payload's budget.
+    private static func withoutOrigin(_ index: Int) throws -> (String, CpLiveContent) {
+        let (name, state, failed) = CpLiveIslandKeysTests.states[index]
+        return (name, try #require(cpLiveContent(state, origin: "", checkedAt: now, autoSnoozeFailed: failed), "\(name)"))
     }
 
     /// QA-520: ChargePoint names a session but no waitlist entry (left out, or gone), so the brain names no target.
@@ -64,14 +127,6 @@ struct CpLiveTapTargetsTests {
         let keys = try Self.live(state, origin: "").keys
         #expect(keys.map(\.title) == [cpOpenAppKeyLabel])
         #expect(keys.map(\.action) == [.openApp])
-    }
-
-    @Test("With no origin only Stop gives way to Open app: every other stage keeps its keys (QA-520)",
-          arguments: ["ACCEPT_PENDING", "PASS", "CHARGING_FAULT"])
-    func onlyStopGivesWay(_ status: String) throws {
-        let without = try Self.live(S.state(status), origin: "").keys.map(\.title)
-        #expect(without == (try Self.live(S.state(status)).keys.map(\.title)))
-        #expect(!without.contains(cpOpenAppKeyLabel))
     }
 
     @Test("Charging with an origin keeps Stop, and the widget keeps its own with or without one (QA-520)",

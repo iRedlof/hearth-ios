@@ -2,8 +2,9 @@ import XCTest
 
 /// QA-109's proof: no tap on the ChargePoint Live Activity's Lock Screen card or expanded island
 /// opens Hearth. The keys act in place (Rejoin, Stop and I'm done open their step in the row; Keep
-/// charging is sent at once); text, blank space, the tracker, a working key and an inert key do
-/// nothing. The compact island is the one exception (F-105 Q2): it opens the ChargePoint details.
+/// charging is sent at once); text, blank space, the tracker and a working key do nothing; with no
+/// origin the one key is Open app, which leads to ChargePoint's app (QA-543). The compact island is
+/// the one exception (F-105 Q2): it opens the ChargePoint details.
 /// The real activity, started locally from the stage catalog (`-cpCardStage`, DEBUG), with the
 /// catalog's placeholder origin (`-cpCardStageOrigin`) so the keys are live; no command path decodes
 /// it, so nothing is sent. Run on its own with `-only-testing`; the shots land in `Documents/renders`.
@@ -61,19 +62,42 @@ final class CpLiveTapsTests: XCTestCase {
         unlock()
     }
 
-    /// LA-ALL-WORKING and LA-ALL-INERT on the Lock Screen: a working key and an origin-less key.
-    func testLockScreenWorkingAndInertKeysStay() {
+    /// LA-ALL-WORKING and LA-ALL-INERT on the Lock Screen: a working key, and the one key without an origin.
+    func testLockScreenWorkingKeyAndOpenAppStay() {
         start("13-accepting")
         lockScreen()
         tapStays("ls__13__working", element: springboard.staticTexts.matching(
             NSPredicate(format: "label BEGINSWITH 'Accepting'")).firstMatch)
         unlock()
+        let before = proof()
         start("04-offer", liveKeys: false)
         lockScreen()
-        // Inert: drawn, not a control (no button to find), so tapped by its words.
-        tapStays("ls__04-no-origin__accept", element: springboard.staticTexts.matching(
-            NSPredicate(format: "label IN %@", ["Accept now", "Accept"])).firstMatch)
+        // QA-543: no key that can't act. Open app draws "Open app"; its label is VoiceOver's words.
+        let any = springboard.descendants(matching: .any)
+        let openApp = any.matching(NSPredicate(format: "label == 'Open the ChargePoint app'")).firstMatch
+        guard openApp.waitForExistence(timeout: 6) else { shot("ls__04-no-origin__missing"); return XCTFail("no Open app key") }
+        XCTAssertFalse(any.matching(NSPredicate(format: "label IN %@", ["Accept now", "Accept", "Snooze"])).firstMatch.exists)
+        shot("ls__04-no-origin__before")
+        // ChargePoint's app can't be on a Simulator, where iOS brings Hearth forward for its missing
+        // link (F-110a): allowed, but no sheet of Hearth's, no step and nothing sent. The card must stay
+        // unless Hearth came forward: with no stored run its sync ends this made-up activity.
+        openApp.tap()
+        let opened = hearth.wait(for: .runningForeground, timeout: opensWithin)
+        Render.settle(1.5)
+        shot("ls__04-no-origin__open-app__after")
+        if opened {
+            let sheet = hearth.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH 'screen.' AND NOT (identifier IN %@)", ["screen.home", "screen.sign-in"])).firstMatch
+            XCTAssertFalse(sheet.exists, "Open app opened a sheet in Hearth: \(sheet.identifier)")
+            hearth.terminate()
+        } else {
+            XCTAssertTrue(siteText().waitForExistence(timeout: 4), "the card is gone after Open app")
+        }
         unlock()
+        let after = proof()
+        NSLog("CPLATAP open-app liveStep=%@→%@ command=%@→%@", before.liveStep, after.liveStep, before.command, after.command)
+        XCTAssertEqual(after.liveStep, before.liveStep, "Open app opened a step")
+        XCTAssertEqual(after.command, before.command, "Open app sent a command")
     }
 
     /// DI-X-KEYS, DI-X-ALL-TEXT / BLANK, DI-X-INLINE, DI-X-CHARGING in the expanded island; the
@@ -205,6 +229,8 @@ final class CpLiveTapsTests: XCTestCase {
         XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: status)], timeout: 15)
         let words = status.label.split(separator: " ").map(String.init)
         func value(_ key: String) -> String { words.firstIndex(of: key).flatMap { words.indices.contains($0 + 1) ? words[$0 + 1] : nil } ?? "?" }
+        // A word that never came, or a store that can't be read: two of them are equal and prove nothing.
+        for word in ["liveBlank", "liveStep", "command"] where value(word) == "?" { XCTFail("the proof's '\(word)' can't be read: nothing was measured") }
         app.terminate()
         return (Int(value("liveBlank")) ?? -1, value("liveStep"), value("command"))
     }

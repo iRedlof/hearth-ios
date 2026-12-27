@@ -16,7 +16,7 @@ final class CpCardLiveFootprintTests: XCTestCase {
     }
 
     func testTheLiveActivityDrawsWhileItIsSampled() {
-        Render.launch(["-cpLiveStart", "offer"], appearance: .dark, demoHouse: false)
+        Render.launch(["-cpLiveStart", "offer", "-cpLiveFixtureOrigin"], appearance: .dark, demoHouse: false)
         Render.settle(4)
         XCUIDevice.shared.press(.home)
         Render.settle(2)

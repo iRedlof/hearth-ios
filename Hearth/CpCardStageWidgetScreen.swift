@@ -37,7 +37,11 @@ struct CpCardStageWidgetScreen: View {
         guard stageID != "turns" else {
             // And what else a tap could have done: the blank taps, an open step, the last command.
             let step = CpPendingConfirmStore.load(.widget)?.kind.rawValue ?? "none"
-            let command = CpBrainCommands.latestFeedback()?.requestId ?? "none"
+            // Signed out there is no brain feedback to read: a key that acts leaves the phone's last action instead.
+            let brain = CpBrainCommands.latestFeedback()?.requestId ?? "none"
+            let command = (try? CpSessionStore.repository().store.snapshot()).map { store in
+                brain + "/" + (store.lastAction.map { "\($0.action.replacingOccurrences(of: " ", with: "-"))@\($0.at.timeIntervalSince1970)" } ?? "none")
+            } ?? "?"
             let liveStep = CpPendingConfirmStore.load(.liveActivity)?.kind.rawValue ?? "none"
             return "cp-card-widget-stage turns \(RefreshTurnsStore.turns(kind: CpWidgetRefreshIntent.kind)) "
                 + "blank \(CpWidgetBlankTapStore.count) step \(step) command \(command) "
