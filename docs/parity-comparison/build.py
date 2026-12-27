@@ -38,28 +38,8 @@ WIDGETS = [
         ("offline", "Offline — last-known state greyed, “Can’t reach Home Assistant”"),
         ("setup", "Set up — not yet connected"),
     ]),
-    ("Car", "car", "at parity", "b-parity", [
-        ("parked", "Parked — mint rail, Unplugged, sentry chip"),
-        ("charging", "Charging — blue rail, “Full by …” ETA + charge bar"),
-        ("complete", "Charged — charge complete at 80%"),
-        ("sentry", "Sentry on — red sentry indicator"),
-        ("low_battery", "Low battery — yellow rail, 18%"),
-        ("open", "Trunk open — warn tone, door/trunk open"),
-        ("tires", "Tire warning — “Check tires”, low psi highlighted"),
-        ("unlocked_away", "Unlocked & away — red rail, lock warning"),
-        ("offline", "Offline — last-known reading greyed"),
-    ]),
     ("ChargePoint", "chargepoint", "near parity", "b-near", [
-        ("available", "Available — plugs-free hero + per-level floors (P2–P6) + Join"),
-        ("waiting", "In line — “#3”, floors at 0 free, Leave"),
-        ("offer", "Offer — countdown-clock hero + “go to level”, Accept / Snooze"),
-        ("held", "Held — plug-in countdown, Start / Snooze"),
-        ("snoozed", "Snoozed — back-in-line countdown, floor levels, Rejoin / Leave"),
-        ("charging", "Charging — kWh added + kW, Stop"),
-        ("done", "Done / move your car — overstay countdown, Open ChargePoint"),
         ("signed_out", "Signed out — Sign in (ChargePoint’s own page)"),
-        ("no_location", "No location — “Set up”, choose a location"),
-        ("cant_join", "Session expired — silent re-auth, Sign in"),
     ]),
 ]
 
@@ -75,11 +55,6 @@ VERDICTS = {
         ("ok", "Buttons ported from iOS: flat chips — a bright “Disarm” primary pill and dark Arm home / Arm away chips. Arm away now uses a <b>plain shield</b> (no inner lock), matching iOS."),
         ("ok", "The Front Door row is now a flat row (icon + name / status / since on their own lines) — iOS’s clean look, and the “since …” no longer clips on iOS."),
         ("min", "The unconfigured <code>setup</code> card differs in copy: Android “Set up the alarm in Settings”, iOS same."),
-    ],
-    "Car": [
-        ("ok", "<b>Sentry moved onto the charge line</b> (right-aligned, next to Unplugged / charge ETA) on both, freeing the top row so the car photo is larger — matching iOS."),
-        ("ok", "Rail, big battery %, range, charge bar, and the facts (lock / doors / cabin / outside / tires) line up on both."),
-        ("min", "The Android emulator renders “Tesla unavailable” (no Tesla app installed on it); a real device shows “Open Tesla”, as iOS does."),
     ],
     "ChargePoint": [
         ("ok", "iOS now matches Android’s idle card: the big plug-count hero + “of 86 plugs / N in use / N offline”, the refresh + “Checked” stamp, all five floor levels (P2–P6), and <b>Join + Open</b> buttons — all ported from Android."),
@@ -174,11 +149,11 @@ def build() -> None:
     out.append('<title>Hearth — iOS ↔ Android widget parity (all states)</title>')
     out.append(f'<style>{CSS}</style></head><body>')
     out.append('<header><h1>Hearth — iOS ↔ Android widget parity</h1>')
-    out.append(f'<div class="sub">Every core state of all four Beacon widgets, rendered on <b>both</b> platforms from the same sample data. '
+    out.append(f'<div class="sub">Core states of the Beacon widgets, rendered on <b>both</b> platforms from the same sample data. '
                f'Left: <b>Android</b> (<code>BeaconPreviewActivity</code> fixtures, 360×222dp, cropped to the card). '
                f'Right: <b>iOS</b> (<code>HearthRenderTests</code> ImageRenderer, systemMedium 374×174pt). '
                f'The shapes differ by platform on purpose: Android 4×2 ≈ 1.62:1, iOS <code>systemMedium</code> ≈ 2.15:1 — a fixed family size, not a choice. '
-               f'{total} states across 4 widgets.</div>')
+               f'{total} states across {len(WIDGETS)} widgets.</div>')
     out.append('<div class="legend"><span><b>✓</b> at parity</span><span><b>~</b> minor (copy/styling)</span><span><b>✗</b> real gap</span></div></header>')
 
     for name, slug, badge_text, badge_cls, states in WIDGETS:

@@ -11,21 +11,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # (id, title, state-for-renders, description, [(value, label)])
 DISCREPANCIES = [
-    ("cp-labels", "ChargePoint — button labels", "chargepoint-available",
-     "Android uses long labels (“Stop charging”, “Open ChargePoint”, “Join waitlist”, “Start charge”, “Rejoin now”); iOS uses short ones (“Stop”, “Open”, “Join”, “Start”, “Rejoin”).",
-     [("ios", "Short labels (iOS)"), ("android", "Long labels (Android)"), ("keep", "Keep each as-is")]),
-    ("cp-charging-open", "ChargePoint — charging: second “Open” button", "chargepoint-charging",
-     "Android shows “Stop charging” + “Open”; iOS shows only “Stop”.",
-     [("ios", "Stop only (iOS)"), ("android", "Stop + Open (Android)")]),
-    ("cp-charging-stats", "ChargePoint — charging: session stats", "chargepoint-charging",
-     "Android shows Est. distance / Time elapsed / Charger in the right panel; iOS shows nothing there.",
-     [("ios", "Hide them (iOS)"), ("android", "Show the stats (Android)")]),
-    ("cp-held-leave", "ChargePoint — held: third “Leave” button", "chargepoint-held",
-     "Android has Start + Snooze + Leave; iOS has Start + Snooze.",
-     [("ios", "Start + Snooze (iOS)"), ("android", "+ Leave (Android)")]),
-    ("cp-timed-detail", "ChargePoint — timed-state detail lines", "chargepoint-offer",
-     "In offer/held/snoozed/done, Android adds extra lines (“to accept”, “1 snooze left”, “Back in line at…”, the state word as its own line); iOS is minimal (clock + one word + “respond by…”).",
-     [("ios", "Minimal (iOS)"), ("android", "Verbose (Android)"), ("keep", "Keep each")]),
     ("th-off", "Thermostat — Off-state message", "thermostat-off",
      "Android shows an “Off / Choose a mode to turn on” message box; iOS shows nothing in the middle.",
      [("ios", "No message (iOS)"), ("android", "Show message (Android)")]),

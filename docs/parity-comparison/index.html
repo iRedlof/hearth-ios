@@ -68,7 +68,7 @@
   .fbdel { background:none; border:0; color:#888; cursor:pointer; font-size:15px; line-height:1; }
 </style></head><body>
 <header><h1>Hearth — iOS ↔ Android widget parity</h1>
-<div class="sub">Every core state of all four Beacon widgets, rendered on <b>both</b> platforms from the same sample data. Left: <b>Android</b> (<code>BeaconPreviewActivity</code> fixtures, 360×222dp, cropped to the card). Right: <b>iOS</b> (<code>HearthRenderTests</code> ImageRenderer, systemMedium 374×174pt). The shapes differ by platform on purpose: Android 4×2 ≈ 1.62:1, iOS <code>systemMedium</code> ≈ 2.15:1 — a fixed family size, not a choice. 38 states across 4 widgets.</div>
+<div class="sub">Core states of the Beacon widgets, rendered on <b>both</b> platforms from the same sample data. Left: <b>Android</b> (<code>BeaconPreviewActivity</code> fixtures, 360×222dp, cropped to the card). Right: <b>iOS</b> (<code>HearthRenderTests</code> ImageRenderer, systemMedium 374×174pt). The shapes differ by platform on purpose: Android 4×2 ≈ 1.62:1, iOS <code>systemMedium</code> ≈ 2.15:1 — a fixed family size, not a choice. 20 states across 3 widgets.</div>
 <div class="legend"><span><b>✓</b> at parity</span><span><b>~</b> minor (copy/styling)</span><span><b>✗</b> real gap</span></div></header>
 <section>
 <div class="whead"><h2>Thermostat</h2><span class="badge b-parity">at parity</span><span class="count">9 states</span></div>
@@ -204,70 +204,7 @@
 </div></div>
 </div></section>
 <section>
-<div class="whead"><h2>Car</h2><span class="badge b-parity">at parity</span><span class="count">9 states</span></div>
-<div class="verdict"><ul>
-<li class="ok"><b>Sentry moved onto the charge line</b> (right-aligned, next to Unplugged / charge ETA) on both, freeing the top row so the car photo is larger — matching iOS.</li>
-<li class="ok">Rail, big battery %, range, charge bar, and the facts (lock / doors / cabin / outside / tires) line up on both.</li>
-<li class="min">The Android emulator renders “Tesla unavailable” (no Tesla app installed on it); a real device shows “Open Tesla”, as iOS does.</li>
-</ul></div>
-<div class="states">
-<div class="state">
-<div class="slabel"><span class="sid">parked</span>Parked — mint rail, Unplugged, sentry chip</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="parked" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-parked.png" alt="android parked"></div>
-<div class="pane render" data-widget="car" data-state="parked" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-parked.png" alt="ios parked"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">charging</span>Charging — blue rail, “Full by …” ETA + charge bar</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="charging" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-charging.png" alt="android charging"></div>
-<div class="pane render" data-widget="car" data-state="charging" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-charging.png" alt="ios charging"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">complete</span>Charged — charge complete at 80%</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="complete" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-complete.png" alt="android complete"></div>
-<div class="pane render" data-widget="car" data-state="complete" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-complete.png" alt="ios complete"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">sentry</span>Sentry on — red sentry indicator</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="sentry" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-sentry.png" alt="android sentry"></div>
-<div class="pane render" data-widget="car" data-state="sentry" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-sentry.png" alt="ios sentry"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">low_battery</span>Low battery — yellow rail, 18%</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="low_battery" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-low_battery.png" alt="android low_battery"></div>
-<div class="pane render" data-widget="car" data-state="low_battery" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-low_battery.png" alt="ios low_battery"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">open</span>Trunk open — warn tone, door/trunk open</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="open" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-open.png" alt="android open"></div>
-<div class="pane render" data-widget="car" data-state="open" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-open.png" alt="ios open"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">tires</span>Tire warning — “Check tires”, low psi highlighted</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="tires" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-tires.png" alt="android tires"></div>
-<div class="pane render" data-widget="car" data-state="tires" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-tires.png" alt="ios tires"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">unlocked_away</span>Unlocked & away — red rail, lock warning</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="unlocked_away" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-unlocked_away.png" alt="android unlocked_away"></div>
-<div class="pane render" data-widget="car" data-state="unlocked_away" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-unlocked_away.png" alt="ios unlocked_away"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">offline</span>Offline — last-known reading greyed</div>
-<div class="cols">
-<div class="pane render" data-widget="car" data-state="offline" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/car-offline.png" alt="android offline"></div>
-<div class="pane render" data-widget="car" data-state="offline" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/car-offline.png" alt="ios offline"></div>
-</div></div>
-</div></section>
-<section>
-<div class="whead"><h2>ChargePoint</h2><span class="badge b-near">near parity</span><span class="count">10 states</span></div>
+<div class="whead"><h2>ChargePoint</h2><span class="badge b-near">near parity</span><span class="count">1 states</span></div>
 <div class="verdict"><ul>
 <li class="ok">iOS now matches Android’s idle card: the big plug-count hero + “of 86 plugs / N in use / N offline”, the refresh + “Checked” stamp, all five floor levels (P2–P6), and <b>Join + Open</b> buttons — all ported from Android.</li>
 <li class="ok">Timed states lead with the countdown-clock hero + “go to level”; the Accept / Snooze / Start / Leave / Rejoin keys match.</li>
@@ -275,64 +212,10 @@
 </ul></div>
 <div class="states">
 <div class="state">
-<div class="slabel"><span class="sid">available</span>Available — plugs-free hero + per-level floors (P2–P6) + Join</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="available" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-available.png" alt="android available"></div>
-<div class="pane render" data-widget="chargepoint" data-state="available" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-available.png" alt="ios available"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">waiting</span>In line — “#3”, floors at 0 free, Leave</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="waiting" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-waiting.png" alt="android waiting"></div>
-<div class="pane render" data-widget="chargepoint" data-state="waiting" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-waiting.png" alt="ios waiting"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">offer</span>Offer — countdown-clock hero + “go to level”, Accept / Snooze</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="offer" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-offer.png" alt="android offer"></div>
-<div class="pane render" data-widget="chargepoint" data-state="offer" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-offer.png" alt="ios offer"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">held</span>Held — plug-in countdown, Start / Snooze</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="held" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-held.png" alt="android held"></div>
-<div class="pane render" data-widget="chargepoint" data-state="held" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-held.png" alt="ios held"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">snoozed</span>Snoozed — back-in-line countdown, floor levels, Rejoin / Leave</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="snoozed" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-snoozed.png" alt="android snoozed"></div>
-<div class="pane render" data-widget="chargepoint" data-state="snoozed" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-snoozed.png" alt="ios snoozed"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">charging</span>Charging — kWh added + kW, Stop</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="charging" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-charging.png" alt="android charging"></div>
-<div class="pane render" data-widget="chargepoint" data-state="charging" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-charging.png" alt="ios charging"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">done</span>Done / move your car — overstay countdown, Open ChargePoint</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="done" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-done.png" alt="android done"></div>
-<div class="pane render" data-widget="chargepoint" data-state="done" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-done.png" alt="ios done"></div>
-</div></div>
-<div class="state">
 <div class="slabel"><span class="sid">signed_out</span>Signed out — Sign in (ChargePoint’s own page)</div>
 <div class="cols">
 <div class="pane render" data-widget="chargepoint" data-state="signed_out" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-signed_out.png" alt="android signed_out"></div>
 <div class="pane render" data-widget="chargepoint" data-state="signed_out" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-signed_out.png" alt="ios signed_out"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">no_location</span>No location — “Set up”, choose a location</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="no_location" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-no_location.png" alt="android no_location"></div>
-<div class="pane render" data-widget="chargepoint" data-state="no_location" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-no_location.png" alt="ios no_location"></div>
-</div></div>
-<div class="state">
-<div class="slabel"><span class="sid">cant_join</span>Session expired — silent re-auth, Sign in</div>
-<div class="cols">
-<div class="pane render" data-widget="chargepoint" data-state="cant_join" data-platform="android"><div class="plabel">ANDROID</div><img loading="lazy" src="and/chargepoint-cant_join.png" alt="android cant_join"></div>
-<div class="pane render" data-widget="chargepoint" data-state="cant_join" data-platform="ios"><div class="plabel">iOS</div><img loading="lazy" src="ios/chargepoint-cant_join.png" alt="ios cant_join"></div>
 </div></div>
 </div></section>
 <footer>Generated by <code>docs/parity-comparison/build.py</code>. Non-layout platform walls remain on iOS: the system app-name label under Home-Screen widgets, and no continuous refresh-button animation — documented in <code>docs/PARITY-AUDIT.md</code>.</footer>
