@@ -224,14 +224,15 @@ struct CpCardView: View {
     /// The widget's ↻ (an allowed difference): read ChargePoint again now. It keeps the old
     /// header's states (`BeaconPanelHeader.freshness`): dimmed while a command of the card's own
     /// runs, the amber dot when the last check failed, and iOS's own waiting look from the tap
-    /// until the fresh reading lands (`invalidatableContent`).
+    /// until the fresh reading lands (`invalidatableContent`). That look stays on the arrow, inside
+    /// the label: WidgetKit keeps no control for a label whose outermost modifier it is.
     private var refresh: some View {
         Button(intent: CpWidgetRefreshIntent()) {
             Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold))
                 .foregroundStyle(surfaceInk.opacity(card.freshness.checking ? PanelMetrics.reloadInFlightOpacity : 1))
+                .invalidatableContent()
                 .frame(width: CpCardFit.refreshSize, height: CpCardFit.refreshSize)
                 .background(surfaceInk.opacity(0.14), in: Circle())
-                .invalidatableContent()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Check again")
