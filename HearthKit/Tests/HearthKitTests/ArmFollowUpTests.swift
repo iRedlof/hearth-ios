@@ -5,7 +5,7 @@ import Testing
 
 /// What #333's review left for right after it: an old line that came back, a damaged check, Safety alerts
 /// switched off, and a first Arm answered 401 that is read three times.
-@Suite("Arm: after the retry (QA-213 follow-up)")
+@Suite("Arm: after its failure (QA-213 follow-up)")
 struct ArmFollowUpTests {
     private static let panel = "alarm_control_panel.home"
     private static let now = Date(timeIntervalSince1970: 1_790_000_000)
@@ -93,7 +93,7 @@ struct ArmFollowUpTests {
                           remove: { seen.add("removed") }, enabled: on, failed: { _ in seen.add("error") })
     }
 
-    @Test("Switched off: the Arm's alert goes, its retry sends nothing more, and one already showing stays")
+    @Test("Switched off: the Arm's alert goes, and one already showing stays")
     func switchedOff() async throws {
         let house = House(), arm = try house.tap("armHome"), seen = Seen()
         #expect(await Self.notifier(seen, on: { true }).begin(arm, sent: true, scope: "home", store: house.store, now: Self.now))
@@ -101,7 +101,6 @@ struct ArmFollowUpTests {
         off.switchedOff(scope: "home", store: house.store)
         #expect(seen.lines == ["scheduled", "cancelled"])
         #expect(try house.store.snapshot().armCheck == nil)
-        #expect(try house.store.armCheckLeaves(operationID: arm.id) == nil)
         await off.settle(Self.reading("disarmed", at: 400), scope: "home", store: house.store, now: Self.now + 400)
         #expect(seen.lines == ["scheduled", "cancelled"])
     }
@@ -133,13 +132,13 @@ struct ArmFollowUpTests {
         #expect(shared.contains("await GoodnightShared.disarmSuperseded()\n            await HouseNotify.cancelAll(where: goesWithSafetyAlerts)"))
     }
 
-    /// The garage has no retry, and a Lock's retry can send more than once.
-    @Test("The Safety alerts page promises a retry for locks and the alarm only")
+    /// The garage has no retry, a Lock's can send more than once, and the alarm has none (QA-546).
+    @Test("The Safety alerts page promises a retry for locks only")
     func retryWords() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let page = try String(contentsOf: root.appendingPathComponent("Hearth/Settings/SafetyAlertsPage.swift"), encoding: .utf8)
-        #expect(page.contains("HearthFootnote(\"For locks and the alarm, Hearth tries again before it tells you.\""))
+        #expect(page.contains("HearthFootnote(\"For locks, Hearth tries again before it tells you. For the alarm, it tells you without trying again.\""))
         #expect(page.components(separatedBy: "tries again").count == 2)
     }
 
@@ -269,15 +268,5 @@ struct ArmFollowUpTests {
         } catch { #expect((error as? HaError)?.message == "Didn't disarm", "\(error)") }
         #expect(read.lines.count == 4)   // one before, three after
         #expect(told.lines == ["reading", "401", "reading", "reading", "reading"])
-    }
-
-    @Test("The retry's own Arm answered 401, signed in or with a pasted token: never sent again", arguments: [
-        HaClientText.notSent, HaClientText.unavailable, HaClientText.signedOut, "Sign-in rejected: check the token",
-    ])
-    func retry401(_ message: String) async {
-        let sends = Seen()
-        let ending = await runArmSafetyRetry(entityID: Self.panel, action: "armHome", moved: false, maySend: { true }, read: { Self.reading("disarmed") },
-                                             send: { sends.add($0.service); throw HaError(message, code: 401) }, wait: {})
-        #expect(sends.lines == ["alarm_arm_home"] && ending == .notArmed)
     }
 }

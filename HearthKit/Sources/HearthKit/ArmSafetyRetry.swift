@@ -1,10 +1,10 @@
 import Foundation
 
-// Safety alerts' retry of an Arm that didn't arm (F-59, QA-213): at most one more send, then exactly
-// one ending. It has its own life: the card's step is already over when it runs, so it never asks
-// whether that step is still pending. An Arm that may have gone through is never sent again.
+// Safety alerts after an Arm that didn't arm (F-59, QA-213): readings, then exactly one ending. Nothing is sent: one tap
+// sends one Arm (QA-546). It has its own life: the card's step
+// is already over when it runs, so it never asks whether that step is still pending.
 
-/// How a requested Arm ended, as far as this retry can tell.
+/// How a requested Arm ended, as far as the readings can tell.
 public enum ArmRetryEnding: Equatable, Sendable {
     /// As asked.
     case armed
@@ -20,34 +20,26 @@ public enum ArmRetryEnding: Equatable, Sendable {
     case triggered
 }
 
-/// Reads until the Arm's ending is known, or `readings` reads have passed. Sends once more only when a
-/// fresh read offers the Arm, no read since the first send showed the panel moving (`moved`), and
-/// `maySend` allows it. A send that fails, for whatever reason, is never repeated.
-public func runArmSafetyRetry(entityID: String, action: String, moved: Bool, readings: Int = 10,
-                              maySend: @Sendable () -> Bool,
-                              read: @Sendable () async throws -> HaStateReading,
-                              send: @Sendable (AlarmCommand) async throws -> Void,
-                              wait: @Sendable () async throws -> Void) async -> ArmRetryEnding {
+/// After an Arm that didn't arm: reads until its ending is known, or `readings` reads have passed. It never sends: one tap
+/// sends one Arm (QA-546). `sent`: that Arm left the phone. Then a panel that reads off may still be slow, so it reads on,
+/// unless a reading showed it moving (`moved`) or the Arm isn't this one's to follow any more (`stillOurs`).
+public func readFailedArm(entityID: String, action: String, sent: Bool, moved: Bool, readings: Int = 10,
+                          stillOurs: @Sendable () -> Bool,
+                          read: @Sendable () async throws -> HaStateReading,
+                          wait: @Sendable () async throws -> Void) async -> ArmRetryEnding {
     guard let arm = AlarmAction(rawValue: action), arm.isArm else { return .unknown }
-    var moved = moved, sent = false, last = ArmRetryEnding.unknown
+    var moved = moved, last = ArmRetryEnding.unknown
     for number in 0...max(1, readings) {
         if number > 0 {
             do { try await wait() } catch { return .unknown }
         }
         guard !Task.isCancelled else { return .unknown }
-        let reading = try? await read()
-        last = armEnding(reading.flatMap { alarmObservation($0, entityID: entityID)?.state }, target: arm.target)
+        last = armEnding((try? await read()).flatMap { alarmObservation($0, entityID: entityID)?.state }, target: arm.target)
         switch last {
         case .armed, .otherMode, .triggered: return last
         case .stillArming: moved = true
         case .unknown: break
-        case .notArmed:
-            if sent { continue }   // the panel may need a moment
-            guard !moved, maySend(), !Task.isCancelled, let reading,
-                  let command = alarmCommand(reading, entityID: entityID, action: action) else { return .notArmed }
-            sent = true
-            // The readings after it decide, whatever the answer was.
-            try? await send(command)
+        case .notArmed: if !sent || moved || !stillOurs() { return .notArmed }
         }
     }
     return last
@@ -65,7 +57,7 @@ func armEnding(_ state: String?, target: String) -> ArmRetryEnding {
     }
 }
 
-/// Whether `state` shows an Arm that did something: from then on it is never sent again.
+/// Whether `state` shows an Arm that did something: off after that, it isn't slow but over.
 public func armMoved(_ state: String?) -> Bool {
     guard let state else { return false }
     return state == "arming" || state == "pending" || state == "triggered" || state.hasPrefix("armed_")
@@ -80,8 +72,8 @@ public struct ArmSafetyAlert: Equatable, Sendable {
 public enum ArmSafetyText {
     /// Handed to the system before anything is sent, so the ending is never silent if iOS stops Hearth.
     public static let cantConfirm = ArmSafetyAlert(title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
-    /// Longer than the retry can take: 11 reads 2 s apart and one send, each up to its 10 s timeout. And than the
-    /// first Arm's step, which is over 90 s after the tap.
+    /// Longer than the readings after a failed Arm can take: 11, 2 s apart, each up to its 10 s timeout. And than the
+    /// Arm's step, which is over 90 s after the tap.
     public static let cantConfirmAfter: TimeInterval = 150
     /// One id for every alert about the alarm not arming: a newer one replaces the older.
     public static let alertID = "safety-arm"
@@ -110,14 +102,9 @@ public enum ArmSafetyText {
     }
 }
 
-/// Whether the retry may still send for `operationID`: the same account and panel, no newer command, and its
-/// check still there (a Goodnight that arms takes it away).
-public func armRetryMaySend(_ context: HaStoreSnapshot?, scope: String, config: HaConfig, operationID: String,
-                            now: Date = .now) -> Bool {
-    guard let context, context.scope == scope, haSameConnection(context.config, config),
-          context.config?.entityId == config.entityId,
-          context.armCheck?.operationID == operationID,
-          let operation = context.alarmOperation, operation.id == operationID else { return false }
-    let age = now.timeIntervalSince(operation.startedAt)
-    return age >= -widgetDispatchSkewTolerance && age <= 90
+/// Whether the failed Arm `operationID` is still worth reading on for: the same account and panel, and its check still
+/// there. A newer Arm or Disarm takes that away, and so does a Goodnight that arms; a Lock or Unlock doesn't.
+public func armStillFollowed(_ context: HaStoreSnapshot?, scope: String, config: HaConfig, operationID: String) -> Bool {
+    guard let context, context.scope == scope, haSameConnection(context.config, config) else { return false }
+    return context.config?.entityId == config.entityId && context.armCheck?.operationID == operationID
 }

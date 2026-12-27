@@ -159,11 +159,19 @@ struct ArmWordsClearTests {
     func readsAgain() throws {
         let house = House(), arm = try house.arm()
         try house.sees("arming", at: 21, arm, #","exit_delay":60"#)
-        #expect(alarmProgressTimeline(try house.store.snapshot(), now: Self.now + 22).reloadAt == nil)   // the step still runs
+        // The step still runs: one read, in case iOS cut it off (QA-258), not yet the exit delay's own at 111.
+        #expect(alarmProgressTimeline(try house.store.snapshot(), now: Self.now + 22) == AlarmProgressTimeline(redraws: [], reloadAt: Self.now + 96))
         try house.fails(arm)
         #expect(alarmProgressTimeline(try house.store.snapshot(), now: Self.now + 22).reloadAt == Self.now + 21 + 90)
         try house.reads("disarmed", at: 112)
         #expect(alarmProgressTimeline(try house.store.snapshot(), now: Self.now + 113).reloadAt == nil)
+        // iOS cut it off during a long exit delay: the read at 96 plans the next one for when that delay must be over.
+        let cut = House(), running = try cut.arm()
+        try cut.sees("arming", at: 21, running, #","exit_delay":180"#)
+        #expect(alarmProgressTimeline(try cut.store.snapshot(), now: Self.now + 22) == AlarmProgressTimeline(redraws: [], reloadAt: Self.now + 96))
+        _ = try cut.store.expireAlarmOperation(now: Self.now + 96)
+        try cut.reads("arming", at: 96, #","exit_delay":180},"last_changed":"\#(ISO8601DateFormatter().string(from: Self.now + 21))","y":{"z":0"#)
+        #expect(alarmProgressTimeline(try cut.store.snapshot(), now: Self.now + 96).reloadAt == Self.now + 21 + 210)
     }
 
     @Test("Another command's words stay: a failed Disarm's, and the front door's")
@@ -177,15 +185,15 @@ struct ArmWordsClearTests {
 
     // MARK: Safety alerts on
 
-    @Test("While its retry still runs the record stays, so the retry and its alert go on; the card doesn't say \"Didn't arm\"", arguments: ["arming", "armed_home"])
-    func retryRuns(_ state: String) throws {
+    @Test("While the readings after it still run the record stays, so they and its alert go on; the card doesn't say \"Didn't arm\"", arguments: ["arming", "armed_home"])
+    func readingsRun(_ state: String) throws {
         let house = House(), arm = try house.arm()
         #expect(try house.store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: true, now: Self.now + 21))
         try house.fails(arm)
         try house.reads(state, at: 30)
         let kept = try house.store.snapshot()
         #expect(kept.alarmOperation?.id == arm.id && kept.armCheck?.operationID == arm.id)
-        #expect(armRetryMaySend(kept, scope: "home", config: try #require(kept.config), operationID: arm.id, now: Self.now + 31))
+        #expect(armStillFollowed(kept, scope: "home", config: try #require(kept.config), operationID: arm.id))
         #expect(try house.words(at: 31) == nil)
     }
 

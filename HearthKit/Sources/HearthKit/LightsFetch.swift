@@ -14,13 +14,13 @@ public struct LightsSnapshot: Sendable, Equatable {
     public static let loading = LightsSnapshot(summary: lightsSummary([], now: .now), checkedAt: "", state: .loading)
 
     private static let sampleLights = [
-        Light(id: "light.kitchen", name: "Kitchen", on: true, percent: 80, since: nil, rgb: 0xFFFF_D27F),
-        Light(id: "light.living", name: "Living Room", on: true, percent: 45, since: nil, rgb: 0xFF7F_B0FF),
-        Light(id: "light.desk", name: "Desk Lamp", on: true, percent: 100, since: nil, rgb: nil),
-        Light(id: "light.porch", name: "Porch", on: false, percent: nil, since: nil, rgb: nil),
-        Light(id: "light.hall", name: "Hallway", on: false, percent: nil, since: nil, rgb: nil),
+        Light(id: "light.sample-kitchen", name: "Kitchen", on: true, percent: 80, since: nil, rgb: 0xFFFF_D27F),
+        Light(id: "light.sample-living", name: "Living Room", on: true, percent: 45, since: nil, rgb: 0xFF7F_B0FF),
+        Light(id: "light.sample-desk", name: "Desk Lamp", on: true, percent: 100, since: nil, rgb: nil),
+        Light(id: "light.sample-porch", name: "Porch", on: false, percent: nil, since: nil, rgb: nil),
+        Light(id: "light.sample-hall", name: "Hallway", on: false, percent: nil, since: nil, rgb: nil),
     ]
-    public static let sample = LightsSnapshot(summary: lightsSummary(sampleLights, now: Date(), pinned: ["light.porch"]),
+    public static let sample = LightsSnapshot(summary: lightsSummary(sampleLights, now: Date(), pinned: ["light.sample-porch"]),
                                               checkedAt: "9:41 AM", lights: sampleLights)
 }
 

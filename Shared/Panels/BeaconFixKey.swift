@@ -15,15 +15,22 @@ struct BeaconFixKey<Label: View>: View {
     /// The key's face for its words: Car's key (`BeaconPanelKey` with its arrow) unless a card draws
     /// its own (Car's readable summary keeps its 44 pt keys).
     let label: (String) -> Label
+    @Environment(\.drawsKeysOnly) private var drawsKeysOnly
 
     var body: some View {
-        if interactionsEnabled {
+        if drawsKeysOnly {
+            drawn
+        } else if interactionsEnabled {
             Button(intent: HaSetupIntent(reconnect: action.reconnect, kind: kind)) { label(action.label) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.spokenLabel(card: widgetCardName(kindID: kind)))
         } else {
-            label(action.label).accessibilityLabel(action.spokenLabel(card: widgetCardName(kindID: kind)))
+            drawn
         }
+    }
+
+    private var drawn: some View {
+        label(action.label).accessibilityLabel(action.spokenLabel(card: widgetCardName(kindID: kind)))
     }
 }
 

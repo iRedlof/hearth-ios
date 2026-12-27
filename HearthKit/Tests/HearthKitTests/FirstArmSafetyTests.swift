@@ -108,7 +108,7 @@ struct FirstArmSafetyTests {
         try house.send(arm)
         await house.read("arming", at: 5, changed: 2, #""exit_delay":180"#)
         #expect(house.phone.due == Self.now + 215)   // past the delay
-        // The retry that only reads on keeps that time.
+        // The readings after it keep that time.
         try house.fail(arm)
         #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
         #expect(house.phone.due == Self.now + 215)
@@ -221,14 +221,14 @@ struct FirstArmSafetyTests {
         }
     }
 
-    @Test("iOS takes the alert after the retry began or told its ending: still one")
+    @Test("iOS takes the alert after the readings began or told its ending: still one")
     func lateAfterTheRetry() async throws {
         let house = House(), arm = try house.tapAlone()
         try house.send(arm)
         #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
         try house.fail(arm)
         await house.first(arm, at: 26)
-        #expect(house.phone.due == Self.now + 175)            // the retry's own time
+        #expect(house.phone.due == Self.now + 175)            // the readings' own time
         house.phone.notifier.ended(.notArmed, arm, scope: "home", store: house.store)
         await house.first(arm, at: 60)
         #expect(house.phone.due == nil && house.phone.posts == 1)
@@ -240,20 +240,8 @@ struct FirstArmSafetyTests {
         #expect(other.phone.due == nil)
     }
 
-    @Test("Armed, read before the retry's Arm left, doesn't take its alert away")
-    func readBeforeTheRetrysSend() async throws {
-        let house = House(), arm = try await house.tap()
-        try house.send(arm)
-        #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
-        #expect(try house.store.armCheckLeaves(operationID: arm.id, now: Self.now + 30) != nil)
-        await house.read("armed_away", at: 28)
-        #expect(house.phone.due != nil)
-        await house.read("armed_away", at: 31)
-        #expect(house.phone.due == nil && house.phone.posts == 0)
-    }
-
-    @Test("The retry takes the same alert on, and the first Arm's ending no longer touches it")
-    func retryTakesOver() async throws {
+    @Test("The readings after it take the same alert on, and the first Arm's ending no longer touches it")
+    func readingsTakeOver() async throws {
         let house = House(), arm = try await house.tap()
         try house.send(arm)
         #expect(await house.phone.notifier.begin(arm, sent: true, scope: "home", store: house.store, now: Self.now + 25))
@@ -307,7 +295,7 @@ struct FirstArmSafetyTests {
         try house.send(arm)
     }
 
-    @Test("A Goodnight that arms meanwhile: the first Arm's failure starts no retry and no second alert")
+    @Test("A Goodnight that arms meanwhile: the first Arm's failure starts no readings and no second alert")
     func goodnight() async throws {
         let house = House(), arm = try await house.tap()
         try house.send(arm)
@@ -317,7 +305,7 @@ struct FirstArmSafetyTests {
         #expect(try house.store.snapshot().armCheck == nil)
     }
 
-    @Test("A reading showed it armed while the step still ran: its late failure starts no retry and no alert")
+    @Test("A reading showed it armed while the step still ran: its late failure starts no readings and no alert")
     func settledBeforeTheFailure() async throws {
         let house = House(), arm = try await house.tap()
         try house.send(arm)

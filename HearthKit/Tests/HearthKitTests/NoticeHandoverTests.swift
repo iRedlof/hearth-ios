@@ -87,8 +87,8 @@ struct NoticeHandoverTests {
         #expect(try store.snapshot().lockCheck?.operationID == lock.id)
     }
 
-    @Test("Denied: a failed Arm still gets its one retry")
-    func deniedRetry() async throws {
+    @Test("Denied: a failed Arm is still followed")
+    func deniedFollowing() async throws {
         let phone = Phone(), (store, arm) = try Self.begun("armAway", Self.panel)
         phone.denied = true
         let first = await phone.arm.first(arm, scope: "home", store: store, now: Self.now)
@@ -96,7 +96,7 @@ struct NoticeHandoverTests {
         #expect(try store.claimLockStepDispatch(expectedScope: "home", operationID: arm.id, now: Self.now + 1) == .claimed)
         _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check")
         #expect(await phone.arm.begin(arm, sent: true, scope: "home", store: store, first: first, now: Self.now + 25))
-        #expect(armRetryMaySend(try store.snapshot(), scope: "home", config: Self.config, operationID: arm.id, now: Self.now + 26))
+        #expect(armStillFollowed(try store.snapshot(), scope: "home", config: Self.config, operationID: arm.id))
         #expect(phone.taken == 0)
     }
 

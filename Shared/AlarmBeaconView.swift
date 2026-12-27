@@ -339,9 +339,8 @@ public struct AlarmBeaconView: View {
                     // While an action runs the other keys dim; the pressed one stays bright ("Working…").
                     let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
                     actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)
-                } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
-                          snap.operation?.action == action.rawValue {
-                    // Its send's delivery is unknown: Check again re-reads only, never a second send.
+                } else if snap.operation?.onlyChecks == true, snap.operation?.action == action.rawValue {
+                    // Its send's delivery is unknown, or it never left: Check again re-reads only, never a second send.
                     GrownKey(intent: WidgetRefreshIntent(Self.kind, in: .panel)) { actionLabel(action) }
                 } else if action.needsConfirm {
                     GrownKey(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }

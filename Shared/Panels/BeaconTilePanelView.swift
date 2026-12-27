@@ -29,6 +29,7 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
     @Environment(\.panelSize) private var panelSize
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.drawsKeysOnly) private var drawsKeysOnly
 
     private var look: BeaconLook { beaconLook(cardStyle) }
     private var growth: CGFloat { panelSize.growth }
@@ -183,7 +184,9 @@ struct BeaconTilePanelView<Intent: AppIntent>: View {
                                     shape: shape, look: look)
         // A tile that takes no tap (it waits, or is unavailable) lies under the widget's own catcher, as a waiting Lights
         // tile does: iOS gave a tap on that one to the tile beside it. VoiceOver reads the tile, never the catcher.
-        if planned.tile.live, !waits {
+        if drawsKeysOnly {
+            label
+        } else if planned.tile.live, !waits {
             Button(intent: intent(planned.tile)) { label }.buttonStyle(.plain)
         } else {
             label.overlay { WidgetTapCatcher(kind: kind) }

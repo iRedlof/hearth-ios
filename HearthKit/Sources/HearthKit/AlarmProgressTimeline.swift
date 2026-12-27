@@ -13,6 +13,7 @@ public struct AlarmProgressTimeline: Equatable, Sendable {
     /// expected time (a phone may not keep the extension's own wait running after the intent
     /// returns, so this read is what closes the step there), then just after its deadline plus
     /// the store's grace, so a step nothing settled is ended once. At most two reads per step.
+    /// An Arm or Disarm that still runs: one read 96 s after its tap (QA-258).
     public let reloadAt: Date?
 }
 
@@ -21,6 +22,11 @@ func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
     let expected = progress.startedAt.addingTimeInterval(progress.action.timing.expected + 1)
     return now < expected ? expected : progress.deadline.addingTimeInterval(widgetStepExpiryGrace + 1)
 }
+
+/// An Arm or Disarm has no step. If iOS ends the process that runs it, this read, after the store's 90 s limit, ends
+/// the command and reads every door again (QA-258). It never sends anything. 96: a Disarm's "still on" counts from
+/// 95 s (QA-224), so one read does for both.
+private let alarmBackupReadAfter: TimeInterval = 96
 
 public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
     var dates: [Date] = []
@@ -53,6 +59,10 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
     // A failed Arm that still arms: one read once its exit delay must be over says how it ended.
     if let arm = context.alarmOperation, let until = armArmingUntil(arm, reading: context.readings[arm.entityID]), until > now {
         reload = min(reload ?? until, until)
+    }
+    if let alarm = context.alarmOperation, alarm.pending, alarm.stepAction == nil {
+        let backup = alarm.startedAt.addingTimeInterval(alarmBackupReadAfter)
+        if backup > now { reload = min(reload ?? backup, backup) }
     }
     // An Arm's or a Lock's owed alert: one read shortly before it is due may settle it first.
     for at in [context.armCheck?.readAt, context.lockCheck?.readAt].compactMap({ $0 }) where at > now { reload = min(reload ?? at, at) }

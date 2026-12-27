@@ -160,7 +160,7 @@ struct LastLookTests {
     /// Renewing the sign-in can take a while, so every send of the cards' alarm, lock and garage steps, and each of
     /// their retries, asks once more as its request leaves: still the chosen device, and still in time. Goodnight's own
     /// sends aren't among these.
-    @Test(arguments: [("AlarmActionRuntime", ["isAuthorized: { guard isCurrent(), clock.inTime(id: operation.id) else { return false }", "isAuthorized: allowed)"]),
+    @Test(arguments: [("AlarmActionRuntime", ["isAuthorized: { guard isCurrent(), clock.inTime(id: operation.id) else { return false }"]),
                       ("LockStepRuntime", ["isAuthorized: { isCurrent() && clock.inTime(id: ",
                                            "isAuthorized: { stillOurs() && HouseFeaturesStore.safetyEnabled && attempt.inTime(id: "]),
                       ("DoorActionIntent", ["isAuthorized: { isCurrent() && clock.inTime(id: "])])
@@ -170,14 +170,6 @@ struct LastLookTests {
         for (send, check) in zip(sends, checks) {
             #expect(send.prefix(400).contains(check))
         }
-    }
-
-    /// The Arm retry's `allowed` comes from `sendArmRetry`, which asks both of these (`ArmNewerCommandTests`).
-    @Test func theArmRetryIsAskedWithItsOwnChecks() throws {
-        let text = Self.oneLine(try Self.source("AlarmActionRuntime"))
-        #expect(text.contains("let maySend: @Sendable () -> Bool = { armRetryMaySend(HaConfigStore.context(), "))
-        #expect(text.contains("try await sendArmRetry(operation, target: command.target, store: store, maySend: maySend, inTime: { attempt.inTime(id: id) }, "))
-        #expect(text.components(separatedBy: "{ allowed in").count == 2)
     }
 
     private static func oneLine(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }

@@ -78,7 +78,7 @@ struct SafetyAlertsPage: View {
     }
 
     private var retryDescriptionSection: some View {
-        HearthFootnote("For locks and the alarm, Hearth tries again before it tells you.", icon: "arrow.clockwise")
+        HearthFootnote("For locks, Hearth tries again before it tells you. For the alarm, it tells you without trying again.", icon: "arrow.clockwise")
     }
 
     // MARK: - Helpers

@@ -57,6 +57,36 @@ struct CpLiveTapTargetsTests {
         }
     }
 
+    /// QA-520: ChargePoint names a session but no waitlist entry (left out, or gone), so the brain names no target.
+    @Test("Charging with no origin draws Open app, never a Stop that does nothing", arguments: ["CHARGING", nil])
+    func noOriginNeverDrawsADeadStop(_ status: String?) throws {
+        let state = S.state(status, charging: S.session)
+        let keys = try Self.live(state, origin: "").keys
+        #expect(keys.map(\.title) == [cpOpenAppKeyLabel])
+        #expect(keys.map(\.action) == [.openApp])
+    }
+
+    @Test("With no origin only Stop gives way to Open app: every other stage keeps its keys (QA-520)",
+          arguments: ["ACCEPT_PENDING", "PASS", "CHARGING_FAULT"])
+    func onlyStopGivesWay(_ status: String) throws {
+        let without = try Self.live(S.state(status), origin: "").keys.map(\.title)
+        #expect(without == (try Self.live(S.state(status)).keys.map(\.title)))
+        #expect(!without.contains(cpOpenAppKeyLabel))
+    }
+
+    @Test("Charging with an origin keeps Stop, and the widget keeps its own with or without one (QA-520)",
+          arguments: ["CHARGING", nil])
+    func stopStaysElsewhere(_ status: String?) throws {
+        let state = S.state(status, charging: S.session)
+        let live = try Self.live(state).keys
+        #expect(live.map(\.title) == ["Stop"])
+        #expect(live.map(\.action) == [.liveAsk(.stop, origin: Self.origin)])
+        for origin in [CpWidgetTapTargetsTests.origin, ""] {
+            let widget = try #require(CpWidgetTapTargetsTests.widget(state, origin: origin))
+            #expect(widget.keys.map(\.title) == ["Stop"], "the widget, origin \"\(origin)\"")
+        }
+    }
+
     @Test("No Live Activity key opens Hearth: every key asks, acts, opens ChargePoint or the Brain page",
           arguments: CpLiveIslandKeysTests.states.indices)
     func noKeyOpensHearth(_ index: Int) throws {

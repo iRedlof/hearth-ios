@@ -103,8 +103,11 @@ struct WidgetNoOpenSourceTests {
         }
         // A waiting tile is no key (a catcher over a key's label would take its tap), so the timeline ends its wait.
         #expect(try Self.source("Shared/Panels/LightsPagedPanelView.swift").contains("if tile.tile.live && !tile.pending {"))
-        #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("lightsRedrawDates(remaining: result.remaining, after: now)"))
-        #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("size: size, readAt: now, now: date).panel)"),
+        #expect(try Self.source("HearthWidgets/HearthWidgetBundle.swift").contains("result.drawings.map { LightsEntry(date: $0.date, panel: $0.panel) }"))
+        let drawings = try Self.source("HearthKit/Sources/HearthKit/LightsOrderHold.swift")
+        #expect(drawings.contains("lightsDrawDates(page: result.page, remaining: result.remaining, after: now)"))
+        #expect(drawings.contains("Set(lightsRedrawDates(remaining: remaining, after: now)"))
+        #expect(drawings.contains("size: size, readAt: now, now: date).panel"),
                 "the entry drawn ahead knows when its lights were read")
     }
 

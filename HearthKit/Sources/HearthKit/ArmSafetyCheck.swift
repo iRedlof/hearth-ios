@@ -1,7 +1,7 @@
 import Foundation
 
 /// The one alert an Arm still owes (F-106x, QA-213, QA-233), kept for every process of Hearth's. "Couldn't
-/// confirm the alarm armed" is with the system before the first send; the step, its retry or any later good
+/// confirm the alarm armed" is with the system before the first send; the step, the readings after it or any later good
 /// reading decides it instead. Whoever takes this record away tells the ending, so it is told once.
 public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     /// After the panel's own exit delay.
@@ -12,28 +12,28 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     public let operationID: String
     public let entityID: String
     public let action: String
-    /// When the first Arm was tapped, or its retry began: only later readings count.
+    /// When the first Arm was tapped, or the readings after its failure began: only later readings count.
     public let startedAt: Date
     public private(set) var noticeAt: Date
     private var delayKnown = false
-    /// The retry has ended, so nothing more will be sent.
+    /// Those readings are over. (The saved record has it under this name.)
     var retryOver = false
     /// An Arm of this tap left the phone. One that never did is "wasn't sent", never "won't arm".
     private(set) var sent: Bool
-    /// The first Arm's: no retry has begun. Only readings from after its send count.
+    /// Its step still runs. Only readings from after its send count.
     private(set) var first: Bool?
     private var sentAt: Date?
-    /// The latest Arm of this tap left at this time.
+    /// The Arm left at this time.
     private var lastSentAt: Date?
 
-    /// The first Arm's, before it is sent.
+    /// Before the Arm is sent.
     init(first operation: AlarmOperation, now: Date) {
         self.init(operation, sent: operation.dispatchedAt != nil, after: nil, now: now)
         first = true
         sentAt = operation.dispatchedAt
     }
 
-    /// The retry's. `earlier`: the first Arm's, whose alert this one moves, never to an earlier time.
+    /// After it failed. `earlier`: the one from before, whose alert this one moves, never to an earlier time.
     init(_ operation: AlarmOperation, sent: Bool, after earlier: ArmSafetyCheck?, now: Date) {
         self.sent = sent
         operationID = operation.id; entityID = operation.entityID; action = operation.action
@@ -57,12 +57,6 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
         }
     }
 
-    /// It didn't leave after all (`leaves`): what was sent is as `before` it.
-    mutating func stays(as before: ArmSafetyCheck) {
-        sent = before.sent
-        lastSentAt = before.lastSentAt
-    }
-
     /// When the Alarm widget should read, to settle it before its alert.
     var readAt: Date { noticeAt.addingTimeInterval(5 - Self.slack) }
 
@@ -72,7 +66,7 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
     mutating func settle(_ reading: HaStateReading, now: Date) -> ArmCheckResult {
         // Never sent, and past its alert: nothing will be now, so someone else armed it.
         let neverSent = first == true && sentAt == nil
-        let since = first == true ? sentAt ?? noticeAt : max(startedAt, lastSentAt ?? startedAt)   // the retry's own send
+        let since = first == true ? sentAt ?? noticeAt : max(startedAt, lastSentAt ?? startedAt)
         guard reading.checkedAt > since, reading.checkedAt <= now.addingTimeInterval(widgetDispatchSkewTolerance),
               let target = AlarmAction(rawValue: action)?.target,
               let panel = alarmObservation(reading, entityID: entityID) else { return .waiting }
@@ -90,8 +84,8 @@ public struct ArmSafetyCheck: Codable, Equatable, Sendable {
             noticeAt = due
             return .postponed(due)
         case .notArmed, .otherMode:
-            // By when it was read, never by the time now: a kept reading may be from before the panel answered. The
-            // retry may still send. And a change after the alert was due may be someone's own.
+            // By when it was read, never by the time now: a kept reading may be from before the panel answered. It
+            // may still be slow. And a change after the alert was due may be someone's own.
             guard retryOver || reading.checkedAt >= startedAt.addingTimeInterval(ArmSafetyText.cantConfirmAfter),
                   lastSentAt.map({ reading.checkedAt >= $0.addingTimeInterval(LockSafetyText.failedAfter) }) ?? true,
                   panel.lastChanged ?? reading.checkedAt <= noticeAt else { return .waiting }
@@ -170,7 +164,7 @@ extension HaStateStore {
         }.value
     }
 
-    /// The first Arm ended. The check: this caller's to tell, with how. nil: gone, the retry's, or it waits for a
+    /// The first Arm ended. The check: this caller's to tell, with how. nil: gone, the readings' after it, or it waits for a
     /// later reading.
     func endFirstArmCheck(expectedScope: String, operationID: String, _ ending: FirstArmEnding, now: Date = .now) throws -> ArmSafetyCheck? {
         try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
@@ -195,36 +189,7 @@ extension HaStateStore {
         }.value
     }
 
-    /// The retry is about to send again: the new due time, if that is later.
-    public func armCheckSends(expectedScope: String, operationID: String, now: Date = .now) throws -> Date? {
-        try transactCommands { state -> (changed: Bool, value: Date?) in
-            guard state.scope == expectedScope, let before = state.armCheck, before.operationID == operationID else { return (false, nil) }
-            var check = before
-            check.sends(now: now)
-            state.armCheck = check
-            return check == before ? (false, nil) : (true, check.noticeAt)
-        }.value
-    }
-
-    /// Right before the retry's Arm leaves: the check as it was. nil: it is gone, so the Arm may not.
-    func armCheckLeaves(operationID: String, now: Date = .now) throws -> ArmSafetyCheck? {
-        try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
-            guard let before = state.armCheck, before.operationID == operationID else { return (false, nil) }
-            state.armCheck?.leaves(now: now)
-            return (true, before)
-        }.value
-    }
-
-    /// It didn't leave after all, as its time ran out right then (QA-395).
-    func armCheckStays(as before: ArmSafetyCheck) throws {
-        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.armCheck?.operationID == before.operationID else { return (false, false) }
-            state.armCheck?.stays(as: before)
-            return (true, true)
-        }
-    }
-
-    /// The retry ended without an answer: any later reading may give it. false: the check is gone.
+    /// The readings ended without an answer: any later reading may give it. false: the check is gone.
     @discardableResult
     public func armCheckRetryOver(expectedScope: String, operationID: String) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
@@ -234,7 +199,7 @@ extension HaStateStore {
         }.value
     }
 
-    /// The retry knows the ending. The check: it is this caller's to tell, once. nil: it is gone.
+    /// The readings gave the ending. The check: it is this caller's to tell, once. nil: it is gone.
     public func endArmCheck(expectedScope: String, operationID: String, armed: Bool, now: Date = .now) throws -> ArmSafetyCheck? {
         try transactCommands { state -> (changed: Bool, value: ArmSafetyCheck?) in
             guard state.scope == expectedScope, let check = state.armCheck, check.operationID == operationID else { return (false, nil) }

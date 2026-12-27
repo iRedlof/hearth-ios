@@ -37,7 +37,7 @@ struct ArmSafetyNotifierTests {
         let store = HaStateStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
                                  initialConfig: config, initialScope: "home")
 
-        /// An Arm that failed, with its alert scheduled and its retry still to run.
+        /// An Arm that failed, with its alert scheduled and the readings after it still to come.
         func failedArm(_ action: String = "armHome", sent: Bool = true) async throws -> AlarmOperation {
             let begun = try store.beginAlarmOperation(expectedScope: "home", expectedRevision: try store.snapshot().alarmRevision,
                                                       entityID: panel, action: action, now: now)
@@ -48,8 +48,8 @@ struct ArmSafetyNotifierTests {
             #expect(phone.due == now + 150)
             return arm
         }
-        func maySend(_ arm: AlarmOperation) throws -> Bool {
-            armRetryMaySend(try store.snapshot(), scope: "home", config: config, operationID: arm.id, now: now + 5)
+        func stillFollowed(_ arm: AlarmOperation) throws -> Bool {
+            armStillFollowed(try store.snapshot(), scope: "home", config: config, operationID: arm.id)
         }
         func save(_ change: (inout HaConfig) -> Void) throws {
             let before = try store.snapshot()
@@ -61,25 +61,25 @@ struct ArmSafetyNotifierTests {
 
     // MARK: Goodnight
 
-    @Test("A Goodnight that arms: the earlier Arm is never sent again and never alerts")
+    @Test("A Goodnight that arms: the earlier Arm is over and never alerts")
     func goodnightArms() async throws {
         let house = House(), arm = try await house.failedArm()
-        #expect(try house.maySend(arm))
+        #expect(try house.stillFollowed(arm))
         let before = Counter()
         let result = await Self.goodnight(alarm: Self.panel, house, before)
         #expect(result.armed)
         #expect(before.value == 1)   // before the garage, its first command
-        #expect(try !house.maySend(arm))
+        #expect(try !house.stillFollowed(arm))
         for ending in [ArmRetryEnding.notArmed, .otherMode("armed_night"), .stillArming, .unknown] { house.end(ending, arm) }
         #expect(house.phone.due == nil && house.phone.showing == nil && house.phone.posts == 0)
     }
 
-    @Test("A Goodnight without an alarm step leaves the earlier Arm's retry and alert alone")
+    @Test("A Goodnight without an alarm step leaves the earlier Arm and its alert alone")
     func goodnightWithoutAlarm() async throws {
         let house = House(), arm = try await house.failedArm(), before = Counter()
         _ = await Self.goodnight(alarm: "", house, before)
         #expect(before.value == 0)
-        #expect(try house.maySend(arm))
+        #expect(try house.stillFollowed(arm))
         #expect(house.phone.due == Self.now + 150)
         house.end(.notArmed, arm)
         #expect(house.phone.showing == "Home alarm won't arm (Home)")
@@ -112,7 +112,7 @@ struct ArmSafetyNotifierTests {
             let house = House(), arm = try await house.failedArm()
             try house.save(change)
             #expect((house.phone.due == nil) == gone)
-            #expect(try house.maySend(arm) == false || !gone)
+            #expect(try house.stillFollowed(arm) == false || !gone)
             // It had shown already.
             let shown = House()
             _ = try await shown.failedArm()
@@ -140,9 +140,9 @@ struct ArmSafetyNotifierTests {
         #expect(told.phone.showing == "Home alarm won't arm (Home)")
     }
 
-    // MARK: The retry's end
+    // MARK: The readings' end
 
-    @Test("The store holds no check any more: the retry's end takes the scheduled alert away", arguments: [ArmRetryEnding.unknown, .stillArming, .notArmed, .armed])
+    @Test("The store holds no check any more: the readings' end takes the scheduled alert away", arguments: [ArmRetryEnding.unknown, .stillArming, .notArmed, .armed])
     func nobodys(_ ending: ArmRetryEnding) async throws {
         let house = House(), arm = try await house.failedArm()
         // Saved by a process that ended before it could take the alert away.
@@ -161,7 +161,7 @@ struct ArmSafetyNotifierTests {
         #expect(try house.store.snapshot().armCheck?.action == "armAway")
     }
 
-    @Test("Told by another reading first: the retry's end neither repeats it nor takes it away")
+    @Test("Told by another reading first: their end neither repeats it nor takes it away")
     func toldOnce() async throws {
         let house = House(), arm = try await house.failedArm()
         let reading = HaStateReading(entityID: Self.panel, json: #"{"entity_id":"alarm_control_panel.home","state":"disarmed"}"#, checkedAt: Self.now + 151)

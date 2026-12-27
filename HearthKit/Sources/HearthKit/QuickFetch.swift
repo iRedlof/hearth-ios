@@ -74,10 +74,10 @@ public struct QuickSnapshot: Sendable, Equatable {
     public static let loading = QuickSnapshot(keys: [], checkedAt: "", state: .loading)
 
     public static let sample = QuickSnapshot(keys: [
-        QuickKey(id: "script.good_night", name: "Good Night"),
-        QuickKey(id: "script.movie_time", name: "Movie Time"),
-        QuickKey(id: "script.arrive_home", name: "Arrive Home"),
-        QuickKey(id: "script.all_off", name: "All Off"),
+        QuickKey(id: "script.sample-good_night", name: "Good Night"),
+        QuickKey(id: "script.sample-movie_time", name: "Movie Time"),
+        QuickKey(id: "script.sample-arrive_home", name: "Arrive Home"),
+        QuickKey(id: "script.sample-all_off", name: "All Off"),
     ], checkedAt: "9:41 AM")
 }
 

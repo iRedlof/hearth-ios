@@ -3,14 +3,11 @@ import HearthCore
 import Testing
 @testable import HearthKit
 
-/// A panel that answers each read with the next of `states` (the last one stays; nil: unreadable), and
-/// counts the Arms it is sent.
+/// A panel that answers each read with the next of `states` (the last one stays; nil: unreadable).
 private actor Panel {
     private var states: [String?]
-    private let error: (any Error)?
-    private(set) var sends = 0
     private(set) var reads = 0
-    init(_ states: [String?], sendFails error: (any Error)? = nil) { self.states = states; self.error = error }
+    init(_ states: [String?]) { self.states = states }
 
     func read() throws -> HaStateReading {
         reads += 1
@@ -18,61 +15,48 @@ private actor Panel {
         let json = #"{"entity_id":"alarm_control_panel.home","state":"\#(state)","attributes":{"supported_features":63}}"#
         return HaStateReading(entityID: "alarm_control_panel.home", json: json, checkedAt: Date(timeIntervalSince1970: 1))
     }
-    func send() throws { sends += 1; if let error { throw error } }
 }
 
-@Suite("Safety alerts' Arm retry: at most one more send, then exactly one ending (QA-213)")
+@Suite("Safety alerts after a failed Arm: readings, then exactly one ending (QA-213, QA-546)")
 struct ArmSafetyRetryTests {
-    private static func run(_ panel: Panel, action: String = "armHome", moved: Bool = false, maySend: Bool = true) async -> ArmRetryEnding {
-        await runArmSafetyRetry(entityID: "alarm_control_panel.home", action: action, moved: moved, maySend: { maySend },
-                                read: { try await panel.read() }, send: { _ in try await panel.send() }, wait: {})
+    private static func run(_ panel: Panel, action: String = "armHome", sent: Bool = true, moved: Bool = false, stillOurs: Bool = true) async -> ArmRetryEnding {
+        await readFailedArm(entityID: "alarm_control_panel.home", action: action, sent: sent, moved: moved, stillOurs: { stillOurs },
+                            read: { try await panel.read() }, wait: {})
     }
 
-    @Test("Each ending, how often it was sent, and what is said", arguments: [
-        (["disarmed"], ArmRetryEnding.notArmed, 1, "Home alarm won't arm (Home)"),
-        (["disarmed", "disarmed", "arming", "armed_home"], .armed, 1, nil),
-        (["armed_home"], .armed, 0, nil),
-        (["disarmed", "armed_away"], .otherMode("armed_away"), 1, "Armed away instead"),
-        (["arming", "armed_home"], .armed, 0, nil),
-        (["arming"], .stillArming, 0, nil),
-        (["disarmed", "arming", "disarmed"], .notArmed, 1, "Home alarm won't arm (Home)"),
-        // It started: a fall-back is told, never sent again.
-        (["arming", "disarmed"], .notArmed, 0, "Home alarm won't arm (Home)"),
-        (["pending", "armed_home"], .armed, 0, nil),
-        (["pending", "disarmed"], .notArmed, 0, "Home alarm won't arm (Home)"),
-        ([nil], .unknown, 0, "Couldn't confirm the alarm armed"),
-        (["unavailable"], .unknown, 0, "Couldn't confirm the alarm armed"),
-        ([nil, "disarmed", "armed_home"], .armed, 1, nil),
-        (["disarmed", nil], .unknown, 1, "Couldn't confirm the alarm armed"),
-        (["triggered"], .triggered, 0, nil),
+    @Test("Each ending, how often it was read, and what is said", arguments: [
+        (["disarmed"], ArmRetryEnding.notArmed, 11, "Home alarm won't arm (Home)"),
+        (["disarmed", "disarmed", "arming", "armed_home"], .armed, 4, nil),
+        (["armed_home"], .armed, 1, nil),
+        (["disarmed", "armed_away"], .otherMode("armed_away"), 2, "Armed away instead"),
+        (["arming", "armed_home"], .armed, 2, nil),
+        (["arming"], .stillArming, 11, nil),
+        (["disarmed", "arming", "disarmed"], .notArmed, 3, "Home alarm won't arm (Home)"),
+        // It started: a fall-back is told at once.
+        (["arming", "disarmed"], .notArmed, 2, "Home alarm won't arm (Home)"),
+        (["pending", "armed_home"], .armed, 2, nil),
+        (["pending", "disarmed"], .notArmed, 2, "Home alarm won't arm (Home)"),
+        ([nil], .unknown, 11, "Couldn't confirm the alarm armed"),
+        (["unavailable"], .unknown, 11, "Couldn't confirm the alarm armed"),
+        ([nil, "disarmed", "armed_home"], .armed, 3, nil),
+        (["disarmed", nil], .unknown, 11, "Couldn't confirm the alarm armed"),
+        (["triggered"], .triggered, 1, nil),
     ] as [([String?], ArmRetryEnding, Int, String?)])
-    func endings(_ states: [String?], _ ending: ArmRetryEnding, _ sends: Int, _ title: String?) async {
+    func endings(_ states: [String?], _ ending: ArmRetryEnding, _ reads: Int, _ title: String?) async {
         let panel = Panel(states)
         let result = await Self.run(panel)
         #expect(result == ending)
-        #expect(await panel.sends == sends)
+        #expect(await panel.reads == reads)
         #expect(ArmSafetyText.alert(result, action: "armHome", sent: true)?.title == title)
     }
 
-    @Test("Whatever its one send answers, it is never sent again", arguments: [
-        HaError(HaClientText.notSent, code: 401), HaError("Signed out", code: 401), HaError("no", code: 400),
-        HaError("bad", code: 502), URLError(.timedOut), WidgetNotSent(), CancellationError(),
-    ] as [any Error])
-    func sentOnce(_ error: any Error) async {
-        let panel = Panel(["disarmed"], sendFails: error)
-        #expect(await Self.run(panel) == .notArmed)
-        #expect(await panel.sends == 1)
-        #expect(await panel.reads == 11)   // it may have worked anyway: the readings decide
-    }
-
-    @Test("An Arm that already moved, or was taken over, is not sent; the ending is still told")
-    func mayNotSend() async {
-        for (moved, maySend) in [(true, true), (false, false)] {
-            let panel = Panel(["disarmed"])
-            #expect(await Self.run(panel, moved: moved, maySend: maySend) == .notArmed)
-            #expect(await panel.sends == 0)
-            #expect(await panel.reads == 1)
-        }
+    @Test("Never sent, off after it moved, or not this one's any more: told at the first good reading", arguments: [
+        (false, false, true), (true, true, true), (true, false, false),
+    ])
+    func toldAtOnce(_ sent: Bool, _ moved: Bool, _ stillOurs: Bool) async {
+        let panel = Panel([nil, "disarmed"])
+        #expect(await Self.run(panel, sent: sent, moved: moved, stillOurs: stillOurs) == .notArmed)
+        #expect(await panel.reads == 2)
     }
 
     @Test("Never for Disarm or a lock")
@@ -80,24 +64,24 @@ struct ArmSafetyRetryTests {
         for action in ["disarm", "unlock", "lock", ""] {
             let panel = Panel(["disarmed"])
             #expect(await Self.run(panel, action: action) == .unknown)
-            #expect(await panel.sends + panel.reads == 0)
+            #expect(await panel.reads == 0)
         }
     }
 
-    @Test("Cancelled by iOS: nothing more is sent, and it says it doesn't know")
+    @Test("Cancelled by iOS: it reads no more, and says it doesn't know")
     func cancelled() async {
         let panel = Panel(["disarmed"])
-        let retry = Task {
+        let reading = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return await Self.run(panel)
         }
-        #expect(await retry.value == .unknown)
-        #expect(await panel.sends == 0)
+        #expect(await reading.value == .unknown)
+        #expect(await panel.reads == 0)
         let during = Panel(["disarmed"])
-        let ending = await runArmSafetyRetry(entityID: "alarm_control_panel.home", action: "armHome", moved: false, maySend: { true },
-            read: { try await during.read() }, send: { _ in try await during.send() }, wait: { throw CancellationError() })
+        let ending = await readFailedArm(entityID: "alarm_control_panel.home", action: "armHome", sent: true, moved: false, stillOurs: { true },
+            read: { try await during.read() }, wait: { throw CancellationError() })
         #expect(ending == .unknown)
-        #expect(await during.sends == 1)
+        #expect(await during.reads == 1)
     }
 
     @Test("What counts as moving")
@@ -115,23 +99,22 @@ struct ArmSafetyRetryTests {
                      initialConfig: config, initialScope: "home")
     }
 
-    @Test("The failed step is over, and the retry may still send: the bug was asking whether it was pending")
+    @Test("The failed step is over, and its Arm is still followed: whether the step is pending is never asked")
     func afterTheStepEnded() throws {
         let store = Self.store(), before = try store.snapshot()
         let begun = try #require(try store.beginAlarmOperation(expectedScope: "home", expectedRevision: before.alarmRevision,
                                                               entityID: Self.config.entityId, action: "armHome"))
         let id = try #require(begun.alarmOperation).id
-        #expect(!armRetryMaySend(try store.snapshot(), scope: "home", config: Self.config, operationID: id))   // no check yet
+        #expect(!armStillFollowed(try store.snapshot(), scope: "home", config: Self.config, operationID: id))   // no check yet
         #expect(try store.beginArmCheck(expectedScope: "home", operationID: id, sent: true))
         _ = try store.finishAlarmOperation(expectedScope: "home", operationID: id, error: "Couldn't confirm · Refresh to check")
         let ended = try store.snapshot()
         #expect(ended.alarmOperation?.pending == false)
-        #expect(armRetryMaySend(ended, scope: "home", config: Self.config, operationID: id))
-        #expect(!armRetryMaySend(ended, scope: "home", config: Self.config, operationID: id, now: .now.addingTimeInterval(91)))
-        #expect(!armRetryMaySend(ended, scope: "other", config: Self.config, operationID: id))
+        #expect(armStillFollowed(ended, scope: "home", config: Self.config, operationID: id))
+        #expect(!armStillFollowed(ended, scope: "other", config: Self.config, operationID: id))
         var signedInAgain = Self.config
         signedInAgain.token = "another"
-        #expect(!armRetryMaySend(ended, scope: "home", config: signedInAgain, operationID: id))
+        #expect(!armStillFollowed(ended, scope: "home", config: signedInAgain, operationID: id))
     }
 
     /// The runtime is compiled only with the app, so its wiring is checked in the source.
@@ -149,16 +132,17 @@ struct ArmSafetyRetryTests {
                                            enabled: HouseFeaturesStore.safetyEnabled),
                    await ArmSafety.notifier.begin(operation, sent: outcome == .unconfirmed, scope: scope, store: store, first: checked.value) {
 """))
-        let retry = try #require(runtime.components(separatedBy: "private static func safetyRetry(").last)
-        #expect(!retry.contains("isCurrent"))
-        #expect(retry.contains("ArmSafety.notifier.settle(reading, scope: scope, store: store)"))
-        #expect(retry.contains("await ArmSafety.notifier.sends(operation, scope: scope, store: store)\n                try await sendArmRetry(operation, target: command.target, store: store, maySend: maySend,"))
+        let after = try #require(runtime.components(separatedBy: "private static func safetyReadings(").last)
+        #expect(!after.contains("isCurrent"))
+        #expect(after.contains("ArmSafety.notifier.settle(reading, scope: scope, store: store)"))
         #expect(!runtime.contains("HouseNotify"))   // only ArmSafety posts, after the store said yes
-        #expect(retry.components(separatedBy: "callService(").count == 2 && retry.contains("isAuthorized: allowed)"))
+        #expect(!after.contains("callService("), "it never sends (QA-546)")
         #expect(runtime.contains("panel.saw(alarmObservation(reading, entityID: entityID)?.state)"))
-        // An Arm that moved the panel is never sent again.
-        #expect(runtime.contains("started = panel.moved\n") && runtime.contains("safetyRetry(operation, moved: started,"))
-        // Rejected, so never sent: decided by what the panel read, before any retry.
+        // Whether it left the phone and moved the panel decides how long it is read.
+        #expect(runtime.contains("started = panel.moved\n") && runtime.contains("safetyReadings(operation, sent: outcome == .unconfirmed, moved: started,"))
+        #expect(after.contains("readFailedArm(entityID: entityID, action: operation.action, sent: sent, moved: moved,"))
+        #expect(after.contains("stillOurs: { armStillFollowed(HaConfigStore.context(), scope: scope, config: config, operationID: id) },"))
+        // Rejected, so never sent: decided by what the panel read, before anything else.
         let never = try #require(runtime.range(of: "switch armNeverSent(panel.last) {")), begins = try #require(runtime.range(of: "ArmSafety.notifier.begin("))
         #expect(never.lowerBound < begins.lowerBound)
         #expect(runtime.contains("case .notSent: throw WidgetNotSent()"))
@@ -177,8 +161,8 @@ struct ArmSafetyRetryTests {
     func everyArmingPath() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        // The service names, the command itself, and the retry (`armRetryMaySend` asks for the check).
-        let defines = ["Alarm.swift", "AlarmCommand.swift", "ArmSafetyRetry.swift"]
+        // The service names and the command itself.
+        let defines = ["Alarm.swift", "AlarmCommand.swift"]
         var arming: [String] = [], goodnights = 0
         for folder in ["HearthCore/Sources", "HearthKit/Sources", "Shared", "Hearth", "HearthWidgets"] {
             let files = try #require(FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil))

@@ -333,14 +333,14 @@ struct WidgetPage: View {
     }
 
     private var safetyGroup: some View {
-        HearthGroup("Safety") {
-            Button {
-                // Toggle confirmWith with immediate UI update
-                confirmWithBiometric.toggle()
-                try? apply { $0.confirmWith = confirmWithBiometric ? CONFIRM_BIOMETRIC : CONFIRM_DIALOG }
-            } label: {
+        // One save for the row and its switch; a failed one keeps the stored value and says so.
+        let confirmSwitch = savedSwitch($confirmWithBiometric, save: { on in
+            try apply { $0.confirmWith = on ? CONFIRM_BIOMETRIC : CONFIRM_DIALOG }.confirmWithBiometric
+        }, failed: { saveError = friendlyError($0) })
+        return HearthGroup("Safety") {
+            Button { confirmSwitch.wrappedValue.toggle() } label: {
                 HearthRow(icon: "faceid", hue: .blue, title: "Disarm & unlock", subtitle: "Hearth asks first") {
-                    HearthSwitch(isOn: $confirmWithBiometric)
+                    HearthSwitch(isOn: confirmSwitch)
                 }
             }
             .buttonStyle(.plain)

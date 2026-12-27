@@ -31,12 +31,12 @@ public struct FavSnapshot: Sendable, Equatable {
     public static let loading = FavSnapshot(items: [], checkedAt: "", state: .loading)
 
     public static let sample = FavSnapshot(items: [
-        Fav(id: "switch.coffee", name: "Coffee Maker", on: true),
-        Fav(id: "light.lamp", name: "Corner Lamp", on: false),
-        Fav(id: "fan.bedroom", name: "Bedroom Fan", on: true),
-        Fav(id: "input_boolean.guest", name: "Guest Mode", on: false),
-        Fav(id: "script.movie", name: "Movie Time", on: false),
-        Fav(id: "switch.patio", name: "Patio Lights", on: true),
+        Fav(id: "switch.sample-coffee", name: "Coffee Maker", on: true),
+        Fav(id: "light.sample-lamp", name: "Corner Lamp", on: false),
+        Fav(id: "fan.sample-bedroom", name: "Bedroom Fan", on: true),
+        Fav(id: "input_boolean.sample-guest", name: "Guest Mode", on: false),
+        Fav(id: "script.sample-movie", name: "Movie Time", on: false),
+        Fav(id: "switch.sample-patio", name: "Patio Lights", on: true),
     ], checkedAt: "9:41 AM")
 }
 
