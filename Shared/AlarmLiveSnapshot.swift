@@ -92,6 +92,18 @@ enum AlarmLiveSnapshot {
         return context.readings[config.entityId]?.checkedAt
     }
 
+    /// Returns when none of the card's own steps runs any more (`fetch` asks nothing meanwhile). The
+    /// step may run in the widget's process, so the shared store is looked at, never the house; the
+    /// store itself ends a step nothing settled. The very record that showed none is returned, so a
+    /// command begun just after it counts as newer (`HomeAlarmReads.readsAgain`).
+    static func stepsEnded() async -> HaStoreSnapshot? {
+        while true {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return nil } // Cancelled.
+            guard let context = try? HaConfigStore.alarmContext() else { return nil }
+            if context.alarmOperation?.pending != true && !garageCommandPending(context) { return context }
+        }
+    }
+
     /// The last known alarm while a new read runs, never as current.
     static func awaitingRead(now: Date = .now) -> AlarmSnapshot {
         guard let context = HaConfigStore.context() else { return storageUnavailable(now: now) }

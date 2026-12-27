@@ -42,7 +42,7 @@ import Testing
     private static func showing() -> HomeAlarmReads {
         var reads = HomeAlarmReads()
         let first = reads.begin(.refresh, now: checked)
-        let tookFirst = reads.takes(first, checkedAt: checked)
+        let tookFirst = reads.takes(first, checkedAt: checked, failed: false)
         #expect(tookFirst)
         return reads
     }
@@ -60,7 +60,7 @@ import Testing
     @Test func aFailedReadDoesNotMakeTheStateNewer() {
         var reads = Self.showing()
         let failed = reads.begin(.refresh, now: Self.checked.addingTimeInterval(50))
-        let tookFailed = reads.takes(failed, checkedAt: Self.checked)
+        let tookFailed = reads.takes(failed, checkedAt: Self.checked, failed: true)
         #expect(tookFailed)
         _ = reads.begin(.comingBack, now: Self.checked.addingTimeInterval(70))
         #expect(reads.awaiting)
@@ -73,10 +73,10 @@ import Testing
         #expect(reads.awaiting)
         let onReturn = reads.begin(.comingBack, now: Self.checked)
         #expect(reads.awaiting)
-        let tookGoodnight = reads.takes(goodnight, checkedAt: Self.checked)
+        let tookGoodnight = reads.takes(goodnight, checkedAt: Self.checked, failed: false)
         #expect(!tookGoodnight)
         #expect(reads.awaiting)
-        let tookOnReturn = reads.takes(onReturn, checkedAt: Self.checked)
+        let tookOnReturn = reads.takes(onReturn, checkedAt: Self.checked, failed: false)
         #expect(tookOnReturn)
         #expect(!reads.awaiting)
     }
@@ -87,10 +87,10 @@ import Testing
         let now = Self.checked.addingTimeInterval(age)
         let before = reads.begin(.refresh, now: now)
         let after = reads.begin(.comingBack, now: now)
-        let tookBefore = reads.takes(before, checkedAt: now)
+        let tookBefore = reads.takes(before, checkedAt: now, failed: false)
         #expect(!tookBefore)
         #expect(reads.awaiting == (age > 60), "a dropped answer doesn't end the wait")
-        let tookAfter = reads.takes(after, checkedAt: now)
+        let tookAfter = reads.takes(after, checkedAt: now, failed: false)
         #expect(tookAfter)
         #expect(!reads.awaiting)
     }
@@ -101,7 +101,7 @@ import Testing
         let now = Self.checked.addingTimeInterval(120)
         let onReturn = reads.begin(.comingBack, now: now)
         _ = reads.begin(.refresh, now: now)
-        let tookOnReturn = reads.takes(onReturn, checkedAt: now)
+        let tookOnReturn = reads.takes(onReturn, checkedAt: now, failed: false)
         #expect(tookOnReturn)
         #expect(!reads.awaiting)
     }
@@ -111,11 +111,157 @@ import Testing
         let now = Self.checked.addingTimeInterval(120)
         let onReturn = reads.begin(.comingBack, now: now)
         let pull = reads.begin(.refresh, now: now)
-        let tookPull = reads.takes(pull, checkedAt: now)
+        let tookPull = reads.takes(pull, checkedAt: now, failed: false)
         #expect(tookPull)
         #expect(!reads.awaiting)
-        let tookOnReturn = reads.takes(onReturn, checkedAt: now)
+        let tookOnReturn = reads.takes(onReturn, checkedAt: now, failed: false)
         #expect(!tookOnReturn)
+    }
+
+    /// QA-679: while a card's own step runs, a read gets the stored state without asking.
+    @Test func anAnswerOlderThanItsReadDoesNotEndTheWait() {
+        for reason in [HomeAlarmReads.Reason.comingBack, .goodnightEnded] {
+            var reads = Self.showing()
+            let start = Self.checked.addingTimeInterval(120)
+            let held = reads.begin(reason, now: start)
+            let tookHeld = reads.takes(held, checkedAt: start.addingTimeInterval(-0.1), failed: false)
+            #expect(tookHeld)
+            #expect(reads.awaiting)
+            // The step is over: read once more, and this time the alarm was asked.
+            let later = start.addingTimeInterval(40)
+            let again = reads.begin(.comingBack, now: later)
+            #expect(reads.awaiting)
+            let tookAgain = reads.takes(again, checkedAt: later, failed: false)
+            #expect(tookAgain)
+            #expect(!reads.awaiting)
+        }
+    }
+
+    /// A quick return leaves the look alone, but a held answer is old, however new.
+    @Test func aHeldReadOnAQuickReturnTurnsTheStateOld() {
+        var reads = Self.showing()
+        let held = reads.begin(.comingBack, now: Self.checked.addingTimeInterval(10))
+        #expect(!reads.awaiting)
+        let tookHeld = reads.takes(held, checkedAt: Self.checked, failed: false)
+        #expect(tookHeld)
+        #expect(reads.awaiting)
+    }
+
+    /// Hearth was not running when the garage was tapped on the card.
+    @Test func aLaunchDuringAStepShowsTheStoredStateAsOld() {
+        var reads = HomeAlarmReads()
+        let first = reads.begin(.refresh, now: Self.checked.addingTimeInterval(5))
+        let tookFirst = reads.takes(first, checkedAt: Self.checked, failed: false)
+        #expect(tookFirst)
+        #expect(reads.awaiting)
+    }
+
+    @Test func aLaunchWithNoStepShowsItsAnswerAsCurrent() {
+        #expect(!Self.showing().awaiting)
+    }
+
+    /// A pull while a step runs, with no return before it.
+    @Test func aPullDuringAStepShowsTheStoredStateAsOld() {
+        var reads = Self.showing()
+        let pull = reads.begin(.refresh, now: Self.checked.addingTimeInterval(20))
+        #expect(!reads.awaiting)
+        let tookPull = reads.takes(pull, checkedAt: Self.checked, failed: false)
+        #expect(tookPull)
+        #expect(reads.awaiting)
+    }
+
+    /// Two reads at once, and the step began between them: only the second was held back.
+    @Test func eachAnswerIsMeasuredByItsOwnRead() {
+        var reads = Self.showing()
+        let start = Self.checked.addingTimeInterval(20)
+        let first = reads.begin(.refresh, now: start)
+        let second = reads.begin(.refresh, now: start.addingTimeInterval(2))
+        let tookFirst = reads.takes(first, checkedAt: start, failed: false)
+        #expect(tookFirst)
+        #expect(!reads.awaiting)
+        let tookSecond = reads.takes(second, checkedAt: start, failed: false)
+        #expect(tookSecond)
+        #expect(reads.awaiting)
+    }
+
+    /// A failed answer says itself that it is old, so nothing more is owed.
+    @Test func aFailedAnswerEndsTheWait() {
+        var reads = Self.showing()
+        let failed = reads.begin(.goodnightEnded, now: Self.checked.addingTimeInterval(120))
+        let tookFailed = reads.takes(failed, checkedAt: Self.checked, failed: true)
+        #expect(tookFailed)
+        #expect(!reads.awaiting)
+    }
+
+    /// A read held back at `start`, as while a card's step runs.
+    private static func hold(_ reads: inout HomeAlarmReads, at start: Date) {
+        let read = reads.begin(.comingBack, now: start)
+        let took = reads.takes(read, checkedAt: checked, failed: false)
+        #expect(took)
+        #expect(reads.awaiting)
+    }
+
+    @Test func theReadAfterAStepIsNeverALoop() {
+        var reads = Self.showing()
+        let ended = HaStoreSnapshot(config: nil, scope: "scope", alarmRevision: "a", doorActionRevision: "1")
+        Self.hold(&reads, at: Self.checked.addingTimeInterval(10))
+        let first = reads.readsAgain(after: ended)
+        #expect(first)
+        // Its answer is old again, though nothing new was sent: no further read, and never as current.
+        for seconds in [20.0, 30, 40] {
+            Self.hold(&reads, at: Self.checked.addingTimeInterval(seconds))
+            let another = reads.readsAgain(after: ended)
+            #expect(!another)
+            #expect(reads.awaiting)
+        }
+        // A newer command held it back: one more read after that one.
+        for newer in [HaStoreSnapshot(config: nil, scope: "scope", alarmRevision: "a", doorActionRevision: "2"),
+                      HaStoreSnapshot(config: nil, scope: "scope", alarmRevision: "b", doorActionRevision: "2")] {
+            let more = reads.readsAgain(after: newer)
+            #expect(more)
+            let another = reads.readsAgain(after: newer)
+            #expect(!another)
+        }
+    }
+
+    /// Nothing ever confirms the step: the store ends it at its time limit, then one read follows.
+    @Test(arguments: [true, false])
+    func aStepThatNeverConfirmsIsFollowedByOneRead(garage: Bool) throws {
+        var config = HaConfig(baseUrl: "https://example.invalid", token: "inert", entityId: "alarm_control_panel.home",
+                              lockId: "lock.door", lockName: "Entrance")
+        config.doorIdsJson = "[\"cover.garage\"]"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HaStateStore(directory: directory, initialConfig: config, initialScope: "scope")
+        let before = try store.snapshot()
+        let begun = try garage
+            ? store.beginDoorOperation(expectedScope: "scope", expectedRevision: before.doorActionRevision,
+                                           entityID: "cover.garage", action: "close", now: Self.checked)
+            : store.beginAlarmOperation(expectedScope: "scope", expectedRevision: before.alarmRevision,
+                                            entityID: "lock.door", action: "lock", now: Self.checked)
+        _ = try #require(begun)
+        func stepRuns(after seconds: TimeInterval) throws -> Bool {
+            let now = Self.checked.addingTimeInterval(seconds)
+            _ = try store.expireDoorOperation(now: now)
+            let context = try store.expireAlarmOperation(now: now)
+            return context.doorOperation?.pending == true || context.alarmOperation?.pending == true
+        }
+        var reads = Self.showing()
+        Self.hold(&reads, at: Self.checked.addingTimeInterval(5))
+        let runsAtFirst = try stepRuns(after: 5)
+        #expect(runsAtFirst)
+        let runsAfterItsLimit = try stepRuns(after: 120)
+        #expect(!runsAfterItsLimit)
+        let ended = try store.snapshot()
+        let follows = reads.readsAgain(after: ended)
+        #expect(follows)
+        let later = Self.checked.addingTimeInterval(121)
+        let read = reads.begin(.comingBack, now: later)
+        let took = reads.takes(read, checkedAt: later, failed: false)
+        #expect(took)
+        #expect(!reads.awaiting)
+        let another = reads.readsAgain(after: ended)
+        #expect(!another)
     }
 
     /// The last state stays readable while the new read runs, but never as current.
@@ -178,9 +324,31 @@ import Testing
     @Test func everyAnswerGoesThroughTheRule() throws {
         let text = try Self.source("Hearth/Home/HomeView.swift")
         let take = try Self.part(text, from: "private func takeAlarm(", to: "\n    }\n")
-        #expect(take.contains("guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck()) else { return }"))
+        #expect(take.contains("guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: failed) else { return }"))
         #expect(text.components(separatedBy: " alarm = ").count == 2, "only takeAlarm sets the tile")
         #expect(text.contains("takeAlarm(snapshot, from: alarmRead)"))
+    }
+
+    @Test func aHeldReadIsFollowedByOneReadWhenTheStepIsOver() throws {
+        let text = try Self.source("Hearth/Home/HomeView.swift")
+        let take = try Self.part(text, from: "private func takeAlarm(", to: "\n    }\n")
+        // Drawn as old even when no return drew it so before: a launch, or a pull.
+        #expect(take.contains("""
+                    guard alarmReads.awaiting else { return }
+                    alarmAwaiting = AlarmLiveSnapshot.awaitingRead()
+                    readAlarmAfterStep()
+            """))
+        let after = try Self.part(text, from: "private func readAlarmAfterStep()", to: "\n    }\n")
+        #expect(after.contains("guard alarmFollowUp == nil else { return }"))
+        // Remembered from before the read, so a command begun during it gets its own read later.
+        let wait = try #require(after.range(of: "let ended = await AlarmLiveSnapshot.stepsEnded()"))
+        let read = try #require(after.range(of: "if alarmReads.readsAgain(after: ended) { rereadAlarm(.comingBack) }"))
+        #expect(wait.lowerBound < read.lowerBound)
+        // One look at the store ends a step past its time limit, and is itself what is remembered.
+        let steps = try Self.part(Self.source("Shared/AlarmLiveSnapshot.swift"),
+                                  from: "static func stepsEnded()", to: "\n    }\n")
+        #expect(steps.contains("guard let context = try? HaConfigStore.alarmContext() else { return nil }"))
+        #expect(steps.contains("if context.alarmOperation?.pending != true && !garageCommandPending(context) { return context }"))
     }
 
     /// The extra read is a read: it sends no command and asks for no further read.

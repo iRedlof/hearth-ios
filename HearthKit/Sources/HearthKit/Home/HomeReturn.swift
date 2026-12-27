@@ -30,14 +30,21 @@ public struct HomeAlarmReads: Sendable {
     private var oldest = 1
     /// When the state shown was checked.
     private var checkedAt: Date?
-    /// The state shown is drawn as old while a read runs (`alarmAwaitingRead`).
+    /// When each read still under way began: only a state checked since then is its answer.
+    private var starts: [Int: Date] = [:]
+    /// The state shown is drawn as old while a read runs (`alarmAwaitingRead`). Still so after an
+    /// answer was taken: a card's running step held the read back, and the alarm is read once more
+    /// when that step is over (QA-679).
     public private(set) var awaiting = false
+    /// The card's commands as they were at the last read that followed a step.
+    private var followed: String?
 
     public init() {}
 
     /// After a return or Goodnight, no answer begun before this read counts any more.
     public mutating func begin(_ reason: Reason, now: Date) -> Int {
         begun += 1
+        starts[begun] = now
         switch reason {
         case .refresh: break
         case .comingBack:
@@ -53,11 +60,24 @@ public struct HomeAlarmReads: Sendable {
 
     /// True when the tile takes this read's answer; none from an older read is taken after it.
     /// `checkedAt`: when the state it shows was checked (an earlier time after a failed read).
-    public mutating func takes(_ read: Int, checkedAt: Date?) -> Bool {
-        guard read >= oldest else { return false }
+    /// `failed`: it says itself that it is old or failed. Any other state from before the read
+    /// began was not asked for by it, so it is shown as old, on a launch or a pull too.
+    public mutating func takes(_ read: Int, checkedAt: Date?, failed: Bool) -> Bool {
+        guard read >= oldest, let start = starts[read] else { return false }
         oldest = read + 1
+        starts = starts.filter { $0.key > read }
         self.checkedAt = checkedAt
-        awaiting = false
+        let asked = checkedAt.map { $0 >= start } ?? false
+        awaiting = !asked && !failed
+        return true
+    }
+
+    /// Asked when no step runs any more: true for one read of a state still shown as old. Another one
+    /// only after a newer command, so it is never a loop; without it the state stays shown as old.
+    public mutating func readsAgain(after context: HaStoreSnapshot?) -> Bool {
+        let commands = context.map { "\($0.alarmRevision) \($0.doorActionRevision)" } ?? "unreadable"
+        guard awaiting, commands != followed else { return false }
+        followed = commands
         return true
     }
 

@@ -23,6 +23,8 @@ struct HomeView: View {
     /// The tile's picture while the alarm is read again: the last state in its old-reading look.
     @State private var alarmAwaiting: AlarmSnapshot?
     @State private var alarmReads = HomeAlarmReads()
+    /// The one read that follows a card's running step.
+    @State private var alarmFollowUp: Task<Void, Never>?
     @State private var homeReturn = HomeReturn()
     @StateObject private var thermostat = ThermostatLiveModel()
     @State private var cp: CpSnapshot?
@@ -291,8 +293,21 @@ struct HomeView: View {
     }
 
     private func takeAlarm(_ snapshot: AlarmSnapshot?, from read: Int) {
-        guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck()) else { return }
+        let failed = snapshot.map { $0.stale || $0.error != nil || $0.setup } ?? true
+        guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: failed) else { return }
         alarm = snapshot.map { AlarmLiveSnapshot.currentFeedback($0) }
+        guard alarmReads.awaiting else { return }
+        alarmAwaiting = AlarmLiveSnapshot.awaitingRead()
+        readAlarmAfterStep()
+    }
+
+    private func readAlarmAfterStep() {
+        guard alarmFollowUp == nil else { return }
+        alarmFollowUp = Task {
+            let ended = await AlarmLiveSnapshot.stepsEnded()
+            alarmFollowUp = nil
+            if alarmReads.readsAgain(after: ended) { rereadAlarm(.comingBack) }
+        }
     }
 
     private func load() async {
