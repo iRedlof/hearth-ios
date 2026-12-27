@@ -122,6 +122,8 @@ import Testing
         ]
         for (name, card) in cards {
             #expect(card.answerKind == .words, "\(name)")
+            // "Update Hearth" is the phone's own kind, not one of HearthCore's (CpUpdateHearthKeyTests).
+            if name == "updateHearth" { continue }
             #expect(card.primary != nil, "\(name)")
             #expect(card.primary?.label == card.actionLabel, "\(name): the words are the kind's")
         }

@@ -196,6 +196,10 @@ public enum CpBrainNotice {
     static let openChargePoint = CpPrimaryAction.open.label
     /// A plain label: the card's tap opens Hearth, where Home Assistant's sign-in lives.
     static let openHearth = CpPrimaryAction.openHearth.label
+    /// The key that updates this Hearth: its words and its kind (QA-105, F-105 Q10). Only the phone
+    /// draws it and the brain never sends it, so it isn't one of HearthCore's `CpPrimaryAction`s.
+    static let updateHearthLabel = "Update Hearth"
+    static let updateHearthKind = "updateHearth"
 
     /// The brain's view, as Android draws it: signed out and with no location too keep their
     /// own cards ("Sign in", "Set up"); in brain mode those keys open the Hearth Brain page
@@ -231,10 +235,16 @@ public enum CpBrainNotice {
         return card
     }
     public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        // Its key updates Hearth (TestFlight), never the ChargePoint app (QA-105).
+        var card = notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        card.actionLabel = updateHearthLabel
+        card.primaryAction = updateHearthKind
+        return card
     }
+    /// The brain is too old for this Hearth: its key opens the Hearth Brain page, where the brain
+    /// is updated, never the ChargePoint app (F-105 Q10, QA-105).
     public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateBrain, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.updateBrain, hero: "Update", action: .brainPage, from: last, checkedAt: checkedAt)
     }
     public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.notReadYet, hero: "Waiting", action: .open, from: last, checkedAt: checkedAt)

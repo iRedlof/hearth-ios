@@ -44,6 +44,7 @@ struct CpWidgetTapTargetsTests {
         // The explicit keys that open an app, by their own words.
         case .openApp: return key.title == cpOpenAppKeyLabel
         case .brainPage: return key.title == "Sign in"
+        case .updateHearth: return key.title == "Update Hearth"
         case .openHearth, .excludedChargers, .off: return false
         }
     }
@@ -160,11 +161,12 @@ struct CpWidgetTapSourceTests {
     /// Every ChargePoint widget view, and the Links each may hold: only keys whose words say they
     /// open an app (Open app: ChargePoint; the sign-in/setup pages; Hearth; Excluded chargers).
     static let viewLinks: [String: Set<String>] = [
+        // `cpUpdateHearthLink`: "Update Hearth", by its own words (QA-105).
         // (`cpDetailsLink` is the Live Activity's: the widget's mapping never makes `.openHearth`, checked above.)
         "Shared/CpCard/CpCardView.swift": ["URL(string: \"chargepoint://\")!", "cpExcludedChargersLink", "cpBrainPageLink",
-                                           "cpHearthHomeLink", "cpDetailsLink"],
+                                           "cpHearthHomeLink", "cpUpdateHearthLink", "cpDetailsLink"],
         "Shared/CpBeaconView.swift": ["URL(string: \"chargepoint://\")!", "cpBrainPageLink", "cpHearthHomeLink",
-                                      "cpExcludedChargersLink"],
+                                      "cpExcludedChargersLink", "cpUpdateHearthLink"],
         "Shared/CpConfirmStepView.swift": ["cpExcludedChargersLink"],
         "Shared/CpCard/CpWidgetEntryBody.swift": [],
     ]
@@ -219,7 +221,7 @@ struct CpWidgetTapSourceTests {
         let linkCases = cases.filter { $0.contains("Link(") }.map { String($0.split(separator: ":")[0]) }
         // Open app (ChargePoint's app) and the explicit sign-in/setup pages: by their own words.
         #expect(Set(linkCases.map { $0.trimmingCharacters(in: .whitespaces) })
-            .isSubset(of: ["case .brainPage", "case .openHearth", "case .excludedChargers"]))
+            .isSubset(of: ["case .brainPage", "case .openHearth", "case .excludedChargers", "case .updateHearth"]))
         #expect(body[..<end.lowerBound].contains("case .openApp:\n            Link(destination: URL(string: \"chargepoint://\")!)"))
         for intentCase in ["case .confirm", "case .checkAgain", "case .signIn", "case .location"] {
             let line = try #require(cases.first { $0.contains(intentCase) }, "\(intentCase) missing")
