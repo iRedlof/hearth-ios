@@ -518,10 +518,6 @@ struct ThermostatEntry: TimelineEntry {
 /// 2026-12-14, small only; the medium was restored 2026-12-15), with the outside weather (small) and
 /// the reload after a pending command.
 struct ThermostatProvider: TimelineProvider {
-    private static let refreshInterval: TimeInterval = 15 * 60
-    /// A thermostat command is expired 90 s after it began. Reload just after that, so a command
-    /// whose intent died cannot leave every compact key inert until the next ordinary refresh.
-    private static let pendingRefreshInterval: TimeInterval = 100
     func placeholder(in context: Context) -> ThermostatEntry {
         var entry = ThermostatEntry(date: .now, snap: Self.sample(ThermostatWidgetSlot(context.family)))
         entry.isPlaceholder = true
@@ -538,9 +534,7 @@ struct ThermostatProvider: TimelineProvider {
         WidgetTimelineServe.serve(kind: "com.rohit.hearth.thermostat", family: context.family, completion: completion) {
             let entry = await Self.fetch(slot)
             let entries = slot.timelinesInlinePicker ? Self.entries(from: entry) : [entry]
-            let pending = slot.reloadsAfterPendingCommand && entry.snap.commandPending
-            let interval = pending ? Self.pendingRefreshInterval : Self.refreshInterval
-            return (entries, Date().addingTimeInterval(interval))
+            return (entries, Date().addingTimeInterval(slot.nextRead(commandPending: entry.snap.commandPending)))
         }
     }
     /// An opened Mode/Fan row is followed by the same reading with the row closed at the record's expiry,

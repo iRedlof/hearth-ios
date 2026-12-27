@@ -1,3 +1,5 @@
+import Foundation
+
 /// A slot the Thermostat widget is placed in, and what it draws there. The owner asked for the
 /// compact design on the small square only (2026-12-14, with the Lock Screen pair); the medium stays
 /// the Beacon Thermostat exactly as before it, with its inline Mode/Fan picker, its 15-minute
@@ -13,4 +15,15 @@ public enum ThermostatWidgetSlot: String, CaseIterable, Sendable {
     public var reloadsAfterPendingCommand: Bool { drawsCompact }
     /// The Beacon's opened Mode/Fan row is followed by its collapse at the record's expiry.
     public var timelinesInlinePicker: Bool { !drawsCompact }
+
+    /// The ordinary time until the widget reads again.
+    static let refreshInterval: TimeInterval = 15 * 60
+    /// A thermostat command is expired 90 s after it began. Read just after that, so a command
+    /// whose intent died cannot leave the keys inert until the next ordinary refresh.
+    static let pendingRefreshInterval: TimeInterval = 100
+
+    /// How long after a drawing the widget reads again.
+    public func nextRead(commandPending: Bool) -> TimeInterval {
+        reloadsAfterPendingCommand && commandPending ? Self.pendingRefreshInterval : Self.refreshInterval
+    }
 }
