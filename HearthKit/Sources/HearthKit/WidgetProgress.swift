@@ -484,10 +484,8 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     }
 }
 
-/// Whether Safety alerts' existing background retry for an Alarm action may run: only for an Arm
-/// (the safe direction), never for Disarm (ruling F-63: a disarm only ever comes from the user's
-/// own authenticated tap, as Unlock), never after a send of unknown delivery, and
-/// never after a 401 (QA-193: only Lock's retry may follow one).
+/// Whether Safety alerts read on after an Alarm action that failed (`readFailedArm`; nothing is sent, QA-546): only after
+/// an Arm, never after a send of unknown delivery or a 401 (QA-193), whose alert waits for a later reading.
 public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String, sendUncertain: Bool,
                                     enabled: Bool) -> Bool {
     guard AlarmAction(rawValue: action)?.isArm == true else { return false }
@@ -500,7 +498,7 @@ public enum ArmNeverSent: Equatable, Sendable {
     case left(String)
     /// Someone else armed it, or it has no such mode: "Arm wasn't sent".
     case notSent
-    /// Unreadable: Safety alerts' retry may still send it.
+    /// Unreadable: Safety alerts read on, and tell it.
     case unread
 }
 

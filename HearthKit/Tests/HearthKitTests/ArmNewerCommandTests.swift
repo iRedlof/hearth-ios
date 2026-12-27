@@ -3,9 +3,9 @@ import Testing
 @testable import HearthCore
 @testable import HearthKit
 
-/// An Arm of the person's, its retry, and everyone else: a newer command wins, someone else's Arm is never told
+/// An Arm of the person's that failed, and everyone else: a newer command wins, someone else's Arm is never told
 /// as a failed one, and no check is ever without its alert (F-61b, QA-213).
-@Suite("The Arm's retry and everyone else (QA-213)")
+@Suite("A failed Arm and everyone else (QA-213)")
 struct ArmNewerCommandTests {
     private static let panel = "alarm_control_panel.home"
     /// A minute ago: when taps are found unreadable is the real time.
@@ -26,21 +26,12 @@ struct ArmNewerCommandTests {
         func fail(_ arm: AlarmOperation) throws {
             _ = try store.finishAlarmOperation(expectedScope: "home", operationID: arm.id, error: "Couldn't confirm · Refresh to check")
         }
-        /// An Arm that failed, with its retry still to run.
+        /// An Arm that failed, with the readings after it still to come.
         func failedArm(sent: Bool = true) throws -> AlarmOperation {
             let arm = try tap("armHome")
             #expect(try store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: sent, now: now))
             try fail(arm)
             return arm
-        }
-        /// Every file of the store with `change` made to its record.
-        func rewrite(_ change: (inout [String: Any]) -> Void) throws {
-            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name.hasSuffix(".json") {
-                let url = folder.appendingPathComponent(name)
-                guard var record = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else { continue }
-                change(&record)
-                try JSONSerialization.data(withJSONObject: record).write(to: url)
-            }
         }
     }
 
@@ -53,8 +44,8 @@ struct ArmNewerCommandTests {
 
     // MARK: A first Arm answered 401
 
-    /// It may have been sent: whatever the readings say, the retry never sends it again (QA-193).
-    @Test("A first Arm answered 401, signed in or with a pasted token, never reaches the retry", arguments: [
+    /// It may have been sent: whatever the readings say, its alert waits for a later one (QA-193).
+    @Test("A first Arm answered 401, signed in or with a pasted token, isn't read on for", arguments: [
         HaClientText.notSent, HaClientText.signedOut, HaClientText.unavailable, "Sign-in rejected: check the token",
     ], [["disarmed"], ["unavailable"], ["disarmed", "arming"], ["arming", "disarmed"], ["armed_away"], ["armed_home"], []])
     func firstArm401(_ message: String, _ after: [String]) async throws {
@@ -74,112 +65,17 @@ struct ArmNewerCommandTests {
         #expect((result == .confirmed) == (after == ["armed_home"]))
     }
 
-    // MARK: The one send
+    // MARK: An Arm of Hearth's own
 
-    /// What reached Home Assistant. `meanwhile` runs right before the request leaves; `answer` is thrown after it.
-    private static func send(_ arm: AlarmOperation, _ house: House, inTime: @escaping @Sendable () -> Bool = { true },
-                             meanwhile: () throws -> Void = {}, whileOnItsWay: () throws -> Void = {},
-                             answer: (any Error)? = nil) async throws -> Int {
-        let errors = Seen()
-        var reached = 0
-        do {
-            try await sendArmRetry(arm, target: "armed_home", store: house.store, now: { now + 5 },
-                maySend: { armRetryMaySend(try? house.store.snapshot(), scope: "home", config: config, operationID: arm.id, now: now + 5) },
-                inTime: inTime, failed: { errors.add("\($0)") }) { allowed in
-                try meanwhile()
-                guard allowed() else { throw WidgetNotSent() }
-                #expect(allowed(), "asked again for a second connection")
-                reached += 1
-                try whileOnItsWay()
-                if let answer { throw answer }
-            }
-            #expect(answer == nil && reached == 1)
-        } catch { #expect(reached == 0 || answer != nil) }
-        return reached
-    }
-
-    @Test("Its own tap doesn't stop it; it is kept for a Disarm, with how it ended", arguments: [
-        (nil, .accepted), (HaError("no", code: 400), .refused), (HaError(HaClientText.notSent, code: 401), .unknown), (HaError("Sign-in rejected: check the token", code: 401), .unknown),
-        (HaError("bad", code: 502), .unknown), (URLError(.timedOut), .unknown),
-    ] as [((any Error)?, HearthArm.Ending)])
-    func kept(_ answer: (any Error)?, _ ending: HearthArm.Ending) async throws {
-        let house = House(), arm = try house.failedArm()
-        let sent = try await Self.send(arm, house, whileOnItsWay: { () throws -> Void in
-            let going = try house.store.hearthArm(Self.panel)
-            #expect(going?.onItsWay(now: Self.now + 6) == true)
-        }, answer: answer)
-        #expect(sent == 1)
-        let kept = try #require(try house.store.hearthArm(Self.panel))
-        #expect(kept.ending == ending && kept.target == "armed_home" && kept.sentAt == Self.now + 5)
-        #expect(try house.store.personCommand(Self.panel, since: arm.startedAt + 0.001) == nil)   // its own send isn't a person's
-    }
-
-    @Test("A person's newer command to the alarm right before it leaves: nothing is sent, and nothing is said", arguments: ["disarm", "armAway", "armHome"])
-    func newerCommand(_ action: String) async throws {
-        let house = House(), arm = try house.failedArm()
-        #expect(try await Self.send(arm, house, meanwhile: { try house.tap(action, at: 0.5) }) == 0)
-        #expect(try house.store.hearthArm(Self.panel) == nil)
-        #expect(try house.store.endArmCheck(expectedScope: "home", operationID: arm.id, armed: false) == nil)
-    }
-
-    /// Only the marker stops it here: as if the check had outlived the tap.
-    @Test("The marker alone stops it, and one that can't be read does too")
-    func marker() async throws {
-        for (record, sends) in [(["armHome": 0.0], 1), (["disarm": 0.5], 0), (["armAway": 0.5], 0), (nil, 0)] as [([String: Double]?, Int)] {
-            let house = House(), arm = try house.failedArm()
-            try house.rewrite { stored in
-                guard let record else { return stored["personCommands"] = "damaged" }
-                stored["personCommands"] = record.reduce(into: [:]) { all, one in
-                    all[Self.panel] = ["action": one.key, "at": (Self.now + one.value).timeIntervalSinceReferenceDate]
-                }
-            }
-            #expect(try await Self.send(arm, house) == sends, "\(record ?? [:])")
-            #expect(try house.store.snapshot().armCheck?.sent == true)
-        }
-    }
-
-    @Test("An Arm the retry sends counts as sent from then on, also if the first one never left")
-    func countsAsSent() async throws {
-        let house = House(), arm = try house.failedArm(sent: false)
-        #expect(try await Self.send(arm, house) == 1)
-        #expect(try house.store.snapshot().armCheck?.sent == true)
-    }
-
-    @Test("Its time runs out while the checks read their files: it isn't sent, and isn't kept")
-    func lateDuringTheChecks() async throws {
-        let house = House(), arm = try house.failedArm(), asked = Seen()
-        #expect(try await Self.send(arm, house, inTime: { asked.add(""); return asked.lines.count == 1 }) == 0)
-        #expect(asked.lines.count == 2)
-        #expect(try house.store.hearthArm(Self.panel) == nil)
-    }
-
-    @Test("Then its alert says \"wasn't sent\", unless the first Arm had left (QA-395)", arguments: [false, true])
-    func lateIsntSent(_ first: Bool) async throws {
-        let house = House(), arm = try house.failedArm(sent: first), asked = Seen()
-        let before = try house.store.snapshot().armCheck
-        #expect(try await Self.send(arm, house, inTime: { asked.add(""); return asked.lines.count == 1 }) == 0)
-        #expect(try house.store.snapshot().armCheck == before)
-        let check = try #require(try house.store.endArmCheck(expectedScope: "home", operationID: arm.id, armed: false))
-        #expect(ArmSafetyText.alert(.notArmed, action: check.action, sent: check.sent)?.title == (first ? "Home alarm won't arm (Home)" : "Arm wasn't sent"))
-    }
-
-    @Test("Too late, or another account's: it isn't sent, isn't kept, and isn't told as sent")
-    func notAllowed() async throws {
-        let late = House(), arm = try late.failedArm(sent: false)
-        #expect(try await Self.send(arm, late, inTime: { false }) == 0)
-        #expect(try late.store.hearthArm(Self.panel) == nil)
-        #expect(try late.store.snapshot().armCheck?.sent == false)
-        let other = House(), second = try other.failedArm()
-        #expect(try await Self.send(second, other, meanwhile: { _ = try other.store.replaceConfig(nil) }) == 0)
-    }
-
-    /// Both ways round: the retry's Arm and the card's Disarm meet in one locked step.
-    @Test("A Disarm while its Arm is on its way waits for it, then is sent though the panel reads disarmed")
+    /// Goodnight's Arm and the card's Disarm meet in one locked step.
+    @Test("A Disarm while an Arm of Hearth's own is on its way waits for it, then is sent though the panel reads disarmed")
     func disarmMeetsIt() async throws {
-        let house = House(), arm = try house.failedArm(), seen = Seen()
+        let house = House(), seen = Seen()
         let card = CardDisarm(store: house.store, alert: GoodnightAlert(show: { _, _ in }, remove: {}), runs: nil, home: "home",
                               now: { Self.now + 6 }, sleep: { _ in })
-        #expect(try await Self.send(arm, house, whileOnItsWay: { try house.tap("disarm", at: 6) }) == 1)
+        #expect(try house.store.claimHearthArm("goodnight", entityID: Self.panel, target: "armed_home", since: Self.now, now: Self.now + 5))
+        try house.tap("disarm", at: 6)
+        try house.store.endHearthArm("goodnight", .accepted)
         let late = try #require(try await card.lateArm(Self.panel))
         let states = Seen()
         let result = try await executeAlarmAction(entityID: Self.panel, action: "disarm", isCurrent: { true }, read: {
@@ -241,7 +137,7 @@ struct ArmNewerCommandTests {
         #expect(reads.lines.count == 1)
     }
 
-    @Test("Never sent: going off is said, someone else's Arm is no failure, and only an unreadable panel is tried again")
+    @Test("Never sent: going off is said, someone else's Arm is no failure, and only an unreadable panel is read on for")
     func neverSent() {
         #expect(armNeverSent("triggered") == .left("triggered"))
         for state in ["armed_away", "armed_home", "arming", "pending", "disarmed", "disarming"] { #expect(armNeverSent(state) == .notSent) }
@@ -285,9 +181,6 @@ struct ArmNewerCommandTests {
         #expect(await Self.notifier(seen, house.store).begin(arm, sent: true, scope: "home", store: house.store, now: Self.now))
         #expect(seen.lines == ["due 150, no check"])
         #expect(try house.store.snapshot().armCheck != nil)
-        // Later times only take the place of the one that is there.
-        await Self.notifier(seen, house.store).sends(arm, scope: "home", store: house.store, now: Self.now + 60)
-        #expect(seen.lines.dropFirst() == ["due 180, check"])
     }
 
     @Test("A check that isn't saved: replaced by a newer command its alert goes, or gets that one's time; after an error it stays")
@@ -347,7 +240,7 @@ struct ArmNewerCommandTests {
         }
     }
 
-    @Test("An old retry ends in between: the newer Arm keeps its alert at its own time while it may owe one, else none is left", arguments: Newer.allCases, [false, true])
+    @Test("An old Arm's readings end in between: the newer Arm keeps its alert at its own time while it may owe one, else none is left", arguments: Newer.allCases, [false, true])
     func oldRetryInTheGap(_ state: Newer, _ endsFirst: Bool) async throws {
         let house = House(), old = try house.failedArm(), phone = Phone(), store = house.store
         let arm = try house.tap("armAway", at: 1)

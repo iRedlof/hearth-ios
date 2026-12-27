@@ -393,14 +393,14 @@ struct StepRefusedNotSentTests {
     }
 
     /// The runtime is compiled only with the app, so its Arm branch is checked in the source.
-    @Test("The app's Arm: a 401 it can't confirm never reaches the retry")
+    @Test("The app's Arm: a 401 it can't confirm isn't read on for")
     func armRuntime() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("Shared/AlarmActionRuntime.swift"), encoding: .utf8)
         let branch = try #require(source.components(separatedBy: "case .refusedUnconfirmed:").dropFirst().first?
             .components(separatedBy: "case .rejected, .unconfirmed:").first)
-        #expect(branch.contains("markLockSendUncertain") && branch.contains("throw HaError(") && !branch.contains("safetyRetry("))
+        #expect(branch.contains("markLockSendUncertain") && branch.contains("throw HaError(") && !branch.contains("safetyReadings("))
     }
 
     static func arm(_ home: Home, _ renewal: Renewal = .works, action: String = "armHome") async throws -> AlarmActionResult {

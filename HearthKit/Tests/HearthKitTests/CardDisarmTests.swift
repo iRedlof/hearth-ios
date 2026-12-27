@@ -1895,7 +1895,7 @@ struct CardDisarmTests {
         func at(_ text: String) throws -> String.Index { try #require(perform.range(of: text), "\(text)").lowerBound }
         #expect(try at("disarm.began()") < at("await notify()"))
         #expect(try at("await notify()") < at("try await disarm?.lateArm(entityID)"), "the card says so before it waits")
-        let card = try #require(perform.components(separatedBy: "private static func safetyRetry(").first)
+        let card = try #require(perform.components(separatedBy: "private static func safetyReadings(").first)
         #expect(card.components(separatedBy: "client.callService(").count == 2, "one Disarm")
         #expect(try at("if disarm?.readsDisarmed == true {") < at("throw HaError(outcome == .rejected"))
         #expect(try at("unknown: {") < at("disarm?.sent()"))

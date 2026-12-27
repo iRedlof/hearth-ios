@@ -45,22 +45,22 @@ struct ArmSafetyCheckTests {
         let house = House(), id = try house.failedArm()
         let newer = try house.begin(action)
         #expect(try house.now.armCheck == nil)
-        #expect(!armRetryMaySend(try house.now, scope: "home", config: Self.config, operationID: id))
+        #expect(!armStillFollowed(try house.now, scope: "home", config: Self.config, operationID: id))
         try house.finish(newer)   // confirmed: the record is empty, as after a Lock
         #expect(try house.now.alarmOperation == nil)
-        #expect(!armRetryMaySend(try house.now, scope: "home", config: Self.config, operationID: id))
+        #expect(!armStillFollowed(try house.now, scope: "home", config: Self.config, operationID: id))
         #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)
         #expect(try house.settle(Self.reading("disarmed", 200, changed: 60), now: 200) == .waiting)
     }
 
-    @Test("A Lock, confirmed or not, stops the second send but never the alert")
+    @Test("A Lock, confirmed or not, ends neither the reading on nor the alert")
     func lock() throws {
         let house = House(), id = try house.failedArm()
         let lock = try house.begin("lock", "lock.front")
-        #expect(!armRetryMaySend(try house.now, scope: "home", config: Self.config, operationID: id))
+        #expect(armStillFollowed(try house.now, scope: "home", config: Self.config, operationID: id))
         try house.finish(lock)
         #expect(try house.now.alarmOperation == nil)
-        #expect(!armRetryMaySend(try house.now, scope: "home", config: Self.config, operationID: id))
+        #expect(armStillFollowed(try house.now, scope: "home", config: Self.config, operationID: id))
         #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) != nil)
         #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)   // told once
     }
@@ -101,7 +101,7 @@ struct ArmSafetyCheckTests {
 
     // MARK: When it is due
 
-    @Test("Due 150 s after the retry began, later for a late send or a long exit delay", arguments: [
+    @Test("Due 150 s after the Arm failed, later for a long exit delay", arguments: [
         ("", 150), (#","exit_delay":60"#, 150), (#","exit_delay":180"#, 220), (#","delay":180"#, 220),
         (#","exit_delay":200,"delay":10"#, 240), (#","exit_delay":0,"delay":180"#, 220), (#","exit_delay":0"#, 150),
         (#","exit_delay":null"#, 150), (#","exit_delay":-5"#, 150), (#","exit_delay":999999"#, 150),
@@ -125,14 +125,6 @@ struct ArmSafetyCheckTests {
         #expect(try house.now.armCheck?.noticeAt == Self.at(150))
     }
 
-    @Test("A second send late in the retry gets its full 120 s")
-    func lateSend() throws {
-        let house = House(), id = try house.failedArm()
-        #expect(try house.store.armCheckSends(expectedScope: "home", operationID: id, now: Self.at(20)) == nil)
-        #expect(try house.store.armCheckSends(expectedScope: "home", operationID: id, now: Self.at(100)) == Self.at(220))
-        #expect(try house.store.armCheckSends(expectedScope: "home", operationID: "another", now: Self.at(300)) == nil)
-    }
-
     @Test("The Alarm widget reads again shortly before the alert is due")
     func widgetReads() throws {
         let house = House()
@@ -148,7 +140,7 @@ struct ArmSafetyCheckTests {
         ("armed_home", 60, 50, false, .ended(.armed)), ("armed_home", 5000, 50, true, .ended(.armed)),
         ("triggered", 60, 50, false, .ended(.triggered)),
         ("arming", 60, 50, true, .waiting), ("pending", 60, 50, true, .waiting), ("unavailable", 60, 50, true, .waiting),
-        // Not armed: while the retry may still send, it decides; then this does.
+        // Not armed: while the readings after the Arm go on, they decide; then this does.
         ("disarmed", 60, -500, false, .waiting), ("disarmed", 60, -500, true, .ended(.notArmed)),
         ("disarmed", 151, 100, false, .ended(.notArmed)), ("disarmed", 1200, -500, false, .ended(.notArmed)),
         ("armed_away", 60, 50, false, .waiting), ("armed_away", 60, 50, true, .ended(.otherMode("armed_away"))),
@@ -162,14 +154,14 @@ struct ArmSafetyCheckTests {
         #expect(told == expected)
         #expect(try (house.now.armCheck == nil) == (expected != .waiting))
         if expected == .ended(.armed) { #expect(try house.now.alarmOperation == nil) }
-        // Once settled, neither the retry nor another reading tells it again.
+        // Once settled, neither those readings nor another tells it again.
         if expected != .waiting {
             #expect(try house.settle(Self.reading(state, read + 1, changed: changed), now: read + 1) == .waiting)
             #expect(try house.store.endArmCheck(expectedScope: "home", operationID: id, armed: false) == nil)
         }
     }
 
-    @Test("A reading from before the retry, from the future, or of another panel says nothing")
+    @Test("A reading from before the Arm failed, from the future, or of another panel says nothing")
     func otherReadings() throws {
         let house = House()
         _ = try house.failedArm()

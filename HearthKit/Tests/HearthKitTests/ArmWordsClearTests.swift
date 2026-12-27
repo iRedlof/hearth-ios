@@ -185,15 +185,15 @@ struct ArmWordsClearTests {
 
     // MARK: Safety alerts on
 
-    @Test("While its retry still runs the record stays, so the retry and its alert go on; the card doesn't say \"Didn't arm\"", arguments: ["arming", "armed_home"])
-    func retryRuns(_ state: String) throws {
+    @Test("While the readings after it still run the record stays, so they and its alert go on; the card doesn't say \"Didn't arm\"", arguments: ["arming", "armed_home"])
+    func readingsRun(_ state: String) throws {
         let house = House(), arm = try house.arm()
         #expect(try house.store.beginArmCheck(expectedScope: "home", operationID: arm.id, sent: true, now: Self.now + 21))
         try house.fails(arm)
         try house.reads(state, at: 30)
         let kept = try house.store.snapshot()
         #expect(kept.alarmOperation?.id == arm.id && kept.armCheck?.operationID == arm.id)
-        #expect(armRetryMaySend(kept, scope: "home", config: try #require(kept.config), operationID: arm.id, now: Self.now + 31))
+        #expect(armStillFollowed(kept, scope: "home", config: try #require(kept.config), operationID: arm.id))
         #expect(try house.words(at: 31) == nil)
     }
 

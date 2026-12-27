@@ -38,7 +38,7 @@ public struct ArmSafetyNotifier: Sendable {
     }
 
     /// The first Arm's own step ended. Without an answer the alert stays due, for a later reading to settle. Once
-    /// the retry has begun this does nothing.
+    /// the readings after it have begun this does nothing.
     public func firstEnded(_ ending: FirstArmEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore) {
         do {
             guard let check = try store.endFirstArmCheck(expectedScope: scope, operationID: operation.id, ending) else {
@@ -50,9 +50,9 @@ public struct ArmSafetyNotifier: Sendable {
         } catch { failed(error) }   // the scheduled alert still comes
     }
 
-    /// "Couldn't confirm" is with the system before its check is saved and before the retry starts: wherever iOS
+    /// "Couldn't confirm" is with the system before its check is saved and before the readings start: wherever iOS
     /// stops Hearth, there is never a check without its alert. An alert too many is better than silence.
-    /// `sent`: the failed Arm left the phone. `first`: `first(_:)` saved its check. false: no retry.
+    /// `sent`: the failed Arm left the phone. `first`: `first(_:)` saved its check. false: nothing to read on for.
     public func begin(_ operation: AlarmOperation, sent: Bool, scope: String, store: HaStateStore, first: Bool = false,
                       now: Date = .now) async -> Bool {
         let due = now.addingTimeInterval(ArmSafetyText.cantConfirmAfter)
@@ -68,14 +68,7 @@ public struct ArmSafetyNotifier: Sendable {
         }
     }
 
-    /// The retry is about to send again.
-    public func sends(_ operation: AlarmOperation, scope: String, store: HaStateStore, now: Date = .now) async {
-        do {
-            if let due = try store.armCheckSends(expectedScope: scope, operationID: operation.id, now: now) { await postpone(operation.id, to: due, store: store) }
-        } catch { failed(error) }
-    }
-
-    /// The retry's ending. Without an answer the alert stays due, for a later reading to settle.
+    /// How it ended by the readings. Without an answer the alert stays due, for a later reading to settle.
     public func ended(_ ending: ArmRetryEnding, _ operation: AlarmOperation, scope: String, store: HaStateStore) {
         do {
             let ours: Bool
@@ -110,14 +103,14 @@ public struct ArmSafetyNotifier: Sendable {
     /// A new Arm or Disarm began: the store ended the earlier Arm's check with it.
     public func replaced() { remove() }
 
-    /// A Goodnight that arms was accepted: from here on nothing sends the earlier Arm again, and Goodnight's
+    /// A Goodnight that arms was accepted: from here on the earlier Arm is over, and Goodnight's
     /// own notice speaks for the alarm.
     public func superseded(scope: String, store: HaStateStore) {
         do { try store.dropArmCheck(expectedScope: scope) } catch { failed(error) }
         remove()
     }
 
-    /// Safety alerts were switched off: nothing more comes for an Arm that failed before, and nothing sends it again.
+    /// Safety alerts were switched off: nothing more comes for an Arm that failed before.
     public func switchedOff(scope: String, store: HaStateStore) {
         do { try store.dropArmCheck(expectedScope: scope) } catch { failed(error) }
         cancelScheduled()
