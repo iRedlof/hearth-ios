@@ -264,6 +264,69 @@ import Testing
         #expect(!another)
     }
 
+    private static let config = HaConfig(baseUrl: "https://example.invalid", token: "inert",
+                                         entityId: "alarm_control_panel.home", lockId: "lock.door", lockName: "Entrance")
+
+    /// A store whose alarm was checked at `checked`.
+    private static func checkedStore(_ directory: URL) throws -> HaStateStore {
+        let store = HaStateStore(directory: directory, initialConfig: config, initialScope: "scope")
+        _ = try store.merge([config.entityId: HaStateReading(entityID: config.entityId, json: """
+            {"entity_id":"alarm_control_panel.home","state":"disarmed","attributes":{"supported_features":3}}
+            """, checkedAt: checked)], expectedScope: "scope")
+        return store
+    }
+
+    /// QA-684: last checked 20 minutes before Hearth is opened during a card's step.
+    @Test func aStateOnlyOldByAgeIsReadOnceMoreAfterTheStep() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try Self.checkedStore(directory)
+        let opened = Self.checked.addingTimeInterval(20 * 60)
+        let begun = try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: store.snapshot().alarmRevision,
+                                                  entityID: "lock.door", action: "lock", now: opened.addingTimeInterval(-5))
+        let running = try #require(begun)
+        let shown = alarmStoredSnapshot(running, now: opened)
+        #expect(shown.stale, "never as current")
+        let failed = alarmAnswerFailed(shown)
+        #expect(!failed)
+        var reads = HomeAlarmReads()
+        let held = reads.begin(.refresh, now: opened)
+        let tookHeld = reads.takes(held, checkedAt: Self.checked, failed: failed)
+        #expect(tookHeld)
+        #expect(reads.awaiting)
+        let ended = try store.expireAlarmOperation(now: opened.addingTimeInterval(120))
+        #expect(ended.alarmOperation?.pending != true)
+        let follows = reads.readsAgain(after: ended)
+        #expect(follows)
+        // Held again though nothing new was sent: still old, and no further read.
+        let again = reads.begin(.comingBack, now: opened.addingTimeInterval(121))
+        let tookAgain = reads.takes(again, checkedAt: Self.checked, failed: failed)
+        #expect(tookAgain)
+        let another = reads.readsAgain(after: ended)
+        #expect(!another)
+    }
+
+    /// An error stays a failure, whatever the state's age; so do no setup and no answer at all.
+    @Test(arguments: [10.0, 20 * 60])
+    func aFailedAnswerStaysAFailure(age: TimeInterval) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try Self.checkedStore(directory)
+        let now = Self.checked.addingTimeInterval(age)
+        let merged = try store.merge([:], expectedScope: "scope", failures: [Self.config.entityId: "No connection"], checkedAt: now)
+        let context = try #require(merged)
+        #expect(alarmAnswerFailed(alarmStoredSnapshot(context, now: now)))
+        #expect(alarmAnswerFailed(AlarmFetchResult(setup: true).snapshot(now: now)))
+        #expect(alarmAnswerFailed(nil))
+    }
+
+    @Test func aFreshAnswerIsNoFailure() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let context = try Self.checkedStore(directory).snapshot()
+        #expect(!alarmAnswerFailed(alarmStoredSnapshot(context, now: Self.checked)))
+    }
+
     /// The last state stays readable while the new read runs, but never as current.
     @Test func whileReadingTheLastStateIsShownAsOld() throws {
         let now = Date(timeIntervalSince1970: 1_000)
@@ -324,7 +387,7 @@ import Testing
     @Test func everyAnswerGoesThroughTheRule() throws {
         let text = try Self.source("Hearth/Home/HomeView.swift")
         let take = try Self.part(text, from: "private func takeAlarm(", to: "\n    }\n")
-        #expect(take.contains("guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: failed) else { return }"))
+        #expect(take.contains("guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: alarmAnswerFailed(snapshot)) else { return }"))
         #expect(text.components(separatedBy: " alarm = ").count == 2, "only takeAlarm sets the tile")
         #expect(text.contains("takeAlarm(snapshot, from: alarmRead)"))
     }

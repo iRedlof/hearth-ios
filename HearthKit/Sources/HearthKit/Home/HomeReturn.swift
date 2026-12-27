@@ -60,7 +60,7 @@ public struct HomeAlarmReads: Sendable {
 
     /// True when the tile takes this read's answer; none from an older read is taken after it.
     /// `checkedAt`: when the state it shows was checked (an earlier time after a failed read).
-    /// `failed`: it says itself that it is old or failed. Any other state from before the read
+    /// `failed`: it says itself that it failed (`alarmAnswerFailed`). Any other state from before the read
     /// began was not asked for by it, so it is shown as old, on a launch or a pull too.
     public mutating func takes(_ read: Int, checkedAt: Date?, failed: Bool) -> Bool {
         guard read >= oldest, let start = starts[read] else { return false }
@@ -86,6 +86,15 @@ public struct HomeAlarmReads: Sendable {
         guard let checkedAt else { return true }
         return !(0...Self.staysCurrent).contains(now.timeIntervalSince(checkedAt))
     }
+}
+
+/// Whether the alarm's answer says itself that it failed: none, no setup, or an error. A state that
+/// is only old by its age has not failed: a card's running step held its read back, and it is read
+/// once more when that step is over (QA-684).
+public func alarmAnswerFailed(_ snapshot: AlarmSnapshot?) -> Bool {
+    guard let snapshot, !snapshot.setup else { return true }
+    guard let error = snapshot.error else { return snapshot.stale }
+    return error != alarmOldDataError
 }
 
 /// The last known alarm in the card's old-reading look, for while a new read runs: greyed, with

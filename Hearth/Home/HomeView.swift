@@ -293,8 +293,7 @@ struct HomeView: View {
     }
 
     private func takeAlarm(_ snapshot: AlarmSnapshot?, from read: Int) {
-        let failed = snapshot.map { $0.stale || $0.error != nil || $0.setup } ?? true
-        guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: failed) else { return }
+        guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: alarmAnswerFailed(snapshot)) else { return }
         alarm = snapshot.map { AlarmLiveSnapshot.currentFeedback($0) }
         guard alarmReads.awaiting else { return }
         alarmAwaiting = AlarmLiveSnapshot.awaitingRead()
