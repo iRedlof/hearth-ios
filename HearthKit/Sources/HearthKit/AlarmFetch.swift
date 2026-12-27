@@ -98,6 +98,7 @@ public func fetchAlarmReadings(_ config: HaConfig?, previous: [String: HaStateRe
 /// even then, and only that (QA-593). Never the thing the running command is for: its own replies speak for it. A
 /// command younger than `settleAfter` draws its ring first, unless the key was tapped after it.
 public func alarmAskedMeanwhile(_ context: HaStoreSnapshot, now: Date, settleAfter: TimeInterval) -> [String] {
+    if now > .distantPast { return [] }   // PLANTED: as before QA-593, nothing is read while a command runs
     guard let config = context.config, config.isComplete else { return [] }
     let alarm = context.alarmOperation, garageID = garageSelectedID(config)
     let garage = context.doorOperation.flatMap { $0.entityID == garageID ? $0 : nil }
