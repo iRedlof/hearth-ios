@@ -96,12 +96,11 @@ enum AlarmLiveSnapshot {
     /// step may run in the widget's process, so the shared store is looked at, never the house; the
     /// store itself ends a step nothing settled. The very record that showed none is returned, so a
     /// command begun just after it counts as newer (`HomeAlarmReads.readsAgain`).
-    static func stepsEnded() async -> HaStoreSnapshot? {
-        while true {
-            do { try await Task.sleep(for: .seconds(1)) } catch { return nil } // Cancelled.
-            guard let context = try? HaConfigStore.alarmContext() else { return nil }
-            if context.alarmOperation?.pending != true && !garageCommandPending(context) { return context }
-        }
+    static func stepsEnded() async -> AlarmStepLook {
+        await alarmStepsEnded(look: {
+            guard let context = try? HaConfigStore.alarmContext() else { return .unreadable }
+            return context.alarmOperation?.pending == true || garageCommandPending(context) ? .running : .ended(context)
+        }, sleep: { try await Task.sleep(for: .seconds(1)) })
     }
 
     /// The last known alarm while a new read runs, never as current.

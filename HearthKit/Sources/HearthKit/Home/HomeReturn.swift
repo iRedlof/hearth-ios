@@ -81,11 +81,38 @@ public struct HomeAlarmReads: Sendable {
         return true
     }
 
+    /// A step still running at the wait's limit is followed by no read: the state stays shown as old.
+    public mutating func readsAgain(after look: AlarmStepLook) -> Bool {
+        switch look {
+        case .running: false
+        case .unreadable: readsAgain(after: HaStoreSnapshot?.none)
+        case .ended(let context): readsAgain(after: context)
+        }
+    }
+
     /// A time in the future (a clock set back) counts as old.
     private func isOld(now: Date) -> Bool {
         guard let checkedAt else { return true }
         return !(0...Self.staysCurrent).contains(now.timeIntervalSince(checkedAt))
     }
+}
+
+/// One look at the shared store for a card's running step.
+public enum AlarmStepLook: Sendable { case running, unreadable, ended(HaStoreSnapshot) }
+
+/// How many looks, one a second, wait for a card's step: two minutes, longer than any step's own
+/// limit. Counted, not timed: with the clock set back, the store's limit can be hours away (QA-685).
+public let alarmStepLooks = 120
+
+/// Looks until no step runs any more. `.running`: one still does after the last look, or the wait
+/// was cancelled.
+public func alarmStepsEnded(look: () -> AlarmStepLook, sleep: () async throws -> Void) async -> AlarmStepLook {
+    for _ in 0..<alarmStepLooks {
+        do { try await sleep() } catch { return .running } // Cancelled.
+        let seen = look()
+        guard case .running = seen else { return seen }
+    }
+    return .running
 }
 
 /// Whether the alarm's answer says itself that it failed: none, no setup, or an error. A state that

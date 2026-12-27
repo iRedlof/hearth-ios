@@ -306,6 +306,48 @@ import Testing
         #expect(!another)
     }
 
+    /// QA-685: the clock was set back an hour during the step, so its start is still to come and the
+    /// store doesn't end it. The wait ends all the same; the state stays old and nothing is read.
+    @Test func theWaitForAStepEndsThoughTheClockWasSetBack() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try Self.checkedStore(directory)
+        let start = Self.checked.addingTimeInterval(3_600)
+        let begun = try store.beginAlarmOperation(expectedScope: "scope", expectedRevision: store.snapshot().alarmRevision,
+                                                  entityID: "lock.door", action: "lock", now: start)
+        let operation = try #require(begun?.alarmOperation)
+        var reads = Self.showing()
+        Self.hold(&reads, at: Self.checked.addingTimeInterval(5))
+        var looks = 0, sleeps = 0
+        let seen = await alarmStepsEnded(look: {
+            looks += 1
+            guard let context = try? store.expireAlarmOperation(now: Self.checked.addingTimeInterval(Double(looks))) else { return .unreadable }
+            return context.alarmOperation?.pending == true ? .running : .ended(context)
+        }, sleep: {
+            sleeps += 1
+            if sleeps > 300 { throw CancellationError() } // Without a limit it would never end.
+        })
+        #expect(looks == 120)
+        let follows = reads.readsAgain(after: seen)
+        #expect(!follows)
+        #expect(reads.awaiting, "never as current")
+        let left = try store.snapshot().alarmOperation
+        #expect(left?.id == operation.id && left?.pending == true, "nothing sent, nothing ended")
+    }
+
+    @Test func theWaitEndsWithTheStep() async {
+        let context = HaStoreSnapshot(config: nil, scope: "scope", alarmRevision: "a", doorActionRevision: "1")
+        for end in [AlarmStepLook.ended(context), .unreadable] {
+            var reads = Self.showing()
+            Self.hold(&reads, at: Self.checked.addingTimeInterval(5))
+            var looks = 0
+            let seen = await alarmStepsEnded(look: { looks += 1; return looks < 3 ? .running : end }, sleep: {})
+            #expect(looks == 3)
+            let follows = reads.readsAgain(after: seen)
+            #expect(follows)
+        }
+    }
+
     /// An error stays a failure, whatever the state's age; so do no setup and no answer at all.
     @Test(arguments: [10.0, 20 * 60])
     func aFailedAnswerStaysAFailure(age: TimeInterval) throws {
@@ -410,8 +452,9 @@ import Testing
         // One look at the store ends a step past its time limit, and is itself what is remembered.
         let steps = try Self.part(Self.source("Shared/AlarmLiveSnapshot.swift"),
                                   from: "static func stepsEnded()", to: "\n    }\n")
-        #expect(steps.contains("guard let context = try? HaConfigStore.alarmContext() else { return nil }"))
-        #expect(steps.contains("if context.alarmOperation?.pending != true && !garageCommandPending(context) { return context }"))
+        #expect(steps.contains("await alarmStepsEnded(look: {"))
+        #expect(steps.contains("guard let context = try? HaConfigStore.alarmContext() else { return .unreadable }"))
+        #expect(steps.contains("return context.alarmOperation?.pending == true || garageCommandPending(context) ? .running : .ended(context)"))
     }
 
     /// The extra read is a read: it sends no command and asks for no further read.
