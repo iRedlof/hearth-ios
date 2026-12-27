@@ -2,8 +2,8 @@ import Foundation
 import Testing
 
 /// The ChargePoint widget's ↻ reads again where it is: a control in every card the widget draws, whose
-/// intent never opens Hearth. WidgetKit keeps no control for a label whose outermost modifier is
-/// `invalidatableContent`, so iOS's waiting look has to stay inside the label.
+/// intent never opens Hearth. The widget lies on a full-bleed control, and a label holding
+/// `invalidatableContent` loses its tap to it, so iOS's waiting look stays out of the label.
 @Suite("The ChargePoint widget's refresh arrow acts in place")
 struct CpWidgetRefreshArrowTests {
     static func source(_ path: String) throws -> String {
@@ -21,21 +21,21 @@ struct CpWidgetRefreshArrowTests {
             .filter { !$0.isEmpty }
     }
 
-    @Test("The one card's arrow: the waiting look is inside its label, never the outermost modifier")
+    @Test("The one card's arrow: no waiting look in its label")
     func cardArrowIsAControl() throws {
         let label = try Self.lines(try Self.source("Shared/CpCard/CpCardView.swift"),
                                    from: "        Button(intent: CpWidgetRefreshIntent()) {\n", to: "\n        }\n")
         #expect(label.first?.hasPrefix("Image(systemName: \"arrow.clockwise\")") == true)
-        #expect(label.filter { $0.contains("invalidatableContent") } == [".invalidatableContent()"], "one waiting look")
-        #expect(label.last == ".background(surfaceInk.opacity(0.14), in: Circle())", "ends with \(label.last ?? "nothing")")
+        #expect(!label.contains { $0.contains("invalidatableContent") || $0.contains("waitingLook") })
+        #expect(label.last == ".contentShape(Circle())", "ends with \(label.last ?? "nothing")")
     }
 
-    @Test("The Beacon card's arrow: the waiting look is inside its label too")
+    @Test("The Beacon card's arrow: no waiting look on ChargePoint's")
     func beaconArrowIsAControl() throws {
         let source = try Self.source("Shared/BeaconFreshness.swift")
         #expect(source.contains("Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)"))
         let label = try Self.lines(source, from: "private var refreshLabel: some View {\n", to: "\n    }\n")
-        #expect(label.filter { $0.contains("invalidatableContent") } == [".invalidatableContent()"], "one waiting look")
+        #expect(label.filter { $0.contains("invalidatableContent") } == [".invalidatableContent(!isChargePoint)"], "the other widgets keep theirs")
         #expect(label.last == ".accessibilityLabel(\"Check again\")", "ends with \(label.last ?? "nothing")")
     }
 

@@ -174,6 +174,8 @@ struct CpCardView: View {
         .frame(width: isCountdown ? fit.heroWidth : nil, alignment: .leading)
         .fixedSize(horizontal: !isCountdown, vertical: false)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A countdown is a system timer: under the catcher, so that a tap there reaches no key.
+        .overlay { if isCountdown, card.surface == .widget { CpWidgetTapCatcher() } }
         .cpProbeElement("railHero", CpCardFit.railHeroText(card)) {
             Text(CpCardFit.railHeroText(card)).font(.system(size: fit.heroSize, weight: .heavy)).monospacedDigit()
                 .tracking(PanelMetrics.heroTracking)
@@ -216,6 +218,8 @@ struct CpCardView: View {
             if let checked = card.checked, fit.showsStamp {
                 CpLiveCheckedStamp(time: checked, ink: surfaceInk.opacity(PanelMetrics.secondaryOpacity),
                                    word: card.stampWord)
+                    // iOS's own waiting look from a ↻ tap until the fresh reading lands.
+                    .waitingLook(card.surface == .widget) { CpWidgetTapCatcher() }
             }
             if card.surface == .widget { refresh }
         }
@@ -224,15 +228,16 @@ struct CpCardView: View {
     /// The widget's ↻ (an allowed difference): read ChargePoint again now. It keeps the old
     /// header's states (`BeaconPanelHeader.freshness`): dimmed while a command of the card's own
     /// runs, the amber dot when the last check failed, and iOS's own waiting look from the tap
-    /// until the fresh reading lands (`invalidatableContent`). That look stays on the arrow, inside
-    /// the label: WidgetKit keeps no control for a label whose outermost modifier it is.
+    /// until the fresh reading lands (`invalidatableContent`). That look is the stamp's (`header`), never
+    /// in this label: there the ↻ loses its tap to the widget's full-bleed control under the card
+    /// (`CpWidgetTapCatcher`, F-103).
     private var refresh: some View {
         Button(intent: CpWidgetRefreshIntent()) {
             Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold))
                 .foregroundStyle(surfaceInk.opacity(card.freshness.checking ? PanelMetrics.reloadInFlightOpacity : 1))
-                .invalidatableContent()
                 .frame(width: CpCardFit.refreshSize, height: CpCardFit.refreshSize)
                 .background(surfaceInk.opacity(0.14), in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Check again")
@@ -352,6 +357,7 @@ struct CpCardView: View {
                 // One working pattern: the working key and its spinner, nothing else to tap.
                 BeaconPanelKey(title: working.title, style: .plain, spinner: true, ring: working.ring,
                                measured: fit.workingKey, spinnerFits: fit.workingSpinner)
+                    .overlay { if card.surface == .widget { CpWidgetTapCatcher() } }   // its ring moves
             } else if !card.keys.isEmpty {
                 HStack(spacing: PanelMetrics.keySpacing) {
                     ForEach(Array(card.keys.enumerated()), id: \.offset) { index, key in

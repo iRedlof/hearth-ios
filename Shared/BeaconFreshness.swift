@@ -37,6 +37,7 @@ struct BeaconFreshness: View {
     @Environment(\.panelSize) private var panelSize
     /// Nil when there is no check time to print (not set up, never read): never "Checked —".
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
+    private var isChargePoint: Bool { kind == CpWidgetRefreshIntent.kind }
 
     var body: some View {
         HStack(spacing: PanelMetrics.stampSpacing) {
@@ -88,7 +89,9 @@ struct BeaconFreshness: View {
                                         removal: .opacity))
         }
         .animation(.easeOut(duration: PanelMetrics.reloadRippleSeconds), value: taps)
-        .invalidatableContent()
+        // Not on ChargePoint's: its widget lies on a full-bleed control (`CpWidgetTapCatcher`, F-103), and a
+        // label holding invalidatable content loses its tap to it.
+        .invalidatableContent(!isChargePoint)
         .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
         .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
         .accessibilityLabel("Check again")

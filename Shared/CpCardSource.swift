@@ -115,6 +115,17 @@ import HearthKit
         }
     }
 
+    /// What an empty tap on the widget draws, without a read: the kept card, or, when the last read failed, that
+    /// failure's own card again, as it was drawn. Nil when there is neither, or how it failed isn't known: read then.
+    /// (The phone's stored reading carries its own failure.)
+    nonisolated static func entryAfterBlankTap(now: Date = .now) -> (snap: CpSnapshot, stage: CpWidgetCardStage?)? {
+        guard CpBrainModeCache.runsChargePoint, let record = CpBrainViewCache.current(), record.failedAt != nil else {
+            return keptEntry(now: now)
+        }
+        guard let failed = CpBrainRead.keptFailure(record) else { return nil }
+        return widgetEntry((CpBrainViewCache.card(failed), false, failed), now: now)
+    }
+
     /// QA-73 PR 5 (#278 review): a fetched widget entry's snapshot and stage from ONE read
     /// (`CpWidgetEntryRead`): brain mode the fetch's own read; phone mode the store read once for
     /// both. Never a second read that a write landing after the fetch could have changed.

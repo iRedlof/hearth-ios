@@ -231,6 +231,9 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public let receivedAt: Date
     /// Device time of a failed read after this answer; nil while the last read worked.
     public let failedAt: Date?
+    /// How that read failed (`CpBrainFailure`), for the card drawn again without a read
+    /// (`CpBrainRead.keptFailure`); nil while the last read worked, and in a record written before it was kept.
+    public let failure: String?
     /// The offer this answer shows, as the snapshot's `target` names it: what a key drawn from it
     /// sends with accept, snooze, rejoin, still and done. nil when nothing is actionable (and in a
     /// record written before commands went through the brain).
@@ -278,7 +281,8 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     public var liveStateTime: Date { liveUpdatedAt ?? brainNow }
 
     public init(scope: String, brainNow: Date, state: CpState?, display: CpSnapshot, observedAt: Date? = nil,
-                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, target: HaBrainTarget? = nil,
+                requestedAt: Date, receivedAt: Date, failedAt: Date? = nil, failure: String? = nil,
+                target: HaBrainTarget? = nil,
                 plugsCheckedAt: Date? = nil, canStop: Bool? = nil, stopTarget: HaBrainStopTarget? = nil,
                 acceptMode: CpAcceptMode? = nil, liveUpdatedAt: Date? = nil, excludedChargers: [Int64]? = nil,
                 offerExcluded: Bool? = nil, readingAfter: String? = nil, corrected: CpBrainCorrection? = nil,
@@ -291,7 +295,7 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
         self.corrected = corrected
         self.scope = scope; self.brainNow = brainNow; self.state = state; self.display = display
         self.observedAt = observedAt; self.requestedAt = requestedAt; self.receivedAt = receivedAt
-        self.failedAt = failedAt; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
+        self.failedAt = failedAt; self.failure = failure; self.target = target; self.plugsCheckedAt = plugsCheckedAt; self.canStop = canStop
         self.stopTarget = stopTarget; self.acceptMode = acceptMode
         self.liveUpdatedAt = liveUpdatedAt; self.excludedChargers = excludedChargers
         self.offerExcluded = offerExcluded
@@ -300,16 +304,16 @@ public struct CpBrainViewRecord: Codable, Sendable, Equatable {
     /// This answer with the excluded list a Save just set (the rest as the brain sent it).
     func excluding(_ ids: [Int64]) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
-                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: failedAt, target: target,
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: failedAt, failure: failure, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: ids,
                           offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed,
                           autoSnoozeFailed: autoSnoozeFailed)
     }
 
-    func failed(at date: Date) -> CpBrainViewRecord {
+    func failed(at date: Date, failure: String? = nil) -> CpBrainViewRecord {
         CpBrainViewRecord(scope: scope, brainNow: brainNow, state: state, display: display, observedAt: observedAt,
-                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, target: target,
+                          requestedAt: requestedAt, receivedAt: receivedAt, failedAt: date, failure: failure, target: target,
                           plugsCheckedAt: plugsCheckedAt, canStop: canStop, stopTarget: stopTarget,
                           acceptMode: acceptMode, liveUpdatedAt: liveUpdatedAt, excludedChargers: excludedChargers,
                           offerExcluded: offerExcluded, sessionKw: sessionKw, signInLapsed: signInLapsed,
@@ -383,11 +387,11 @@ public struct CpBrainViewStore: Sendable {
         return result
     }
 
-    /// Notes a failed read on this account's stored answer (it stops driving the Live Activity).
-    public func markFailed(scope: String, at date: Date) throws {
+    /// Notes a failed read, and how it failed, on this account's stored answer (it stops driving the Live Activity).
+    public func markFailed(scope: String, at date: Date, failure: String? = nil) throws {
         try storage.update { data in
             guard let cached = Self.decode(data), cached.scope == scope, date >= cached.receivedAt else { return nil }
-            return try JSONEncoder().encode(cached.failed(at: date))
+            return try JSONEncoder().encode(cached.failed(at: date, failure: failure))
         }
     }
 
