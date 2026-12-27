@@ -349,7 +349,7 @@ import Testing
     }
 
     /// An error stays a failure, whatever the state's age; so do no setup and no answer at all.
-    @Test(arguments: [10.0, 20 * 60])
+    @Test(arguments: [10.0, 1_200.0])
     func aFailedAnswerStaysAFailure(age: TimeInterval) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
