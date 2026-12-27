@@ -32,11 +32,17 @@ public func alarmCommand(_ reading: HaStateReading, entityID: String, action: St
     guard let command = alarmTarget(entityID: entityID, action: action),
           let state = alarmObservation(reading, entityID: entityID) else { return nil }
     if command.domain == "alarm_control_panel" {
-        guard let action = AlarmAction(rawValue: action), alarmAvailableActions(state).contains(action) else { return nil }
+        guard let action = AlarmAction(rawValue: action),
+              alarmAvailableActions(state).contains(action) || (action == .armNight && canArmNight(state)) else { return nil }
     } else {
         guard lockActionFor(state.state)?.rawValue == action else { return nil }
     }
     return command
+}
+
+/// Night has no key on the alarm card, so `alarmAvailableActions` never lists it; Goodnight sends it.
+private func canArmNight(_ state: AlarmState) -> Bool {
+    state.state == "disarmed" && state.supportedFeatures.map { $0 & 4 != 0 } ?? false
 }
 
 public enum AlarmActionResult: Sendable, Equatable { case confirmed, obsolete, rejected, unconfirmed }

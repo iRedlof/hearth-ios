@@ -46,9 +46,9 @@ struct RoutinesRecordingTests {
             injectedFetchState: { _ in (["light.kitchen", "light.den"], true) },
             injectedCloseCover: { _ in },
             injectedTurnOffLights: { _ in },
-            injectedLock: { true },
-            injectedArm: { _ in true },
-            injectedRecord: recordSpy
+            injectedRecord: recordSpy,
+            client: GoodnightTestHouse().client(haConfig),
+            wait: {}
         )
 
         // Verify: all steps succeeded
@@ -95,9 +95,9 @@ struct RoutinesRecordingTests {
             injectedFetchState: { _ in (["light.kitchen"], true) },
             injectedCloseCover: { _ in },
             injectedTurnOffLights: { _ in },
-            injectedLock: { true },
-            injectedArm: { _ in false },  // Arm FAILS
-            injectedRecord: recordSpy
+            injectedRecord: recordSpy,
+            client: GoodnightTestHouse(refused: ["alarm_control_panel/alarm_arm_night"]).client(haConfig),
+            wait: {}
         )
 
         // Verify: arm failed
@@ -135,9 +135,9 @@ struct RoutinesRecordingTests {
             injectedFetchState: { _ in (["light.kitchen"], true) },
             injectedCloseCover: { _ in },
             injectedTurnOffLights: { _ in },
-            injectedLock: { false },  // Lock FAILS
-            injectedArm: { _ in true },
-            injectedRecord: recordSpy
+            injectedRecord: recordSpy,
+            client: GoodnightTestHouse(refused: ["lock/lock"]).client(haConfig),
+            wait: {}
         )
 
         // Verify: lock failed
