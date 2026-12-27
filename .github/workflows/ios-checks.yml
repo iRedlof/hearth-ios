@@ -16,7 +16,7 @@ name: iOS checks
 #   not needed they are skipped, and `ios-checks` passes. When they ran, it passes only if both
 #   passed.
 # - The iOS paths are every folder project.yml compiles (Hearth*, Shared, CpCardStages,
-#   CpCardRender), project.yml and this file: `IOS_PATHS` below and `on.push.paths` list the same.
+#   CpCardRender), project.yml, scripts/hearthkit-tests.sh and this file: `IOS_PATHS` below and `on.push.paths` list the same.
 #
 # Cache: the app build uses Xcode's compilation cache (content-addressed, so it survives a fresh
 # checkout, which mtime-based DerivedData and SwiftPM .build reuse do not). There is ONE entry per
@@ -36,6 +36,7 @@ on:
       - "CpCardStages/**"
       - "CpCardRender/**"
       - "project.yml"
+      - "scripts/hearthkit-tests.sh"
       - ".github/workflows/ios-checks.yml"
   workflow_dispatch:
 
@@ -72,7 +73,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          IOS_PATHS: '^(Hearth[^/]*|Shared|CpCardStages|CpCardRender)/|^project\.yml$|^\.github/workflows/ios-checks\.yml$'
+          IOS_PATHS: '^(Hearth[^/]*|Shared|CpCardStages|CpCardRender)/|^project\.yml$|^scripts/hearthkit-tests\.sh$|^\.github/workflows/ios-checks\.yml$'
           # The API lists at most this many files of a pull request.
           FILES_CAP: "3000"
         run: |
@@ -125,8 +126,13 @@ jobs:
       - name: HearthCore unit tests (macOS)
         run: swift test --package-path HearthCore
 
-      - name: HearthKit unit tests
-        run: swift test --package-path HearthKit
+      # In two runs, and why: scripts/hearthkit-tests.sh (QA-593, until QA-516 is cured). Both have to pass.
+      - name: HearthKit unit tests, all but one suite
+        run: bash scripts/hearthkit-tests.sh rest
+
+      - name: HearthKit unit tests, that suite alone, and none left out
+        if: success() || failure()
+        run: bash scripts/hearthkit-tests.sh alone
 
   app-build:
     name: iOS app + test bundle build (Debug, unsigned)

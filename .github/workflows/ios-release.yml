@@ -72,8 +72,13 @@ jobs:
       - name: HearthCore unit tests (macOS)
         run: cd HearthCore && swift test
 
-      - name: HearthKit unit tests (macOS)
-        run: cd HearthKit && swift test
+      # In two runs, as in ios-checks.yml (scripts/hearthkit-tests.sh). Both have to pass.
+      - name: HearthKit unit tests (macOS), all but one suite
+        run: bash scripts/hearthkit-tests.sh rest
+
+      - name: HearthKit unit tests (macOS), that suite alone, and none left out
+        if: success() || failure()
+        run: bash scripts/hearthkit-tests.sh alone
 
   release:
     name: Sign, archive & upload to TestFlight
