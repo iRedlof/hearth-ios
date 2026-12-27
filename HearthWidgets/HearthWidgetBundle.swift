@@ -134,16 +134,16 @@ struct LightsProvider: TimelineProvider {
         let size = Self.size(context.family)
         if context.isPreview { completion(Self.sample(size)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(await Self.render(size: size, now: .now, persists: false).entry) }
+        Task { completion(await Self.render(size: size, persists: false).entries[0]) }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LightsEntry>) -> Void) {
         let size = Self.size(context.family)
         nonisolated(unsafe) let completion = completion
         Task {
-            let now = Date.now
-            let (entry, remaining) = await Self.render(size: size, now: now, persists: true)
+            let (entries, remaining) = await Self.render(size: size, persists: true)
+            let now = entries[0].date
             let next = lightsNextReload(remaining: remaining, now: now) ?? now.addingTimeInterval(Self.reloadInterval)
-            completion(Timeline(entries: [entry], policy: .after(next)))
+            completion(Timeline(entries: entries, policy: .after(next)))
         }
     }
 
@@ -154,21 +154,19 @@ struct LightsProvider: TimelineProvider {
         return LightsEntry(date: .now, panel: panel)
     }
 
-    private static func render(size: PanelSize, now: Date, persists: Bool)
-        async -> (entry: LightsEntry, remaining: [String: LightPending]) {
+    /// The page now, and again when a held order ends (`lightsDrawings`).
+    private static func render(size: PanelSize, persists: Bool)
+        async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
         let snap = await fetch()
-        let pending = LightsPendingStore.load()
-        let stored = LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size)
-        let result = lightsPagedPanel(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], pending: pending,
-                                      stored: stored, size: size, now: now)
+        let result = lightsDrawings(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], size: size, load: {
+            (LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size), LightsPendingStore.load())
+        })
         // Nothing read yet (a fixture capture's stand-in): the stored page and taps stay as they are.
         if persists && snap.state != .loading {
-            if result.page != stored {
-                LightsPageStore.save(result.page, kind: LightsPageStore.widgetKind, size: size)
-            }
-            LightsPendingStore.drop(Set(pending.keys).subtracting(result.remaining.keys), evaluated: pending)
+            LightsPageStore.save(result.page, ifStill: result.stored, kind: LightsPageStore.widgetKind, size: size)
+            LightsPendingStore.drop(Set(result.pending.keys).subtracting(result.remaining.keys), evaluated: result.pending)
         }
-        return (LightsEntry(date: now, panel: result.panel), result.remaining)
+        return (result.drawings.map { LightsEntry(date: $0.date, panel: $0.panel) }, result.remaining)
     }
 
     private static func fetch() async -> LightsSnapshot {
