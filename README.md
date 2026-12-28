@@ -40,9 +40,9 @@ scope and `docs/HA-WIRING.md` for the live-data step (needs your HA URL + token)
 
 Rendered in the Simulator (the in-app gallery shows each widget at every device's medium-widget size):
 
-| Car | Alarm | Thermostat | ChargePoint |
-|-----|-------|------------|-------------|
-| ![Car](docs/screenshots/car-beacon.png) | ![Alarm](docs/screenshots/alarm-beacon.png) | ![Thermostat](docs/screenshots/thermostat-beacon.png) | ![ChargePoint](docs/screenshots/chargepoint-beacon.png) |
+| Alarm | Thermostat |
+|-------|------------|
+| ![Alarm](docs/screenshots/alarm-beacon.png) | ![Thermostat](docs/screenshots/thermostat-beacon.png) |
 
 ## What you'll need to do (needs your hands)
 
