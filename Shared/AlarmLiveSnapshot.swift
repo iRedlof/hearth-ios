@@ -1,7 +1,10 @@
 import Foundation
+import os
 import HearthKit
 
 enum AlarmLiveSnapshot {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "AlarmAction")
+
     static func fetch(now: Date = .now) async -> AlarmSnapshot {
         // A step whose own wait may have ended with the extension: one read-only check first, so a
         // fresh reading (taken after its send) settles it before the store's expiry could (#222
@@ -39,9 +42,13 @@ enum AlarmLiveSnapshot {
     /// same record at its own date (`alarmProgressTimeline`), and when to read again.
     static func progressEntries(after snapshot: AlarmSnapshot, now: Date = .now) -> (entries: [(Date, AlarmSnapshot)], reloadAt: Date?) {
         guard let context = HaConfigStore.context() else { return ([(now, snapshot)], nil) }
-        let timeline = alarmProgressTimeline(context, now: now)
-        let later = timeline.redraws.map { ($0, alarmStoredSnapshot(context, now: $0)) }
-        return ([(now, snapshot)] + later, timeline.reloadAt)
+        let handed = max(now, .now)     // `now` is from before the read
+        var cards = alarmWidgetCards(snapshot, context, now: now, handedOver: handed)
+        do {
+            let hold = try HaConfigStore.store?.noteAlarmKeys(cards, now: handed)
+            cards = alarmWidgetCards(snapshot, context, hold: hold, now: now, handedOver: handed)
+        } catch { logger.error("Alarm keys not kept: \(error.localizedDescription, privacy: .public)") }
+        return (cards.map { ($0.at, $0.card) }, alarmProgressTimeline(context, now: now).reloadAt)
     }
 
     /// A garage Close's deferred safety follow-up, from this read when the extension's own ended.

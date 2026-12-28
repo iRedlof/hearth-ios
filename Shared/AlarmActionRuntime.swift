@@ -30,7 +30,12 @@ enum AlarmActionRuntime {
         _ = try store.expireAlarmOperation()
         guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
                 entityID: entityID, action: action), let config = started.config,
-              let operation = started.alarmOperation else { return }
+              let operation = started.alarmOperation else {
+            if AlarmAction(rawValue: action)?.isArm == true, HaConfigStore.context()?.armHold?.holds(at: .now) == true {
+                StepTiming.mark("key.double-tap", action)   // held, nothing sent: a tap test tells it from a tap that reached nothing
+            }
+            return
+        }
         await notify()
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
