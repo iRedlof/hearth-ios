@@ -37,7 +37,7 @@ struct DoorHoldTests {
 
     @Test("They send nothing for as long as it holds, and one goes out after it", arguments: Door.allCases, [true, false])
     func holds(door: Door, byThisCard: Bool) throws {
-        for seconds in [0, 0.5, 2, 5, 20, 45, Self.holds - 0.1] {
+        for seconds in [0, 0.5, 2, 5, 20, 60, 150, Self.holds - 0.1] {
             #expect(try secured(door, byThisCard: byThisCard).tap(door, door.opens, at: seconds) == nil, "sent at \(seconds) s")
         }
         #expect(try secured(door, byThisCard: byThisCard).tap(door, door.opens, at: Self.holds) != nil)

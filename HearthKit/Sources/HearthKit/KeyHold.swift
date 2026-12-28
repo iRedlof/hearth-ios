@@ -4,7 +4,7 @@ import Foundation
 /// for a while, and for at least `holdsAfterTap` after a tap that was held.
 public struct KeyHold: Codable, Sendable, Equatable {
     /// How long for Arm, and for Open and Unlock.
-    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 60
+    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 180
     static let holdsAfterTap: TimeInterval = 30
     /// Before Try again of this phone's own Unlock or Open, a planned old key counts once it has stood so long: such a step
     /// ends right at its deadline, for which Check again is planned.
