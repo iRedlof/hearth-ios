@@ -17,6 +17,10 @@ let alarmArmingReadAgain: TimeInterval = 60
 /// Only while the panel's last change is less than this away, before or after now: the home's clock may be wrong, and a
 /// panel that stays on arming must not be read every minute without an end.
 let alarmArmingReadsFor: TimeInterval = 5 * 60
+/// "Arming…" stands this long past the panel's exit delay, and for at least as long after a reading that says it.
+let alarmArmingGrace: TimeInterval = 30
+/// How long "Arming…" stands after the panel's last change if it reports no exit delay.
+let alarmArmingUnreported: TimeInterval = 120
 /// The action waits at most this long for the home's answer once its request is on its way.
 public let alarmAnswerWait: Duration = .seconds(1)
 
@@ -290,13 +294,37 @@ extension HaStateStore {
     }
 }
 
+extension HaStoreSnapshot {
+    /// From when on the card says "Was arming": the panel's exit delay has passed, and no newer reading came. Counted from its
+    /// last change, but never sooner than `alarmArmingGrace` after the reading, nor later than one full count after it (the
+    /// home's clock may be wrong). nil: it wasn't arming, or an Arm or Disarm of the card's own still has the word.
+    var alarmWasArmingAt: Date? {
+        guard alarmOperation.map({ $0.pending || $0.isAlarmStep }) != true, let id = config?.entityId, let reading = readings[id],
+              let panel = alarmObservation(reading, entityID: id), panel.state == "arming" else { return nil }
+        let count = alarmExitDelay(reading.json).map { $0 + alarmArmingGrace } ?? alarmArmingUnreported
+        let left = (panel.lastChanged ?? reading.checkedAt).addingTimeInterval(count).timeIntervalSince(reading.checkedAt)
+        return reading.checkedAt.addingTimeInterval(max(alarmArmingGrace, min(count, left)))
+    }
+}
+
+extension AlarmSnapshot {
+    /// "Was arming", grey: only the word, its line and the colour. Disarm and every other key stay. A failed reading keeps its line.
+    func wasArming() -> AlarmSnapshot {
+        var next = self
+        next.stateWord = "Was arming"
+        next.tone = .offline
+        if error == nil { next.detail = railOldDataLine }
+        return next
+    }
+}
+
 extension AlarmProgressTimeline {
     /// With what an Arm or Disarm needs: the same card a few times while it runs, no answer drawn just after the limit once
     /// it was sent, and the next reading. While the panel is arming, a reading a minute later, also after a failed one, for 5
-    /// minutes at most. After its end the same card a few times more, the last after 2 minutes. So the new card doesn't
-    /// depend on the end of the key's action alone.
+    /// minutes at most, and "Was arming" planned for when the exit delay has passed. After its end the same card a few times
+    /// more, the last after 2 minutes. So the new card doesn't depend on the end of the key's action alone.
     func addingAlarmStep(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
-        var dates = redraws, reload = reloadAt
+        var dates = redraws + [context.alarmWasArmingAt].compactMap { $0 }, reload = reloadAt
         if let ended = context.alarmEndedAt, context.alarmOperation?.pending != true {
             dates += KeyHold.redraws.map(ended.addingTimeInterval)
         }

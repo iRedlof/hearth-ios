@@ -45,7 +45,7 @@ public func beaconRailDetail(_ detail: String) -> String {
 private let railCheckedPrefix = "last checked "
 /// The error a reading older than its freshness window carries (`AlarmFetchResult.snapshot`).
 let alarmOldDataError = "Last known · Refresh to check"
-private let railOldDataLine = "Not checked recently"
+let railOldDataLine = "Not checked recently"
 
 /// The status row, honestly: live state + when it changed; on error the last known state greyed with
 /// when it was last checked; never a made-up state.

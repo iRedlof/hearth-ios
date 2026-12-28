@@ -414,7 +414,7 @@ struct AlarmStepTests {
 
     @Test("However an Arm or Disarm ends, also with nothing sent, its card is drawn again until 2 minutes later, then no more", arguments: [
         ("armAway", "disarmed", AlarmStepHome.Fault.none, 1), ("armAway", "disarmed", .refused, 1), ("armAway", "disarmed", .unclearNo, 1),
-        ("armAway", "disarmed", .stays("disarmed"), 1), ("armAway", "disarmed", .deliveryUnknown, 1), ("armAway", "disarmed", .armingFor(600), 1),
+        ("armAway", "disarmed", .stays("disarmed"), 1), ("armAway", "disarmed", .deliveryUnknown, 1),
         ("armAway", "disarmed", .lateBeforeClaim, 0), ("armAway", "disarmed", .firstReadFails, 0),
         ("armAway", "armed_away", .none, 0), ("armAway", "armed_home", .none, 0),
         ("disarm", "disarmed", .none, 0), ("disarm", "armed_home", .none, 1), ("disarm", "armed_home", .refused, 1),
