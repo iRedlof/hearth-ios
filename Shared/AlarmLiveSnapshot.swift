@@ -32,6 +32,7 @@ enum AlarmLiveSnapshot {
                   context.config.flatMap(garageSelectedID) == merged.config.flatMap(garageSelectedID) else {
                 return cached(now: now, error: "Configuration changed · Refresh to check")
             }
+            await ArmNotices.keeper.settle(store)
             // A Lock's deferred "Can't confirm", decided by this fresh reading if it answers.
             if let config = merged.config { LockConfirmSafety.settle(store: store, scope: merged.scope, name: lockName(config)) }
             return alarmStoredSnapshot(closeFollowUp(HaConfigStore.context() ?? merged, now: now), now: now)

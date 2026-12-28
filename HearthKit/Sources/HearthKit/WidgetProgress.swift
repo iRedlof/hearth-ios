@@ -488,15 +488,6 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
     }
 }
 
-/// Whether Safety alerts' existing background retry for an Alarm action may run: only for an Arm
-/// (the safe direction), never for Disarm (ruling F-63: a disarm only ever comes from the user's
-/// own authenticated tap, as Unlock), and never after a send of unknown delivery.
-public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String, sendUncertain: Bool,
-                                    enabled: Bool) -> Bool {
-    guard AlarmAction(rawValue: action)?.isArm == true else { return false }
-    return enabled && !sendUncertain && (result == .rejected || result == .unconfirmed)
-}
-
 /// The rail's words for an Alarm action whose send's delivery is unknown and that HA never
 /// confirmed: no answer, with Check again (a re-read only), never Try again.
 public let alarmNoAnswer = "No answer from the alarm"

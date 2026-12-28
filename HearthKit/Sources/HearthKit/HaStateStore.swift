@@ -67,6 +67,8 @@ public struct HaStoreSnapshot: Sendable {
     public let doorActionRevision: String
     /// Arm in Disarm's place on the Alarm card (`KeyHold`).
     public let armHold: KeyHold?
+    /// What accepted Arms still owe (`ArmNotice`).
+    public let armNotices: [ArmNotice]
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -74,7 +76,8 @@ public struct HaStoreSnapshot: Sendable {
                 alarmRevision: String = "initial", alarmOperation: AlarmOperation? = nil,
                 failures: [String: HaStateFailure] = [:], collectionRevision: String = "initial",
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
-                doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil, armHold: KeyHold? = nil) {
+                doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil, armHold: KeyHold? = nil,
+                armNotices: [ArmNotice] = []) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
@@ -83,6 +86,7 @@ public struct HaStoreSnapshot: Sendable {
         self.doorActionRevision = doorActionRevision
         self.thermostatSelectionRevision = thermostatSelectionRevision
         self.armHold = armHold
+        self.armNotices = armNotices
     }
 }
 
@@ -131,6 +135,7 @@ public struct HaStateStore: Sendable {
         var doorOperation: DoorOperation?
         var doorActionRevision: String
         var armHold: KeyHold?
+        var armNotices: [ArmNotice] = []
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -152,7 +157,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, armNotices
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -182,13 +187,16 @@ public struct HaStateStore: Sendable {
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
             armHold = try values.decodeIfPresent(KeyHold.self, forKey: .armHold)
+            // One this version can't read must not cost the home's whole record.
+            armNotices = (try? values.decodeIfPresent([ArmNotice].self, forKey: .armNotices)) ?? []
         }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
                 climateRevision: climateRevision, climateOperation: climateOperation,
                 alarmRevision: alarmRevision, alarmOperation: alarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
-                doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold)
+                doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
+                armNotices: armNotices)
         }
     }
 
@@ -263,6 +271,9 @@ public struct HaStateStore: Sendable {
             || config == nil || !haSameConnection(stored.config, config) {
             stored.climateRevision = UUID().uuidString
             stored.climateOperation = nil
+        }
+        if connectionChanged || stored.config?.entityId != config?.entityId {
+            stored.armNotices = stored.armNotices.map { $0.deciding(.silent) }
         }
         if stored.config?.entityId != config?.entityId || stored.config?.lockId != config?.lockId
             || config == nil || !haSameConnection(stored.config, config) {
@@ -659,13 +670,14 @@ public struct HaStateStore: Sendable {
             var state = HaCommandState(scope: stored.scope, config: stored.config, readings: stored.readings,
                 failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
-                collectionReads: stored.collectionReads)
+                collectionReads: stored.collectionReads, armNotices: stored.armNotices)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
                 stored.doorOperation = state.doorOperation; stored.doorActionRevision = state.doorActionRevision
                 stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
                 stored.collectionReads = state.collectionReads
+                stored.armNotices = state.armNotices
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -737,7 +749,8 @@ public struct HaStateStore: Sendable {
     /// jammed; accepted only within its window (`lockJammedUnlockRetryAllowed`), checked here
     /// under the command lock, and marked on the new operation for the send.
     public func beginAlarmOperation(expectedScope: String, expectedRevision: String, entityID: String,
-                                    action: String, jammedRetry: Bool = false, now: Date = .now) throws -> HaStoreSnapshot? {
+                                    action: String, jammedRetry: Bool = false, owesNotice: Bool = false,
+                                    now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, stored.alarmRevision == expectedRevision,
@@ -771,6 +784,12 @@ public struct HaStateStore: Sendable {
             if jammedRetry {
                 operation.jammedRetry = true
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
+            }
+            if let panelAction {
+                stored.armNotices = stored.armNotices.map { $0.deciding(.silent) }
+                if panelAction.isArm, owesNotice {
+                    stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
+                }
             }
             stored.alarmOperation = operation
             stored.alarmRevision = UUID().uuidString

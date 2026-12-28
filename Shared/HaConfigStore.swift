@@ -43,6 +43,7 @@ public enum HaConfigStore {
             saved = try store.replaceConfig(config)
         }
         if saved.scope != before?.scope { CarLiveSnapshot.clear() }
+        ArmNotices.homeChanged(replaced: saved.scope != before?.scope)
         // Kept as a one-time migration source for older installations. Reads use the file context.
         defaults.set(data, forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
@@ -52,6 +53,7 @@ public enum HaConfigStore {
         guard let store else { throw HaError("Shared storage is unavailable. Please reopen Hearth.") }
         guard let saved = try store.editConfig(expectedScope: expectedScope, edit: mutate),
               let config = saved.config else { throw HaError("Your account changed. Reopen Settings to continue.") }
+        ArmNotices.homeChanged(replaced: false)
         defaults.set(try JSONEncoder().encode(config), forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
         return config
@@ -67,6 +69,7 @@ public enum HaConfigStore {
         guard let store else { throw HaError("Shared storage is unavailable. Please reopen Hearth.") }
         let saved = try store.replaceConfig(nil)
         CarLiveSnapshot.clear()
+        ArmNotices.homeChanged(replaced: true)
         defaults.removeObject(forKey: key)
         defaults.set(saved.scope, forKey: scopeKey)
     }

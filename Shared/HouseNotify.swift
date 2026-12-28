@@ -76,6 +76,22 @@ enum HouseNotify {
         }
     }
 
+    /// One notice, now or in `seconds`; returns once iOS has it.
+    static func add(id: String, title: String, body: String, after seconds: TimeInterval?) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
+        try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    }
+
+    /// Takes back a waiting notice; `shown`: one already on the screen too.
+    static func remove(id: String, shown: Bool) {
+        cancel(ids: [id])
+        if shown { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id]) }
+    }
+
     /// Cancel notifications with the given ids
     ///
     /// - Parameter ids: Notification identifiers to cancel

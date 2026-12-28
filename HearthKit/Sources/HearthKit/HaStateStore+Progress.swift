@@ -11,6 +11,7 @@ struct HaCommandState {
     var alarmOperation: AlarmOperation?
     var alarmRevision: String
     var collectionReads: [String: String]
+    var armNotices: [ArmNotice]
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -238,6 +239,8 @@ extension HaStateStore {
             else { return (false, .late(nil)) }
             operation.dispatchedAt = now
             state.alarmOperation = operation
+            let before = state.readings[operation.entityID]
+            state.armNotices = state.armNotices.map { $0.operationID == operationID ? $0.sent(at: now, reading: before) : $0 }
             return (true, .claimed)
         }.value
     }
