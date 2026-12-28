@@ -72,6 +72,17 @@ struct BeaconFreshness: View {
     /// fades while the new dot grows in. Apple: associate the view with its data using `id(_:)`
     /// and add a transition; a widget animation lasts at most two seconds.
     private var refreshLabel: some View {
+        Group {
+            // Not on ChargePoint's: its widget lies on a full-bleed control (`CpWidgetTapCatcher`, F-103),
+            // and nothing in the ↻'s own control waits. Not the modifier switched off: none at all.
+            if isChargePoint { refreshRing } else { refreshRing.invalidatableContent() }
+        }
+        .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
+        .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
+        .accessibilityLabel("Check again")
+    }
+
+    private var refreshRing: some View {
         let taps = RefreshTurnsStore.turns(kind: kind)
         let glyph = ink.opacity(inFlight ? PanelMetrics.reloadInFlightOpacity : PanelMetrics.reloadGlyphOpacity)
         return ZStack {
@@ -89,11 +100,5 @@ struct BeaconFreshness: View {
                                         removal: .opacity))
         }
         .animation(.easeOut(duration: PanelMetrics.reloadRippleSeconds), value: taps)
-        // Not on ChargePoint's: its widget lies on a full-bleed control (`CpWidgetTapCatcher`, F-103), and a
-        // label holding invalidatable content loses its tap to it.
-        .invalidatableContent(!isChargePoint)
-        .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
-        .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
-        .accessibilityLabel("Check again")
     }
 }

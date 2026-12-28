@@ -267,7 +267,7 @@ struct CpWidgetTapSourceTests {
         let freshness = try Self.source("Shared/BeaconFreshness.swift")
         // The Beacon card's ↻ ring and stamp: none on ChargePoint's; the other widgets' ring keeps its own.
         #expect(freshness.contains("private var isChargePoint: Bool { kind == CpWidgetRefreshIntent.kind }"))
-        #expect(Self.waitingLooks(freshness) == [".invalidatableContent(!isChargePoint)"], "the Beacon card's ↻ ring")
+        #expect(Self.waitingLooks(freshness) == ["if isChargePoint { refreshRing } else { refreshRing.invalidatableContent() }"], "the Beacon card's ↻ ring")
         let step = try Self.source("Shared/CpConfirmStepView.swift")
         let keys = try #require(step.range(of: "ForEach(buttons, id: \\.title) { button in key(button) }"))
         let after = step[keys.upperBound...].prefix(80)

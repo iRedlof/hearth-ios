@@ -2,8 +2,8 @@ import Foundation
 import Testing
 
 /// The ChargePoint widget's ↻ reads again where it is: a control in every card the widget draws, whose
-/// intent never opens Hearth. The widget lies on a full-bleed control, and a label holding
-/// `invalidatableContent` loses its tap to it, so iOS's waiting look stays out of the label.
+/// intent never opens Hearth. The widget lies on a full-bleed control, so nothing in the
+/// arrow's own label waits. What a tap does is shown only on a Simulator.
 @Suite("The ChargePoint widget's refresh arrow acts in place")
 struct CpWidgetRefreshArrowTests {
     static func source(_ path: String) throws -> String {
@@ -30,13 +30,15 @@ struct CpWidgetRefreshArrowTests {
         #expect(label.last == ".contentShape(Circle())", "ends with \(label.last ?? "nothing")")
     }
 
-    @Test("The Beacon card's arrow: no waiting look on ChargePoint's")
+    @Test("The Beacon card's arrow: a control around the ring, which never waits on ChargePoint's")
     func beaconArrowIsAControl() throws {
         let source = try Self.source("Shared/BeaconFreshness.swift")
-        #expect(source.contains("Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)"))
-        let label = try Self.lines(source, from: "private var refreshLabel: some View {\n", to: "\n    }\n")
-        #expect(label.filter { $0.contains("invalidatableContent") } == [".invalidatableContent(!isChargePoint)"], "the other widgets keep theirs")
-        #expect(label.last == ".accessibilityLabel(\"Check again\")", "ends with \(label.last ?? "nothing")")
+        let arrow = try Self.lines(source, from: "if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {\n", to: "} else if")
+        #expect(arrow == ["Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)"])
+        let look = try Self.lines(source, from: "private var refreshLabel: some View {\n", to: "\n    }\n")
+        #expect(look.filter { $0.contains("invalidatableContent") } == ["if isChargePoint { refreshRing } else { refreshRing.invalidatableContent() }"], "the other widgets keep theirs")
+        let ring = try Self.lines(source, from: "private var refreshRing: some View {\n", to: "\n    }\n")
+        #expect(!ring.contains { $0.contains("invalidatableContent") || $0.contains("waitingLook") })
     }
 
     @Test("The arrow's intent never opens Hearth")
