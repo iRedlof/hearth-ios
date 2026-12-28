@@ -203,7 +203,7 @@ struct GoodnightGarageReadTests {
         let store = HaStateStore(directory: house.directory, initialConfig: HaConfig(baseUrl: "https://home.invalid", token: "inert",
             entityId: "alarm_control_panel.test", garageId: id), initialScope: "scope")
         let at = clocks.now.0.addingTimeInterval(-ago)
-        let begun = try #require(store.beginDoorOperation(expectedScope: "scope", expectedRevision: store.snapshot().doorActionRevision,
+        let begun = try #require(try store.beginDoorOperation(expectedScope: "scope", expectedRevision: store.snapshot().doorActionRevision,
                                                           entityID: id, action: "close", now: at))
         let operation = try #require(begun.doorOperation)
         _ = try store.claimDoorDispatch(expectedScope: "scope", operationID: operation.id)
