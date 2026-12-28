@@ -394,7 +394,7 @@ struct ArmNoticeTests {
 }
 
 /// What iOS holds.
-private final class ArmNoticePhone: @unchecked Sendable {
+final class ArmNoticePhone: @unchecked Sendable {
     private let lock = NSLock()
     private var _waiting: [String: String] = [:], _shown: [(id: String, title: String)] = [], _refuses = false, _removedLate = 0
     private var answers: AsyncStream<Void>?, _bodies: [String] = []

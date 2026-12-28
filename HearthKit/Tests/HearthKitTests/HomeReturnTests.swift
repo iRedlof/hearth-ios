@@ -405,7 +405,7 @@ import Testing
 
     @Test func goodnightTellsHomeToReadTheAlarmAfterItsRun() throws {
         let text = try Self.source("Shared/RunGoodnightIntent.swift")
-        let after = try Self.part(text, from: "await GoodnightRuntime.run(", to: "// Build a summary")
+        let after = try Self.part(text, from: "await GoodnightRuntime.run(", to: "return .result(dialog: \"\\(result.closing)\")")
         #expect(after.contains("RefreshSignal.shared.alarmChanged()"))
         let home = try Self.source("Hearth/Home/HomeView.swift")
         #expect(home.contains(".onChange(of: refreshSignal.alarmTick) { rereadAlarm(.goodnightEnded) }"))

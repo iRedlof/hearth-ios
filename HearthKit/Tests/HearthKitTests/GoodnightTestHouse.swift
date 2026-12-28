@@ -15,10 +15,13 @@ final class GoodnightTestHouse: @unchecked Sendable {
     private var sent: [String] = []
     /// Services Home Assistant refuses.
     private let refused: Set<String>
+    /// The panel after an Arm; nil: armed as asked.
+    private let armsTo: String?
 
     /// `features`: the panel's `supported_features` (1 Home, 2 Away, 4 Night); nil: it reports none.
-    init(door: String? = "unlocked", panel: String = "disarmed", features: Int? = 7, refused: Set<String> = []) {
-        self.door = door; self.panel = panel; self.features = features; self.refused = refused
+    init(door: String? = "unlocked", panel: String = "disarmed", features: Int? = 7, refused: Set<String> = [],
+         armsTo: String? = nil) {
+        self.door = door; self.panel = panel; self.features = features; self.refused = refused; self.armsTo = armsTo
     }
 
     /// The lock and alarm services called, in order.
@@ -40,9 +43,9 @@ final class GoodnightTestHouse: @unchecked Sendable {
             if refused.contains(service) { return (400, "") }
             switch service {
             case "lock/lock": door = "locked"
-            case "alarm_control_panel/alarm_arm_night": panel = "armed_night"
-            case "alarm_control_panel/alarm_arm_home": panel = "armed_home"
-            case "alarm_control_panel/alarm_arm_away": panel = "armed_away"
+            case "alarm_control_panel/alarm_arm_night": panel = armsTo ?? "armed_night"
+            case "alarm_control_panel/alarm_arm_home": panel = armsTo ?? "armed_home"
+            case "alarm_control_panel/alarm_arm_away": panel = armsTo ?? "armed_away"
             default: break
             }
             return (200, "[]")

@@ -9,7 +9,7 @@ public struct ArmNotice: Codable, Equatable, Sendable {
 
     public let operationID: String
     public let entityID: String
-    public let action: String
+    public private(set) var action: String
     public let startedAt: Date
     public let dueAt: Date
     /// When the store let the Arm go; nil: it never left.
@@ -20,6 +20,8 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     public private(set) var decision: Decision?
     /// The panel as last read after the tap, when it was decided.
     public private(set) var seen: String?
+    /// Goodnight's: whether its run still goes on. nil: a card's Arm.
+    public private(set) var goodnightRuns: Bool?
 
     init(_ operation: AlarmOperation, exitDelay: TimeInterval?) {
         operationID = operation.id; entityID = operation.entityID; action = operation.action
@@ -27,12 +29,21 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         dueAt = startedAt.addingTimeInterval(max(ArmNoticeText.after, (exitDelay ?? 0) + ArmNoticeText.afterExitDelay))
     }
 
+    /// Goodnight's, from the start of its run: its Arm comes later, after the garages, lights and lock.
+    init(goodnight id: String, entityID: String, action: String, startedAt: Date, exitDelay: TimeInterval?) {
+        operationID = id; self.entityID = entityID; self.action = action
+        self.startedAt = startedAt; goodnightRuns = true
+        dueAt = startedAt.addingTimeInterval(GoodnightRuntime.armLimit
+            + max(ArmNoticeText.after, (exitDelay ?? 0) + ArmNoticeText.afterExitDelay))
+    }
+
     /// Its own for every Arm: an old one's late cancel never takes a newer one's.
     public var id: String { ArmNoticeText.idPrefix + operationID }
 
-    func sent(at date: Date, reading: HaStateReading?) -> ArmNotice {
+    func sent(at date: Date, reading: HaStateReading?, action: String? = nil) -> ArmNotice {
         var next = self
         next.sentAt = date
+        if let action { next.action = action }
         next.changedBefore = reading.flatMap { alarmObservation($0, entityID: entityID)?.lastChanged }
         return next
     }
@@ -43,6 +54,16 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         next.seen = reading.flatMap { $0.checkedAt > startedAt ? alarmObservation($0, entityID: entityID)?.state : nil }
         return next
     }
+    /// Goodnight's run is over. `leftAt`: when its Arm left, in case that couldn't be written then.
+    func goodnightEnded(leftAt: Date?, action: String) -> ArmNotice {
+        var next = sentAt == nil ? leftAt.map { sent(at: $0, reading: nil, action: action) } ?? self : self
+        next.goodnightRuns = false
+        return next
+    }
+    /// Goodnight still goes on, unless iOS stopped it: then this ends by itself.
+    func runs(at now: Date) -> Bool { goodnightRuns == true && now < startedAt.addingTimeInterval(ArmNoticeText.goodnightRun) }
+    /// A newer alarm command was accepted. A Goodnight that hasn't armed yet still will, so its notice stays.
+    func overtaken(at now: Date) -> ArmNotice { runs(at: now) && sentAt == nil ? self : deciding(.silent) }
 }
 
 /// How the Arm's own run ended.
@@ -65,9 +86,13 @@ public enum ArmNoticeText {
     public static let scheduleLimit: TimeInterval = 2
     /// The card's readings after the tap; the second comes once a stopped command has expired.
     static let firstReading: TimeInterval = 41, lastReading: TimeInterval = 91
+    /// No card reading decides for so long after Goodnight's start, while its run goes on.
+    static let goodnightRun: TimeInterval = 150
     public static let idPrefix = "safety-arm-"
 
     public static let cantConfirm = (title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
+
+    static func alreadyOn(_ state: String) -> String { "The alarm is already on: \(statusFor(state).title)." }
 
     public static func told(_ notice: ArmNotice) -> (title: String, body: String)? {
         switch notice.decision {
@@ -76,8 +101,8 @@ public enum ArmNoticeText {
             return ("Home alarm won't arm" + (modes[notice.action] ?? ""), "Tap to check")
         case .notSent:
             // Armed in another mode already: never read as "not armed".
-            let armed = notice.seen.flatMap { $0.hasPrefix("armed") ? statusFor($0).title : nil }
-            return (alarmNotSentTitle(notice.action), armed.map { "The alarm is already on: \($0)." } ?? "Tap to check")
+            let armed = notice.seen.flatMap { $0.hasPrefix("armed") ? alreadyOn($0) : nil }
+            return (alarmNotSentTitle(notice.action), armed ?? "Tap to check")
         case .silent, nil: return nil
         }
     }
@@ -96,13 +121,18 @@ public func armRefused(_ error: Error) -> Bool {
     return code != 401 && code != 408
 }
 
+/// Seen last after an Arm, this owes no notice: armed as asked, arming, or going off.
+func armSettled(_ state: String, asked: String?) -> Bool {
+    state == asked || ["armed_custom_bypass", "arming", "triggered"].contains(state)
+}
+
 /// What a reading makes of the notice; nil: nothing certain, the timed one stays.
 func armNoticeDecision(_ notice: ArmNotice, reading: HaStateReading?, now: Date) -> ArmNotice.Decision? {
     guard let reading, reading.checkedAt > notice.sentAt ?? notice.startedAt,
           let panel = alarmObservation(reading, entityID: notice.entityID),
           let asked = AlarmAction(rawValue: notice.action)?.target else { return nil }
     // Another mode isn't what was asked for, and "pending" is an exit delay on some panels: neither settles it.
-    if [asked, "armed_custom_bypass", "arming", "triggered"].contains(panel.state) { return .silent }
+    if armSettled(panel.state, asked: asked) { return .silent }
     // Once it was due it has been told. A panel that has changed since may have been arming, or someone was at the keypad.
     guard now < notice.dueAt, panel.state == "disarmed", let sent = notice.sentAt,
           reading.checkedAt.timeIntervalSince(sent) >= ArmNoticeText.settled,
@@ -116,8 +146,12 @@ func armNoticeReadAt(_ notices: [ArmNotice], now: Date) -> Date? {
     let dates = owed.flatMap { (notice: ArmNotice) -> [Date] in
         // After a late send the first one waits, so that it can already say "won't arm".
         let sure = (notice.sentAt ?? notice.startedAt).addingTimeInterval(ArmNoticeText.settled + 1)
-        let first = max(notice.startedAt.addingTimeInterval(ArmNoticeText.firstReading), sure)
-        return [first, notice.startedAt.addingTimeInterval(ArmNoticeText.lastReading)]
+        // Goodnight's count from its Arm, and wait until a reading may decide.
+        let from = notice.goodnightRuns == nil ? notice.startedAt : notice.sentAt ?? notice.startedAt
+        let open = notice.runs(at: now) ? notice.startedAt.addingTimeInterval(ArmNoticeText.goodnightRun + 1) : now
+        let first = max(from.addingTimeInterval(ArmNoticeText.firstReading), sure)
+        let last = from.addingTimeInterval(ArmNoticeText.lastReading)
+        return [first, last].map { max($0, open) }
     }
     return dates.filter { $0 > now }.min()
 }
@@ -138,7 +172,27 @@ extension HaStateStore {
     /// Decides owed notices from the readings kept now, never while the Arm's own run still looks.
     public func settleArmNotices(now: Date = .now) throws -> [ArmNotice] {
         try decideArmNotices { notice, readings, running in
-            running == notice.operationID ? nil : armNoticeDecision(notice, reading: readings[notice.entityID], now: now)
+            running == notice.operationID || notice.runs(at: now) ? nil : armNoticeDecision(notice, reading: readings[notice.entityID], now: now)
+        }
+    }
+
+    /// Goodnight begins: older notices go, its own is owed. false: the alarm is another one by now.
+    func beginGoodnightNotice(_ id: String, entityID: String, action: String, startedAt: Date) throws -> Bool {
+        try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.config?.entityId == entityID else { return (false, false) }
+            let delay = state.readings[entityID].flatMap { alarmExitDelay($0.json) }
+            state.armNotices = state.armNotices.map { $0.overtaken(at: startedAt) }
+                + [ArmNotice(goodnight: id, entityID: entityID, action: action, startedAt: startedAt, exitDelay: delay)]
+            return (true, true)
+        }.value
+    }
+
+    func changeGoodnightNotice(_ id: String, _ change: (ArmNotice) -> ArmNotice) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            let next = state.armNotices.map { $0.operationID == id && $0.decision == nil ? change($0) : $0 }
+            guard next != state.armNotices else { return (false, false) }
+            state.armNotices = next
+            return (true, true)
         }
     }
 
@@ -208,6 +262,23 @@ public struct ArmNoticeKeeper: Sendable {
         let wait = Task { try await Task.sleep(for: .seconds(limit)); done.finish() }
         for await _ in taken {}
         wait.cancel()
+    }
+
+    /// Goodnight begins, nothing is asked or sent yet.
+    func goodnightBegan(_ id: String, entityID: String, action: String, at start: Date, store: HaStateStore) async {
+        do { guard try store.beginGoodnightNotice(id, entityID: entityID, action: action, startedAt: start) else { return } }
+        catch { failed(error); return }
+        await began(id, store: store)
+    }
+
+    /// Right before Goodnight's Arm leaves. It leaves also when this can't be written.
+    func goodnightSends(_ id: String, action: String, at date: Date, reading: HaStateReading?, store: HaStateStore) {
+        do { try store.changeGoodnightNotice(id) { $0.sent(at: date, reading: reading, action: action) } } catch { failed(error) }
+    }
+
+    func goodnightEnded(_ id: String, _ end: ArmNoticeEnd, action: String, leftAt: Date?, store: HaStateStore) async {
+        do { try store.changeGoodnightNotice(id) { $0.goodnightEnded(leftAt: leftAt, action: action) } } catch { failed(error); return }
+        await ended(id, end, store: store)
     }
 
     /// The Arm's run ended.

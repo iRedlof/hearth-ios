@@ -812,7 +812,7 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             if let panelAction {
-                stored.armNotices = stored.armNotices.map { $0.deciding(.silent) }
+                stored.armNotices = stored.armNotices.map { $0.overtaken(at: now) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
                 }

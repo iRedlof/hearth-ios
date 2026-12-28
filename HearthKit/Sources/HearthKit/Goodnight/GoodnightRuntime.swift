@@ -5,14 +5,43 @@ public struct GoodnightResult: Sendable, Equatable {
     public let garagesClosed: Bool
     public let lightsOff: Bool
     public let locked: Bool
-    public let armed: Bool
+    public let arm: GoodnightArm
+    /// Seen armed as asked, or there is no alarm.
+    public var armed: Bool { arm == .armed || arm == .noAlarm }
 
-    public init(garagesClosed: Bool, lightsOff: Bool, locked: Bool, armed: Bool) {
+    public init(garagesClosed: Bool, lightsOff: Bool, locked: Bool, arm: GoodnightArm) {
         self.garagesClosed = garagesClosed
         self.lightsOff = lightsOff
         self.locked = locked
-        self.armed = armed
+        self.arm = arm
     }
+
+    /// What Goodnight says at its end.
+    public var closing: String {
+        var errors: [String] = []
+        if !garagesClosed { errors.append("garages") }
+        if !lightsOff { errors.append("lights") }
+        if !locked { errors.append("lock") }
+        var alarm: String?
+        switch arm {
+        case .noAlarm, .armed: break
+        case .arming: alarm = "Alarm is arming."
+        case .already(let state): alarm = ArmNoticeText.alreadyOn(state)
+        case .refused, .notSent, .unknown: errors.append("alarm")
+        }
+        guard !errors.isEmpty else { return alarm ?? "Goodnight completed successfully." }
+        return (["Goodnight completed with errors: \(errors.joined(separator: ", "))."] + [alarm].compactMap { $0 }).joined(separator: " ")
+    }
+}
+
+/// How Goodnight's Arm ended, by the last look.
+public enum GoodnightArm: Sendable, Equatable {
+    case noAlarm, armed
+    /// The panel counts down its exit delay.
+    case arming
+    /// It was armed in another mode before, so nothing was sent.
+    case already(String)
+    case refused, notSent, unknown
 }
 
 /// Sequential Goodnight executor: runs all steps best-effort, never aborting on failure.
@@ -34,6 +63,7 @@ public enum GoodnightRuntime {
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
     ///   - injectedRecord: Optional injected closure for recording action history (for testing). Defaults to ActionHistoryStore.record.
     ///   - client: Optional Home Assistant client (for testing). The lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
+    ///   - notices: Tells when the Arm fails, also when iOS stops Hearth; nil with Safety alerts off.
     ///   - wait: The pause before each confirming read.
     ///   - clock: The wall clock and one that runs on while iOS has the run paused.
     /// - Returns: Per-step success flags.
@@ -46,11 +76,18 @@ public enum GoodnightRuntime {
         injectedTurnOffLights: (@Sendable ([String]) async throws -> Void)? = nil,
         injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil,
         client injectedClient: HaClient? = nil,
+        notices: (keeper: ArmNoticeKeeper, store: HaStateStore)? = nil,
         wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
         clock: @escaping @Sendable () -> (Date, ContinuousClock.Instant) = { (Date(), ContinuousClock().now) }
     ) async -> GoodnightResult {
         let started = clock()
         let client = injectedClient ?? HaClient(haConfig)
+        let runID = UUID().uuidString
+        // Before anything is asked or sent: iOS may stop Hearth at any time after this.
+        if let notices, haConfig.entityId.hasPrefix("alarm_control_panel.") {
+            await notices.keeper.goodnightBegan(runID, entityID: haConfig.entityId, action: armModeToAction(config.armMode),
+                                                at: started.0, store: notices.store)
+        }
 
         // Fetch all lights and alarm state to build the plan
         let (allLights, panelSupportsNight) = if let injected = injectedFetchState {
@@ -117,21 +154,30 @@ public enum GoodnightRuntime {
         }
 
         // Step 4: Arm
-        let armed: Bool
+        let arm: GoodnightArm
         if let armMode = plan.armMode {
             let action = armModeToAction(armMode)
-            armed = await performArmAction(entityID: haConfig.entityId, action: action, client: client, wait: wait,
-                                           started: started, clock: clock)
+            let run = GoodnightArmRun()
+            arm = await performArmAction(entityID: haConfig.entityId, action: action, client: client, wait: wait,
+                                         started: started, clock: clock, run: run) { date, reading in
+                guard let notices else { return }
+                notices.keeper.goodnightSends(runID, action: action, at: date, reading: reading, store: notices.store)
+            }
+            if let notices {
+                await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,
+                                                    leftAt: run.leftAt, store: notices.store)
+            }
         } else {
-            armed = true  // No alarm configured = not applicable = success
+            arm = .noAlarm  // No alarm configured = not applicable = success
         }
 
-        let result = GoodnightResult(garagesClosed: garagesClosed, lightsOff: lightsOff, locked: locked, armed: armed)
+        let result = GoodnightResult(garagesClosed: garagesClosed, lightsOff: lightsOff, locked: locked, arm: arm)
 
         // Record action history if all safety-critical steps succeeded (Routines learning hook)
         // This runs AFTER the outcome is decided and must NEVER delay or throw into the execution path.
         // If all 4 steps succeeded, record the action-set for routine learning.
-        if result.garagesClosed && result.lightsOff && result.locked && result.armed {
+        // An alarm that is arming counts as done.
+        if result.garagesClosed && result.lightsOff && result.locked && (result.armed || result.arm == .arming) {
             // Capture specific values before the recording closure (Sendable compliance)
             let allLightsCaptured = allLights
             let coverIdsCaptured = plan.covers
@@ -240,7 +286,7 @@ public enum GoodnightRuntime {
     }
 
     /// Performs an arm action via the existing AlarmActionRuntime path.
-    /// Returns true on success, false on failure.
+    /// Returns how it ended; the last look decides. `sends` runs right before the request leaves.
     ///
     /// **Reduced confirmation budget:** Lock-screen intents have tight execution windows.
     /// Uses 3 confirmation attempts (6s) instead of the interactive default (10 attempts = 20s)
@@ -252,10 +298,13 @@ public enum GoodnightRuntime {
     private static func performArmAction(entityID: String, action: String, client: HaClient,
                                          wait: @Sendable () async throws -> Void,
                                          started: (Date, ContinuousClock.Instant),
-                                         clock: @escaping @Sendable () -> (Date, ContinuousClock.Instant)) async -> Bool {
+                                         clock: @escaping @Sendable () -> (Date, ContinuousClock.Instant),
+                                         run: GoodnightArmRun,
+                                         sends: @escaping @Sendable (Date, HaStateReading?) -> Void) async -> GoodnightArm {
         let isCurrent: @Sendable () -> Bool = { true }  // Goodnight runs unconditionally
         let began = clock()
         let step = WidgetDispatchClock(tap: began.0, now: clock, start: began.1)
+        let inTime: @Sendable () -> Bool = { step.inTime(id: "goodnight") && inArmLimit(since: started, now: clock()) }
         do {
             let result = try await executeAlarmAction(
                 entityID: entityID,
@@ -270,15 +319,45 @@ public enum GoodnightRuntime {
                     return HaStateReading(entityID: entityID, json: json, checkedAt: Date())
                 },
                 send: { command in
-                    try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
-                                                 isAuthorized: { step.inTime(id: "goodnight") && inArmLimit(since: started, now: clock()) })
+                    do {
+                        try await client.callService(domain: command.domain, service: command.service, entityId: command.entityID,
+                                                     isAuthorized: {
+                            guard inTime() else { return false }
+                            sends(clock().0, run.last)
+                            // Writing may have taken a while.
+                            guard inTime() else { return false }
+                            run.left(at: clock().0)
+                            return true
+                        })
+                    } catch {
+                        if run.leftAt != nil, armRefused(error) { run.refuse() }
+                        throw error
+                    }
                 },
+                observe: { run.saw($0) },
                 wait: wait,
                 confirmationAttempts: 3  // Reduced for lock-screen intent (vs default 10)
             )
-            return result == .confirmed
+            if result == .confirmed { return .armed }
         } catch {
-            return false
+            if run.refused { return .refused }
+        }
+        let state = run.last.flatMap { alarmObservation($0, entityID: entityID)?.state }
+        if state == "arming" { return .arming }
+        guard run.leftAt == nil else { return .unknown }
+        return state.flatMap { $0.hasPrefix("armed") ? .already($0) : nil } ?? .notSent
+    }
+
+    /// The same as for the card's Arm, but nothing is told about an alarm that was armed in another mode before.
+    private static func noticeEnd(_ arm: GoodnightArm, run: GoodnightArmRun, action: String) -> ArmNoticeEnd {
+        switch arm {
+        case .noAlarm, .armed, .arming, .already: return .confirmed
+        case .refused: return .refused
+        case .notSent, .unknown:
+            // Going off, or armed with a bypass.
+            if let state = run.last.flatMap({ AlarmState.fromJson($0.json)?.state }),
+               armSettled(state, asked: AlarmAction(rawValue: action)?.target) { return .confirmed }
+            return arm == .notSent ? .notSent : .open
         }
     }
 
@@ -295,4 +374,17 @@ public enum GoodnightRuntime {
         case .home: return "armHome"
         }
     }
+}
+
+/// What Goodnight's Arm step knows of its own run.
+private final class GoodnightArmRun: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _leftAt: Date?, _refused = false, _last: HaStateReading?
+    /// When the request was let go; nil: never. Known here also when it couldn't be written down.
+    var leftAt: Date? { lock.withLock { _leftAt } }
+    var refused: Bool { lock.withLock { _refused } }
+    var last: HaStateReading? { lock.withLock { _last } }
+    func left(at date: Date) { lock.withLock { _leftAt = date } }
+    func refuse() { lock.withLock { _refused = true } }
+    func saw(_ reading: HaStateReading) { lock.withLock { _last = reading } }
 }

@@ -35,32 +35,14 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Execute Goodnight automation
-        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now)
+        let notices = HouseFeaturesStore.safetyEnabled ? HaConfigStore.store.map { (keeper: ArmNotices.keeper, store: $0) } : nil
+        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now, notices: notices)
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)
         await MainActor.run { RefreshSignal.shared.alarmChanged() }
 
-        // Build a summary of what happened
-        var summary: [String] = []
-        if !result.garagesClosed {
-            summary.append("garages")
-        }
-        if !result.lightsOff {
-            summary.append("lights")
-        }
-        if !result.locked {
-            summary.append("lock")
-        }
-        if !result.armed {
-            summary.append("alarm")
-        }
-
-        if summary.isEmpty {
-            return .result(dialog: "Goodnight completed successfully.")
-        } else {
-            return .result(dialog: "Goodnight completed with errors: \(summary.joined(separator: ", ")).")
-        }
+        return .result(dialog: "\(result.closing)")
     }
 
     /// Formats an hour (0–23) as a short, locale-aware time (e.g., "9:00 PM").
