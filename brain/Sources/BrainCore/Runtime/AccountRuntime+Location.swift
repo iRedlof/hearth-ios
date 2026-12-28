@@ -307,7 +307,7 @@ extension AccountRuntime {
         }
     }
 
-    /// "Saved: location MG1, accept mode Right away, alerts offer off", naming only what changed.
+    /// "Saved: location Garage A, accept mode Right away, alerts offer off", naming only what changed.
     static func settingsNote(old: BrainSettings, new: BrainSettings) -> String {
         var parts: [String] = []
         if old.location != new.location { parts.append(new.location.map { "location \($0.title)" } ?? "no location") }

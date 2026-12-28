@@ -9,7 +9,7 @@ public struct SeenSpot: Sendable, Equatable {
     /// The place in line, from the account host's inline status (read with each map read while
     /// in line). Nil until a place-in-line read has answered; a failed read keeps the last one.
     public let position: Int?
-    /// The site code of the waitlisted chargers (e.g. "MG"); empty when the reply names none.
+    /// The site code of the waitlisted chargers (e.g. "AB"); empty when the reply names none.
     public let building: String
     /// How many chargers the waitlist covers.
     public let chargers: Int
@@ -43,7 +43,7 @@ public struct SeenSpot: Sendable, Equatable {
 }
 
 /// The site code of a waitlist's chargers: the first word of the first named station
-/// ("MG MG-29 P3" → "MG"). Empty when the reply names no station.
+/// ("AB AB-12 P1" → "AB"). Empty when the reply names no station.
 func cpWaitlistSite(_ statusJson: String) -> String {
     // `try?`: an unparseable reply simply names no site; `cpWaitlistFrom` already read the state.
     guard let root = try? JSONSerialization.jsonObject(with: Data(statusJson.utf8)) as? [String: Any],
@@ -87,7 +87,7 @@ public struct BrainSnapshotDTO: Sendable, Equatable {
     /// False until the system clock is NTP-synchronized (no ChargePoint call is made before).
     public let clockSynced: Bool
     /// The last alert the brain raised (phase 1 has no push), else how the owner's last action
-    /// ended ("Joined MG1", "Couldn’t accept — check the ChargePoint app").
+    /// ended ("Joined Garage A", "Couldn’t accept — check the ChargePoint app").
     public let alert: String?
     /// Set when the event store could not be read; the store's figures are then zero.
     public let storeProblem: String?
