@@ -22,6 +22,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// When a "Check again" after "Disarm wasn't sent" was answered: Disarm takes no tap for `disarmHolds` from then on, and a
     /// tap doesn't make that longer. All the rest here is Arm's.
     var disarmFrom: Date?
+    /// The card handed over last with a key in Disarm's place had "Check again" there, after "Disarm wasn't sent". The first
+    /// one after it with Disarm starts Disarm's wait, whoever read the alarm in between. nil: no, also in an older file.
+    private(set) var checkStood: Bool?
 
     public func disarmWaits(at date: Date) -> Bool {
         disarmFrom.map { $0 <= date && date < $0.addingTimeInterval(Self.disarmHolds) } ?? false
@@ -58,7 +61,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
                   max(date, now) < planned.addingTimeInterval(Self.plannedCountsBeforeRetry) {
             next.oldPlanned = nil
         } else if new, oldStood || oldPlanned != nil {
-            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds), disarmFrom: disarmFrom)
+            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds), disarmFrom: disarmFrom,
+                           checkStood: checkStood)
         }
         return next
     }
@@ -68,6 +72,17 @@ public struct KeyHold: Codable, Sendable, Equatable {
         var next = self
         next.oldStood = true
         next.oldPlanned = nil
+        next.checkStood = nil
+        return next
+    }
+
+    /// A card is handed over at `now` and drawn at once, with this in Disarm's place: `check` again after "Disarm wasn't
+    /// sent", `disarm`, or `arm`. None of them, as while a command runs: what stood there before still counts.
+    func checked(_ check: Bool, disarm: Bool, arm: Bool, now: Date) -> KeyHold {
+        guard check || disarm || arm else { return self }
+        var next = self
+        if disarm, !check, checkStood == true { next.disarmFrom = now }
+        next.checkStood = check ? true : nil
         return next
     }
 
@@ -85,6 +100,11 @@ public struct KeyHold: Codable, Sendable, Equatable {
     func redraws(after date: Date) -> [Date] {
         guard holds(at: date), let from, let until else { return [] }
         return Self.redraws.map(from.addingTimeInterval).filter { $0 > date && $0 < until } + [until]
+    }
+
+    /// The same for Disarm's wait: once, when it ends.
+    func disarmRedraws(after date: Date) -> [Date] {
+        disarmWaits(at: date) ? [disarmFrom].compactMap { $0?.addingTimeInterval(Self.disarmHolds) } : []
     }
 }
 
@@ -115,6 +135,13 @@ public struct AlarmKeyHolds: Sendable, Equatable {
                                               at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                               retries: card.garage?.held?.key == .tryAgain)
         }
+        // Only the first card is on screen now; one planned for later may never come.
+        if let card = cards.first?.card {
+            let panel = panelKeys(card), arm = panel.contains(where: \.isArm)
+            // By the record: after a failed reading the card has no actions, and still "Check again" in Disarm's place.
+            let check = card.operation?.isUnsentDisarm == true && !arm && !card.setup && !card.requestScope.isEmpty
+            next.arm = next.arm.checked(check, disarm: panel.contains(.disarm), arm: arm, now: now)
+        }
         return next
     }
 
@@ -131,6 +158,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     /// When these cards are drawn again, handed over at `date`: for each place where a key is held.
     fileprivate func redraws(of cards: [AlarmSnapshot], after date: Date) -> [Date] {
         (cards.contains { panelKeys($0).contains(where: \.isArm) } ? arm.redraws(after: date) : [])
+            + (cards.contains { panelKeys($0).contains(.disarm) } ? arm.disarmRedraws(after: date) : [])
             + (cards.contains { lockKey($0) == LockAction.unlock.rawValue } ? lock.redraws(after: date) : [])
             + (cards.contains { garageKey($0) == DoorAction.open.rawValue } ? garage.redraws(after: date) : [])
     }
