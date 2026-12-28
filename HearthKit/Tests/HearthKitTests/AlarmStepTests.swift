@@ -578,9 +578,11 @@ final class AlarmStepHome: @unchecked Sendable {
     private static func config(_ panel: String) -> HaConfig {
         HaConfig(baseUrl: "https://home.example", token: "fixture", entityId: panel, lockId: "lock.front", lockName: "Front Door")
     }
-    private func reading(_ state: String, at seconds: TimeInterval) -> HaStateReading {
-        HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"\#(state)","attributes":{"supported_features":3}}"#,
-                       checkedAt: tap.addingTimeInterval(seconds))
+    private func reading(_ state: String, at seconds: TimeInterval, changed: TimeInterval? = nil) -> HaStateReading {
+        let since = changed.map { #""last_changed":"\#(tap.addingTimeInterval($0).ISO8601Format())","# } ?? ""
+        return HaStateReading(entityID: Self.panel,
+                              json: #"{"entity_id":"\#(Self.panel)","state":"\#(state)",\#(since)"attributes":{"supported_features":3}}"#,
+                              checkedAt: tap.addingTimeInterval(seconds))
     }
 
     func read(_ state: String, at seconds: TimeInterval) throws {
@@ -641,7 +643,7 @@ final class AlarmStepHome: @unchecked Sendable {
         case .armingFor(let delay): state = seconds - sentAt < delay ? "arming" : "armed_away"
         default: break
         }
-        return reading(state, at: seconds)
+        return reading(state, at: seconds, changed: state == "arming" ? sentAt : nil)
     }
 
     private func send(_ command: AlarmCommand, _ isAuthorized: () -> Bool) throws {

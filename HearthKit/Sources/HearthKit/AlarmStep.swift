@@ -14,6 +14,9 @@ let alarmStepRedraws: [TimeInterval] = [2, 4, 7, 10, 30, 60]
 let alarmArmingSettlesAfter: TimeInterval = 25
 /// How soon the card reads again while the panel is arming.
 let alarmArmingReadAgain: TimeInterval = 60
+/// Only while the panel's last change is less than this away, before or after now: the home's clock may be wrong, and a
+/// panel that stays on arming must not be read every minute without an end.
+let alarmArmingReadsFor: TimeInterval = 5 * 60
 /// The action waits at most this long for the home's answer once its request is on its way.
 public let alarmAnswerWait: Duration = .seconds(1)
 
@@ -289,8 +292,9 @@ extension HaStateStore {
 
 extension AlarmProgressTimeline {
     /// With what an Arm or Disarm needs: the same card a few times while it runs, no answer drawn just after the limit once
-    /// it was sent, and the next reading. While the panel is arming, a reading a minute later. After its end the same card a
-    /// few times more, the last after 2 minutes. So the new card doesn't depend on the end of the key's action alone.
+    /// it was sent, and the next reading. While the panel is arming, a reading a minute later, also after a failed one, for 5
+    /// minutes at most. After its end the same card a few times more, the last after 2 minutes. So the new card doesn't
+    /// depend on the end of the key's action alone.
     func addingAlarmStep(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
         var dates = redraws, reload = reloadAt
         if let ended = context.alarmEndedAt, context.alarmOperation?.pending != true {
@@ -301,8 +305,9 @@ extension AlarmProgressTimeline {
             dates += alarmStepRedraws.map(after)
             if operation.dispatchedAt != nil { dates.append(after(alarmStepLimit + 1)) }
             if let next = alarmStepReads.map(after).first(where: { $0 > now }) { reload = min(reload ?? next, next) }
-        } else if let id = context.config?.entityId, context.failures[id] == nil, let reading = context.readings[id],
-                  alarmObservation(reading, entityID: id)?.state == "arming" {
+        } else if let id = context.config?.entityId, let reading = context.readings[id],
+                  let panel = alarmObservation(reading, entityID: id), panel.state == "arming",
+                  let changed = panel.lastChanged, abs(now.timeIntervalSince(changed)) < alarmArmingReadsFor {
             let next = now.addingTimeInterval(alarmArmingReadAgain)
             reload = min(reload ?? next, next)
         }
