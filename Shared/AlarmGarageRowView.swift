@@ -69,8 +69,8 @@ struct AlarmGarageRowView: View {
                 label(checkAgainWord)
             }
         } else if let progress = garage.progress, garage.action == nil {
-            // Its own step runs on a garage without Stop: the running word with the ring, inert.
-            label(progress.action.keyWord, ring: progress.ring)
+            // Its own step runs on a garage without Stop: the running word, not a control, so without a ring (QA-370).
+            label(progress.action.keyWord)
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.
@@ -91,7 +91,7 @@ struct AlarmGarageRowView: View {
                                                                  : "\(widgetTryAgain), \(action.label)", on: garage.name)
                                         + (garage.openDimmed == true ? ", unavailable" : ""))
             } else {
-                label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
+                label(keyWord(action))
             }
         } else if needsSignIn || needsSettings {
             Button(intent: HaSetupIntent(reconnect: needsSignIn, kind: "com.rohit.hearth.alarm")) {

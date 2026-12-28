@@ -48,6 +48,23 @@ struct NothingMovesBesideAlarmKeysTests {
         #expect(overlays.isEmpty)
     }
 
+    /// "Locking…", "Unlocking…" and the word of a garage that can't stop are labels, no controls: they say it in words only.
+    @Test("Only Stop, a real key, asks for the ring")
+    func ringOnlyInStop() throws {
+        let alarm = ["AlarmBeaconView", "AlarmCompactDoorRow", "AlarmGarageRowView", "AlarmHouseRail"]
+        let drawing = try alarm.filter { name in try Self.code("Shared/\(name).swift").contains { $0.contains("WidgetProgressRing(") } }
+        #expect(drawing == ["AlarmCompactDoorRow"])
+        #expect(try Self.code("Shared/AlarmBeaconView.swift").filter { $0.contains("ring:") } == [])
+        let garage = try Self.code("Shared/AlarmGarageRowView.swift")
+        let asks = garage.indices.filter { garage[$0].contains("progress") && garage[$0].contains("ring") }
+        #expect(asks.count == 1)
+        let ask = try #require(asks.first)
+        #expect(garage[ask].contains("label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)"))
+        // Inside the button's own label: no other branch begins between the two.
+        let key = try #require(garage[..<ask].lastIndex { $0.contains("Button(intent: DoorActionIntent(") })
+        #expect(!garage[key..<ask].contains { $0.contains("} else") })
+    }
+
     // MARK: Reading the source
 
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
