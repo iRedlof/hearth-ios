@@ -511,8 +511,8 @@ private final class ArmNoticeHome {
     }
     /// Arm has just taken Disarm's place.
     func hold(at seconds: TimeInterval) throws {
-        let disarm = KeyHold().showing(old: true, new: false, at: at(seconds - 1), now: at(seconds - 1))
-        let arm = disarm.showing(old: false, new: true, at: at(seconds), now: at(seconds))
+        let disarm = KeyHold().showing(old: true, new: false, at: at(seconds - 1), now: at(seconds - 1), holds: KeyHold.armHolds)
+        let arm = disarm.showing(old: false, new: true, at: at(seconds), now: at(seconds), holds: KeyHold.armHolds)
         let hold = try JSONSerialization.jsonObject(with: JSONEncoder().encode(arm))
         try home.editFile { $0["armHold"] = hold }
     }

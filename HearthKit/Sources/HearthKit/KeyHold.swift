@@ -1,11 +1,11 @@
 import Foundation
 
 /// A key that must not take a tap meant for the key it replaced: once it stands where the old key was, it takes no tap
-/// for `holds`, and for at least `holdsAfterTap` after a tap that was held.
+/// for a while, and for at least `holdsAfterTap` after a tap that was held.
 public struct KeyHold: Codable, Sendable, Equatable {
-    static let holds: TimeInterval = 180, holdsAfterTap: TimeInterval = 30
-    /// The same for Open and Unlock.
-    static let doorHolds: TimeInterval = 60
+    /// How long for Arm, and for Open and Unlock.
+    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 60
+    static let holdsAfterTap: TimeInterval = 30
     /// Before Try again of this phone's own Unlock or Open, a planned old key counts once it has stood so long: such a step
     /// ends right at its deadline, for which Check again is planned.
     static let plannedCountsBeforeRetry: TimeInterval = 5
@@ -14,6 +14,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
 
     /// The old key was the last one here that sent something, also with a card without keys in between.
     private(set) var oldStood = false
+    /// A later entry of the timeline handed over last shows the old key from then on. It counts once that time has come,
+    /// and not at all if another timeline comes before.
+    private(set) var oldPlanned: Date?
     private(set) var from: Date?
     private(set) var until: Date?
 
@@ -23,18 +26,49 @@ public struct KeyHold: Codable, Sendable, Equatable {
         return from <= date && date < until
     }
 
-    /// A card with the `old` or the `new` key is handed over at `now`, to be drawn at `date`. It holds from `now` on, as
-    /// another timeline can bring the new key sooner.
-    func showing(old: Bool, new: Bool, at date: Date, now: Date) -> KeyHold {
+    /// At `date`, with a planned old key that stands by then.
+    private func due(at date: Date) -> KeyHold {
+        guard let planned = oldPlanned, planned <= date else { return self }
+        return oldTapped()
+    }
+
+    /// Another timeline is handed over at `now`: what the one before planned for later is gone.
+    func replaced(at now: Date) -> KeyHold {
         var next = self
-        if old { next.oldStood = true } else if new, oldStood {
-            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(Self.holds))
+        if let planned = oldPlanned, planned > now { next.oldPlanned = nil }
+        return next
+    }
+
+    /// A card with the `old` or the `new` key is handed over at `now`, to be drawn at `date`. It holds from `now` on, as
+    /// another timeline can bring the new key sooner. `plans`: an old key planned for later doesn't count at once.
+    /// `retries`: the new key is Try again.
+    func showing(old: Bool, new: Bool, at date: Date, now: Date, holds: TimeInterval, plans: Bool = false,
+                 retries: Bool = false) -> KeyHold {
+        var next = self
+        if old {
+            if date <= now || !plans { next.oldStood = true } else { next.oldPlanned = oldPlanned ?? date }
+        } else if new, retries, !oldStood, let planned = oldPlanned,
+                  max(date, now) < planned.addingTimeInterval(Self.plannedCountsBeforeRetry) {
+            next.oldPlanned = nil
+        } else if new, oldStood || oldPlanned != nil {
+            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds))
         }
         return next
     }
 
-    /// After a tap at `date` that was held.
-    func tapped(at date: Date) -> KeyHold {
+    /// The old key was tapped, so it was there, also on a card drawn before this was kept.
+    func oldTapped() -> KeyHold {
+        var next = self
+        next.oldStood = true
+        next.oldPlanned = nil
+        return next
+    }
+
+    /// After a tap on the new key at `date` that is held; nil: it isn't. `unnoted`: how long a new key that was drawn without
+    /// being noted is held from this tap on; nil: not at all.
+    func newTapped(at date: Date, unnoted: TimeInterval?) -> KeyHold? {
+        if let holds = unnoted, due(at: date).oldStood { return due(at: date).showing(old: false, new: true, at: date, now: date, holds: holds) }
+        guard self.holds(at: date) else { return nil }
         var next = self
         next.until = until.map { max($0, date.addingTimeInterval(Self.holdsAfterTap)) }
         return next
@@ -47,6 +81,51 @@ public struct KeyHold: Codable, Sendable, Equatable {
     }
 }
 
+/// The holds of the Alarm card, place by place.
+public struct AlarmKeyHolds: Sendable, Equatable {
+    /// Arm in Disarm's place.
+    var arm = KeyHold()
+    /// Unlock, and the garage's Open, in the place of any other key that takes a tap there.
+    var lock = KeyHold(), garage = KeyHold()
+
+    public init() {}
+
+    /// After these cards of one timeline.
+    func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmKeyHolds {
+        var next = self
+        next.arm = arm.replaced(at: now); next.lock = lock.replaced(at: now); next.garage = garage.replaced(at: now)
+        let open = DoorAction.open.rawValue, unlock = LockAction.unlock.rawValue
+        for (at, card) in cards {
+            let panel = panelKeys(card), door = lockKey(card), cover = garageKey(card)
+            next.arm = next.arm.showing(old: panel.contains(.disarm), new: panel.contains(where: \.isArm),
+                                        at: at, now: now, holds: KeyHold.armHolds)
+            next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
+                                          at: at, now: now, holds: KeyHold.doorHolds, plans: true,
+                                          retries: card.lockHeld?.key == .tryAgain)
+            next.garage = next.garage.showing(old: cover != nil && cover != open, new: cover == open,
+                                              at: at, now: now, holds: KeyHold.doorHolds, plans: true,
+                                              retries: card.garage?.held?.key == .tryAgain)
+        }
+        return next
+    }
+
+    /// The card at `date`, its held keys dimmed.
+    fileprivate func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
+        var next = card
+        if arm.holds(at: date), panelKeys(card).contains(where: \.isArm) { next.armDimmed = true }
+        if lock.holds(at: date), lockKey(card) == LockAction.unlock.rawValue { next.unlockDimmed = true }
+        if garage.holds(at: date), garageKey(card) == DoorAction.open.rawValue { next.garage?.openDimmed = true }
+        return next
+    }
+
+    /// When these cards are drawn again, handed over at `date`: for each place where a key is held.
+    fileprivate func redraws(of cards: [AlarmSnapshot], after date: Date) -> [Date] {
+        (cards.contains { panelKeys($0).contains(where: \.isArm) } ? arm.redraws(after: date) : [])
+            + (cards.contains { lockKey($0) == LockAction.unlock.rawValue } ? lock.redraws(after: date) : [])
+            + (cards.contains { garageKey($0) == DoorAction.open.rawValue } ? garage.redraws(after: date) : [])
+    }
+}
+
 /// The panel's keys that send, as `AlarmBeaconView` draws them.
 private func panelKeys(_ card: AlarmSnapshot) -> [AlarmAction] {
     guard !card.requestScope.isEmpty, !card.alarmRevision.isEmpty, !card.setup, !card.commandPending,
@@ -54,30 +133,41 @@ private func panelKeys(_ card: AlarmSnapshot) -> [AlarmAction] {
     return card.actions
 }
 
-extension KeyHold {
-    /// Arm in Disarm's place, after these cards of one timeline.
-    func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> KeyHold {
-        cards.reduce(self) { hold, next in
-            let keys = panelKeys(next.card)
-            return hold.showing(old: keys.contains(.disarm), new: keys.contains(where: \.isArm), at: next.at, now: now)
-        }
+/// "Settings", "Sign in" or the row that asks to choose a door: it opens Hearth.
+private let opensHearth = "settings"
+
+/// What the front door's key does, as `AlarmBeaconView` draws it: a `LockAction`, "Check again" or `opensHearth`.
+/// nil: it takes no tap.
+private func lockKey(_ card: AlarmSnapshot) -> String? {
+    guard !card.requestScope.isEmpty, !card.alarmRevision.isEmpty, !card.setup, card.lockProgress == nil else { return nil }
+    switch card.lockHeld?.key {
+    case .checkAgain: return WidgetHeldKey.checkAgain.rawValue
+    case .tryAgain: return card.lockRetry
+    case .busy: return nil
+    case .rowAction, nil: break
     }
+    if card.commandPending { return nil }
+    if let action = card.doorAction { return action.rawValue }
+    return !card.doorSelected || beaconNeedsSettings(card.doorError) ? opensHearth : nil     // sign-in errors too
 }
 
-/// The Alarm widget's cards from `now` on, all from one read: the steps' own redraws, and Arm dimmed for as long as `hold`
-/// says. `handedOver`: when iOS gets them, if the read took long.
-public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, hold: KeyHold? = nil, now: Date,
+/// The garage's, as `AlarmGarageRowView` draws it.
+private func garageKey(_ card: AlarmSnapshot) -> String? {
+    guard let garage = card.garage, !card.requestScope.isEmpty, !garage.actionRevision.isEmpty, !card.setup else { return nil }
+    if garage.held?.key == .checkAgain { return WidgetHeldKey.checkAgain.rawValue }
+    if let action = garage.action { return action.rawValue }
+    return garage.progress == nil && beaconNeedsSettings(garage.error) ? opensHearth : nil
+}
+
+/// The Alarm widget's cards from `now` on, all from one read: the steps' own redraws, and a key dimmed for as long as
+/// `holds` says. `handedOver`: when iOS gets them, if the read took long.
+public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, holds: AlarmKeyHolds = AlarmKeyHolds(), now: Date,
                              handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
     let handed = max(handedOver ?? now, now)
     func cards(_ dates: [Date]) -> [(at: Date, card: AlarmSnapshot)] {
         [(at: now, card: first)] + dates.map { (at: $0, card: alarmCurrentFeedback(first, context: context, now: $0)) }
     }
-    let steps = alarmProgressTimeline(context, now: now).redraws, plain = cards(steps)
-    guard let hold, plain.contains(where: { panelKeys($0.card).contains(where: \.isArm) }) else { return plain }
-    return cards(Set(steps + hold.redraws(after: handed)).sorted()).map { entry in
-        guard hold.holds(at: max(entry.at, handed)), panelKeys(entry.card).contains(where: \.isArm) else { return entry }
-        var card = entry.card
-        card.armDimmed = true
-        return (at: entry.at, card: card)
-    }
+    let steps = alarmProgressTimeline(context, now: now).redraws
+    let held = holds.redraws(of: cards(steps).map(\.card), after: handed)
+    return cards(Set(steps + held).sorted()).map { (at: $0.at, card: holds.dimming($0.card, at: max($0.at, handed))) }
 }

@@ -67,6 +67,9 @@ public struct HaStoreSnapshot: Sendable {
     public let doorActionRevision: String
     /// Arm in Disarm's place on the Alarm card (`KeyHold`).
     public let armHold: KeyHold?
+    /// The front door's Unlock and the garage's Open in another key's place.
+    public let lockHold: KeyHold?
+    public let garageHold: KeyHold?
     /// What accepted Arms still owe (`ArmNotice`).
     public let armNotices: [ArmNotice]
 
@@ -77,6 +80,7 @@ public struct HaStoreSnapshot: Sendable {
                 failures: [String: HaStateFailure] = [:], collectionRevision: String = "initial",
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
                 doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil, armHold: KeyHold? = nil,
+                lockHold: KeyHold? = nil, garageHold: KeyHold? = nil,
                 armNotices: [ArmNotice] = []) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
@@ -85,7 +89,7 @@ public struct HaStoreSnapshot: Sendable {
         self.collectionCaches = collectionCaches; self.doorOperation = doorOperation
         self.doorActionRevision = doorActionRevision
         self.thermostatSelectionRevision = thermostatSelectionRevision
-        self.armHold = armHold
+        self.armHold = armHold; self.lockHold = lockHold; self.garageHold = garageHold
         self.armNotices = armNotices
     }
 }
@@ -135,6 +139,8 @@ public struct HaStateStore: Sendable {
         var doorOperation: DoorOperation?
         var doorActionRevision: String
         var armHold: KeyHold?
+        var lockHold: KeyHold?
+        var garageHold: KeyHold?
         var armNotices: [ArmNotice] = []
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
@@ -157,7 +163,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, armNotices
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, lockHold, garageHold, armNotices
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -187,6 +193,8 @@ public struct HaStateStore: Sendable {
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
             armHold = try values.decodeIfPresent(KeyHold.self, forKey: .armHold)
+            lockHold = try values.decodeIfPresent(KeyHold.self, forKey: .lockHold)
+            garageHold = try values.decodeIfPresent(KeyHold.self, forKey: .garageHold)
             // One this version can't read must not cost the home's whole record.
             armNotices = (try? values.decodeIfPresent([ArmNotice].self, forKey: .armNotices)) ?? []
         }
@@ -196,7 +204,21 @@ public struct HaStateStore: Sendable {
                 alarmRevision: alarmRevision, alarmOperation: alarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
-                armNotices: armNotices)
+                lockHold: lockHold, garageHold: garageHold, armNotices: armNotices)
+        }
+        var holds: AlarmKeyHolds {
+            get {
+                var holds = AlarmKeyHolds()
+                holds.arm = armHold ?? holds.arm; holds.lock = lockHold ?? holds.lock; holds.garage = garageHold ?? holds.garage
+                return holds
+            }
+            set { armHold = newValue.arm; lockHold = newValue.lock; garageHold = newValue.garage }
+        }
+        /// A tap on a key that can be held: whether it is, which then lasts longer.
+        static func held(_ hold: inout KeyHold?, at date: Date, unnoted: TimeInterval? = nil) -> Bool {
+            guard let next = hold?.newTapped(at: date, unnoted: unnoted) else { return false }
+            hold = next
+            return true
         }
     }
 
@@ -567,6 +589,9 @@ public struct HaStateStore: Sendable {
                       now.timeIntervalSince(pending.startedAt) >= 0,
                       now.timeIntervalSince(pending.startedAt) <= 90 else { return nil }
             } else if replacingID != nil { return nil }
+            if action == .open {
+                if Stored.held(&stored.garageHold, at: now, unnoted: KeyHold.doorHolds) { try write(stored); return nil }
+            } else if action != .lock { stored.garageHold = (stored.garageHold ?? KeyHold()).oldTapped() }
             if var counterpart = stored.alarmOperation, counterpart.pending, counterpart.entityID == entityID {
                 let age = now.timeIntervalSince(counterpart.startedAt)
                 guard age > 90 || age < 0 else { return nil }
@@ -765,13 +790,14 @@ public struct HaStateStore: Sendable {
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
             }
             let panelAction = AlarmAction(rawValue: action)
-            if panelAction?.isArm == true, let hold = stored.armHold, hold.holds(at: now) {
-                stored.armHold = hold.tapped(at: now)
-                try write(stored)
-                return nil
+            let held = switch action {
+            case LockAction.unlock.rawValue: Stored.held(&stored.lockHold, at: now, unnoted: KeyHold.doorHolds)
+            case LockAction.lock.rawValue, AlarmAction.disarm.rawValue: false
+            default: Stored.held(&stored.armHold, at: now)
             }
-            // Its key was there, also on a card drawn before this was kept.
-            if panelAction == .disarm { stored.armHold = (stored.armHold ?? KeyHold()).showing(old: true, new: false, at: now, now: now) }
+            if held { try write(stored); return nil }
+            if panelAction == .disarm { stored.armHold = (stored.armHold ?? KeyHold()).oldTapped() }
+            if action == LockAction.lock.rawValue { stored.lockHold = (stored.lockHold ?? KeyHold()).oldTapped() }
             if var counterpart = stored.doorOperation, counterpart.pending, counterpart.entityID == entityID {
                 let age = now.timeIntervalSince(counterpart.startedAt)
                 guard age > 90 || age < 0 else { return nil }
@@ -798,13 +824,13 @@ public struct HaStateStore: Sendable {
         }
     }
 
-    /// The Alarm widget hands over these cards: whether Arm takes Disarm's place with them. Written only when that changes.
-    @discardableResult public func noteAlarmKeys(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date = .now) throws -> KeyHold {
+    /// The Alarm widget hands over these cards: whether a key that is held takes another's place with them. Written only when that changes.
+    @discardableResult public func noteAlarmKeys(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date = .now) throws -> AlarmKeyHolds {
         try locked {
             var stored = try read()
-            let next = (stored.armHold ?? KeyHold()).drawing(cards, now: now)
-            guard next != stored.armHold ?? KeyHold() else { return next }
-            stored.armHold = next
+            let next = stored.holds.drawing(cards, now: now)
+            guard next != stored.holds else { return next }
+            stored.holds = next
             try write(stored)
             return next
         }

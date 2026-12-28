@@ -136,6 +136,9 @@ enum DoorActionRuntime {
         }, handedOff: { task in awake.onExpiry { task.cancel() } })
         guard let begun else {
             awake.end()
+            if action == DoorAction.open.rawValue, HaConfigStore.context()?.garageHold?.holds(at: .now) == true {
+                StepTiming.mark("key.double-tap", action)   // held, nothing sent
+            }
             // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
             // says so ("Still moving · wait"), drawn by this intent's own completion reload.
             if action != DoorAction.stop.rawValue {

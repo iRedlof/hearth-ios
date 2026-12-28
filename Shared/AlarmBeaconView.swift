@@ -223,9 +223,10 @@ public struct AlarmBeaconView: View {
         } else if snap.lockRetry == LockAction.unlock.rawValue {
             Button(intent: AlarmGatedIntent(LockAction.unlock.rawValue, snapshot: snap, entityID: snap.lockID,
                                             jammedRetry: snap.lockRetryJammed == true)) {
-                doorLabel(widgetTryAgain, size: size, tint: attention)
+                doorLabel(widgetTryAgain, size: size, tint: attention).opacity(snap.unlockDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
             }.buttonStyle(.plain)
-                .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.unlock.label)", on: snap.doorName))
+                .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.unlock.label)", on: snap.doorName)
+                                    + (snap.unlockDimmed == true ? ", unavailable" : ""))
         } else if snap.lockRetry == LockAction.lock.rawValue {
             Button(intent: AlarmControlIntent(LockAction.lock.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(widgetTryAgain, size: size, tint: attention)
@@ -289,9 +290,10 @@ public struct AlarmBeaconView: View {
             doorLabel(title, size: size, tint: tint)
         } else if action == .unlock {
             Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
-                doorLabel(title, size: size, tint: tint)
+                doorLabel(title, size: size, tint: tint).opacity(snap.unlockDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
             }.buttonStyle(.plain)
-                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
+                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName)
+                                    + (snap.unlockDimmed == true ? ", unavailable" : ""))
         } else {
             Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(title, size: size, tint: tint)

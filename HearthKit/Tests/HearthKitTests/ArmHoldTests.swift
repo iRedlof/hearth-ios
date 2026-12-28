@@ -3,10 +3,10 @@ import Testing
 @testable import HearthKit
 
 /// A tap meant for Disarm must never arm: Arm that has taken Disarm's place on the Alarm card takes no tap for
-/// `KeyHold.holds`, whoever turned the alarm off.
+/// `KeyHold.armHolds`, whoever turned the alarm off.
 @Suite("Arm in Disarm's place takes no tap for a while")
 struct ArmHoldTests {
-    static let holds = KeyHold.holds, more = KeyHold.holdsAfterTap
+    static let holds = KeyHold.armHolds, more = KeyHold.holdsAfterTap
 
     /// Disarm on the card, the alarm off by now, and the new card handed over at 0. `tapped`: by a Disarm from this card.
     private func disarmed(byThisCard tapped: Bool) throws -> ArmHoldHome {
@@ -280,8 +280,8 @@ final class ArmHoldHome {
         let context = try store.snapshot(), first = alarmStoredSnapshot(context, now: now)
         cards = alarmWidgetCards(first, context, now: now, handedOver: handed)
         if noted {
-            let hold = try store.noteAlarmKeys(cards, now: handed)
-            cards = alarmWidgetCards(first, context, hold: hold, now: now, handedOver: handed)
+            let holds = try store.noteAlarmKeys(cards, now: handed)
+            cards = alarmWidgetCards(first, context, holds: holds, now: now, handedOver: handed)
         }
         card = cards[0].card
     }

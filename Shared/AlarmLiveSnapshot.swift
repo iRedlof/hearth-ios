@@ -46,8 +46,8 @@ enum AlarmLiveSnapshot {
         let handed = max(now, .now)     // `now` is from before the read
         var cards = alarmWidgetCards(snapshot, context, now: now, handedOver: handed)
         do {
-            let hold = try HaConfigStore.store?.noteAlarmKeys(cards, now: handed)
-            cards = alarmWidgetCards(snapshot, context, hold: hold, now: now, handedOver: handed)
+            let holds = try HaConfigStore.store?.noteAlarmKeys(cards, now: handed) ?? AlarmKeyHolds()
+            cards = alarmWidgetCards(snapshot, context, holds: holds, now: now, handedOver: handed)
         } catch { logger.error("Alarm keys not kept: \(error.localizedDescription, privacy: .public)") }
         return (cards.map { ($0.at, $0.card) }, alarmProgressTimeline(context, now: now).reloadAt)
     }

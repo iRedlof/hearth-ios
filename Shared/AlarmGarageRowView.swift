@@ -83,10 +83,13 @@ struct AlarmGarageRowView: View {
                 // Open and Stop ask for the iPhone's authentication first.
                 Button(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
                     action: action, replacingOperation: action == .stop ? garage.replacingOperation : "")) {
+                    // Dimmed while Open is held, but still the key: the store decides, not the picture.
                     label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
+                        .opacity(garage.openDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
                 }.buttonStyle(.plain)
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
-                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name))
+                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name)
+                                        + (garage.openDimmed == true ? ", unavailable" : ""))
             } else {
                 label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
             }

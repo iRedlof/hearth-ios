@@ -79,7 +79,13 @@ enum LockStepRuntime {
                       isCurrent: isCurrent, clock: clock)
             awake.end()
         }, handedOff: { task in awake.onExpiry { task.cancel() } })
-        guard let begun else { awake.end(); return }
+        guard let begun else {
+            awake.end()
+            if action == LockAction.unlock.rawValue, HaConfigStore.context()?.lockHold?.holds(at: .now) == true {
+                StepTiming.mark("key.double-tap", action)   // held, nothing sent
+            }
+            return
+        }
         StepTiming.mark("intent.return", begun.1.id)
     }
 
