@@ -12,7 +12,7 @@ struct GoodnightArmTests {
         let config = HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: "alarm_control_panel.test",
                               lockId: "lock.test_door", garageId: "")
         return await GoodnightRuntime.run(config: GoodnightConfig(enabled: true, armMode: mode), haConfig: config, now: Date(),
-                                          injectedRecord: { _ in }, client: house.client(config), wait: {})
+                                          injectedRecord: { _ in }, client: house.client(config), store: house.store, wait: {})
     }
 
     /// Night when the panel has it, else Home, as the Arm mode setting says. A panel with neither, or

@@ -36,7 +36,7 @@ struct GoodnightArmLimitTests {
                 config: GoodnightConfig(enabled: true, armMode: mode), haConfig: config, now: clocks.now.0,
                 injectedFetchState: { _ in (["light.test"], true) },
                 injectedTurnOffLights: { _ in clocks.pass(wall: wall, steady: steady) },
-                injectedRecord: { _ in }, client: house.client(config), wait: {}, clock: { clocks.now })
+                injectedRecord: { _ in }, client: house.client(config), store: house.store, wait: {}, clock: { clocks.now })
             #expect(house.services == ["lock/lock"] + (armed ? [arm] : []), "\(mode)")
             #expect(result.armed == armed, "\(mode)")
             #expect(result.locked, "\(mode): the limit is the Arm's only")
@@ -55,7 +55,7 @@ struct GoodnightArmLimitTests {
                 config: GoodnightConfig(enabled: true, armMode: mode), haConfig: config, now: clocks.now.0,
                 injectedFetchState: { _ in ([], true) }, injectedRecord: { _ in },
                 client: house.client(config) { if clocks.request() == request { clocks.pass(wall: seconds, steady: seconds) } },
-                wait: {}, clock: { clocks.now })
+                store: house.store, wait: {}, clock: { clocks.now })
             #expect(house.services == (armed ? [arm] : []), "\(mode)")
             #expect(result.armed == armed, "\(mode)")
         }

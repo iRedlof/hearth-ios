@@ -51,41 +51,34 @@ struct GoodnightGarageTests {
 
     @Test("The runtime closes the selected garage and each cover once")
     func runtimeClosesSelectedGarage() async {
-        let closed = ClosedCovers()
+        let house = GoodnightTestHouse(garages: ["cover.side_gate": ["open", "closed"], "cover.garage": ["open", "closed"]])
         let result = await GoodnightRuntime.run(
             config: GoodnightConfig.default,
             haConfig: haConfig(doors: #"["cover.side_gate","cover.garage"]"#, garage: "cover.garage"),
             now: Date(),
             injectedFetchState: { _ in ([], true) },
-            injectedCloseCover: { await closed.record($0) },
             injectedTurnOffLights: { _ in },
             injectedRecord: { _ in },
-            client: GoodnightTestHouse().client(haConfig()),
-            wait: {}
+            client: house.client(haConfig()),
+            store: house.store, wait: {}
         )
-        #expect(await closed.ids == ["cover.side_gate", "cover.garage"])
+        #expect(house.closed == ["cover.side_gate", "cover.garage"])
         #expect(result.garagesClosed)
     }
 
     @Test("The runtime closes a garage chosen only in the Garage setting")
     func runtimeClosesGarageOutsideDoors() async {
-        let closed = ClosedCovers()
+        let house = GoodnightTestHouse(garages: ["cover.garage": ["open", "closed"]])
         _ = await GoodnightRuntime.run(
             config: GoodnightConfig.default,
             haConfig: haConfig(garage: "cover.garage"),
             now: Date(),
             injectedFetchState: { _ in ([], true) },
-            injectedCloseCover: { await closed.record($0) },
             injectedTurnOffLights: { _ in },
             injectedRecord: { _ in },
-            client: GoodnightTestHouse().client(haConfig()),
-            wait: {}
+            client: house.client(haConfig()),
+            store: house.store, wait: {}
         )
-        #expect(await closed.ids == ["cover.garage"])
+        #expect(house.closed == ["cover.garage"])
     }
-}
-
-private actor ClosedCovers {
-    private(set) var ids: [String] = []
-    func record(_ id: String) { ids.append(id) }
 }

@@ -13,15 +13,16 @@ struct GoodnightNoticeTests {
         (GoodnightArm.armed, true, "Goodnight completed successfully."),
         (.noAlarm, true, "Goodnight completed successfully."),
         (.arming, true, "Alarm is arming."),
-        (.arming, false, "Goodnight completed with errors: garages. Alarm is arming."),
+        (.arming, false, "The garage didn't get the Close. Look at it. Alarm is arming."),
         (.already("armed_home"), true, "The alarm is already on: Armed home."),
-        (.already("armed_home"), false, "Goodnight completed with errors: garages. The alarm is already on: Armed home."),
+        (.already("armed_home"), false, "The garage didn't get the Close. Look at it. The alarm is already on: Armed home."),
         (.refused, true, "Goodnight completed with errors: alarm."),
         (.notSent, true, "Goodnight completed with errors: alarm."),
-        (.unknown, false, "Goodnight completed with errors: garages, alarm."),
+        (.unknown, false, "Goodnight completed with errors: alarm. The garage didn't get the Close. Look at it."),
     ])
     func closing(arm: GoodnightArm, garages: Bool, words: String) {
-        #expect(GoodnightResult(garagesClosed: garages, lightsOff: true, locked: true, arm: arm).closing == words)
+        let garage = GoodnightGarage(id: "cover.garage", name: "Garage", isGarage: true, end: garages ? .shut : .notSent, looks: .none)
+        #expect(GoodnightResult(garages: [garage], lightsOff: true, locked: true, arm: arm).closing == words)
     }
 
     @Test("An exit delay longer than the three looks: arming, learned as done, no notice")
@@ -289,7 +290,7 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
             injectedFetchState: { _ in (["light.test"], true) },
             injectedTurnOffLights: { _ in self.lock.withLock { self.late += heldUp } },
             injectedRecord: { _ in self.lock.withLock { self.records += 1 } },
-            client: client, notices: notices ? (keeper: keeper, store: store) : nil, wait: {},
+            client: client, notices: notices ? (keeper: keeper, store: store) : nil, store: store, wait: {},
             clock: {
                 let late = self.lock.withLock { self.late }
                 return (Date.now.addingTimeInterval(late), ContinuousClock().now.advanced(by: .seconds(late)))

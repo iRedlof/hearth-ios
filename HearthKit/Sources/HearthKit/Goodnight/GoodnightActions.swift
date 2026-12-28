@@ -1,15 +1,5 @@
 import Foundation
 
-/// Closes a cover (e.g., a garage door) via Home Assistant's `cover.close_cover` service.
-///
-/// - Parameters:
-///   - id: The entity ID of the cover (e.g., "cover.garage_door").
-///   - config: Home Assistant configuration for authentication and URL.
-/// - Throws: `HaError` if the service call fails.
-func closeCover(id: String, config: HaConfig) async throws {
-    try await HaClient(config).callService(domain: "cover", service: "close_cover", entityId: id)
-}
-
 /// Turns off multiple lights via Home Assistant's `light.turn_off` service.
 ///
 /// **Best-effort per entity:** Attempts ALL lights even if one fails. A single flaky bulb

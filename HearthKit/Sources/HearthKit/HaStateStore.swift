@@ -140,6 +140,8 @@ public struct HaStateStore: Sendable {
         var carReadLease: CarReadLease?
         var doorOperation: DoorOperation?
         var doorActionRevision: String
+        /// When Goodnight's last Close left, per garage.
+        var goodnightCloses: [String: Date]?
         var armHold: KeyHold?
         var lockHold: KeyHold?
         var garageHold: KeyHold?
@@ -167,6 +169,7 @@ public struct HaStateStore: Sendable {
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
             case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, lockHold, garageHold, armNotices, alarmEndedAt
+            case goodnightCloses
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -195,6 +198,8 @@ public struct HaStateStore: Sendable {
             doorActionRevision = try values.decodeIfPresent(String.self, forKey: .doorActionRevision)
                 ?? "door-action-legacy:\(scope):\(collectionRevision)"
             guard !doorActionRevision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            // Like the notices below: unreadable, it costs only itself.
+            goodnightCloses = try? values.decodeIfPresent([String: Date].self, forKey: .goodnightCloses)
             armHold = try values.decodeIfPresent(KeyHold.self, forKey: .armHold)
             lockHold = try values.decodeIfPresent(KeyHold.self, forKey: .lockHold)
             garageHold = try values.decodeIfPresent(KeyHold.self, forKey: .garageHold)
@@ -249,8 +254,25 @@ public struct HaStateStore: Sendable {
         try locked { try read().snapshot }
     }
 
-    public func doorServiceGate(entityID: String) -> HaDoorServiceGate {
-        HaDoorServiceGate(directory: directory, entityID: entityID)
+    public func doorServiceGate(entityID: String, waits: Bool = true) -> HaDoorServiceGate {
+        HaDoorServiceGate(directory: directory, entityID: entityID, waits: waits)
+    }
+
+    /// Whether Goodnight's Close may leave now: no card's command for this garage is running or left less than a minute
+    /// ago, and no Close of Goodnight's. Written down before the request leaves, so a second run sees it.
+    func claimGoodnightClose(_ entityID: String, now: Date) throws -> Bool {
+        try locked {
+            var stored = try read()
+            func recent(_ date: Date, _ limit: TimeInterval = 60) -> Bool { abs(now.timeIntervalSince(date)) < limit }
+            if let card = stored.doorOperation, card.entityID == entityID,
+               let left = card.dispatchedAt ?? (card.pending || card.delivered ? card.startedAt : nil),
+               recent(left, card.pending ? 90 : 60) { return false }
+            let closes = (stored.goodnightCloses ?? [:]).filter { recent($0.value) }
+            guard closes[entityID] == nil else { return false }
+            stored.goodnightCloses = closes.merging([entityID: now]) { $1 }
+            try write(stored)
+            return true
+        }
     }
 
     /// Network and discovery failures settle only their captured read, exactly like successful replies.

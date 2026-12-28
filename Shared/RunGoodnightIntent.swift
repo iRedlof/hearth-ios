@@ -36,7 +36,12 @@ struct RunGoodnightIntent: AppIntent {
 
         // Execute Goodnight automation
         let notices = HouseFeaturesStore.safetyEnabled ? HaConfigStore.store.map { (keeper: ArmNotices.keeper, store: $0) } : nil
-        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now, notices: notices)
+        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now, notices: notices,
+                                               store: HaConfigStore.store, commandsDone: {
+            // The garages are read again now; the cards needn't wait for that.
+            WidgetReloads.all(.intent)
+            await MainActor.run { RefreshSignal.shared.alarmChanged() }
+        })
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)

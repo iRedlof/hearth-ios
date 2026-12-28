@@ -2,15 +2,18 @@ import Foundation
 
 /// Result of a Goodnight execution with per-step success flags.
 public struct GoodnightResult: Sendable, Equatable {
-    public let garagesClosed: Bool
+    public let garages: [GoodnightGarage]
     public let lightsOff: Bool
     public let locked: Bool
     public let arm: GoodnightArm
     /// Seen armed as asked, or there is no alarm.
     public var armed: Bool { arm == .armed || arm == .noAlarm }
 
-    public init(garagesClosed: Bool, lightsOff: Bool, locked: Bool, arm: GoodnightArm) {
-        self.garagesClosed = garagesClosed
+    /// Each was read shut, or there is none.
+    public var garagesClosed: Bool { garages.allSatisfy { $0.end == .shut } }
+
+    public init(garages: [GoodnightGarage], lightsOff: Bool, locked: Bool, arm: GoodnightArm) {
+        self.garages = garages
         self.lightsOff = lightsOff
         self.locked = locked
         self.arm = arm
@@ -19,7 +22,6 @@ public struct GoodnightResult: Sendable, Equatable {
     /// What Goodnight says at its end.
     public var closing: String {
         var errors: [String] = []
-        if !garagesClosed { errors.append("garages") }
         if !lightsOff { errors.append("lights") }
         if !locked { errors.append("lock") }
         var alarm: String?
@@ -29,8 +31,10 @@ public struct GoodnightResult: Sendable, Equatable {
         case .already(let state): alarm = ArmNoticeText.alreadyOn(state)
         case .refused, .notSent, .unknown: errors.append("alarm")
         }
-        guard !errors.isEmpty else { return alarm ?? "Goodnight completed successfully." }
-        return (["Goodnight completed with errors: \(errors.joined(separator: ", "))."] + [alarm].compactMap { $0 }).joined(separator: " ")
+        let failed = errors.isEmpty ? nil : "Goodnight completed with errors: \(errors.joined(separator: ", "))."
+        let lines = [failed] + garages.map { $0.sentence(alone: garages.count == 1) } + [alarm]
+        let said = lines.compactMap { $0 }.joined(separator: " ")
+        return said.isEmpty ? "Goodnight completed successfully." : said
     }
 }
 
@@ -46,7 +50,7 @@ public enum GoodnightArm: Sendable, Equatable {
 
 /// Sequential Goodnight executor: runs all steps best-effort, never aborting on failure.
 public enum GoodnightRuntime {
-    /// The alarm is armed at most this long after Goodnight started.
+    /// The alarm is armed, and a garage closed, at most this long after Goodnight started.
     static let armLimit: TimeInterval = 120
 
     /// Executes Goodnight automation: close garages, turn off lights, lock, arm.
@@ -59,11 +63,13 @@ public enum GoodnightRuntime {
     ///   - haConfig: Home Assistant configuration.
     ///   - now: Current date/time (for logging/context).
     ///   - injectedFetchState: Optional injected closure for fetching HA state (for testing). Returns (allLights, panelSupportsNight).
-    ///   - injectedCloseCover: Optional injected closure for closing covers (for testing).
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
     ///   - injectedRecord: Optional injected closure for recording action history (for testing). Defaults to ActionHistoryStore.record.
-    ///   - client: Optional Home Assistant client (for testing). The lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
+    ///   - client: Optional Home Assistant client (for testing). The garage, lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
     ///   - notices: Tells when the Arm fails, also when iOS stops Hearth; nil with Safety alerts off.
+    ///   - store: Knows what Hearth just sent to a garage; without it no garage gets a Close.
+    ///   - commandsDone: Called before the garages are looked at again: every command has had its turn, and the cards may be drawn.
+    ///   - garageRead: A garage is read at most this long.
     ///   - wait: The pause before each confirming read.
     ///   - clock: The wall clock and one that runs on while iOS has the run paused.
     /// - Returns: Per-step success flags.
@@ -72,11 +78,13 @@ public enum GoodnightRuntime {
         haConfig: HaConfig,
         now: Date,
         injectedFetchState: (@Sendable (HaConfig) async -> ([String], Bool))? = nil,
-        injectedCloseCover: (@Sendable (String) async throws -> Void)? = nil,
         injectedTurnOffLights: (@Sendable ([String]) async throws -> Void)? = nil,
         injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil,
         client injectedClient: HaClient? = nil,
         notices: (keeper: ArmNoticeKeeper, store: HaStateStore)? = nil,
+        store: HaStateStore?,
+        commandsDone: @Sendable () async -> Void = {},
+        garageRead: TimeInterval = 5,
         wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
         clock: @escaping @Sendable () -> (Date, ContinuousClock.Instant) = { (Date(), ContinuousClock().now) }
     ) async -> GoodnightResult {
@@ -107,27 +115,10 @@ public enum GoodnightRuntime {
         // Execute each step, capturing specific values before async closures
         // CRITICAL: Each step is independent; failures do NOT abort the sequence
 
-        // Step 1: Close garage covers
-        // Best-effort per cover: attempt ALL covers even if one fails
-        let garagesClosed: Bool
-        let coverIds = plan.covers
-        if !coverIds.isEmpty {
-            var anyFailed = false
-            for id in coverIds {
-                do {
-                    if let injected = injectedCloseCover {
-                        try await injected(id)
-                    } else {
-                        try await closeCover(id: id, config: haConfig)
-                    }
-                } catch {
-                    anyFailed = true
-                }
-            }
-            garagesClosed = !anyFailed
-        } else {
-            garagesClosed = true
-        }
+        // Step 1: Close the garages that read open. How they end is read after the other steps.
+        let garageStep = GoodnightGarages(client: client, store: store, chosen: garageSelectedID(haConfig),
+                                          started: started, readLimit: garageRead, clock: clock, wait: wait)
+        var garages = await garageStep.close(plan.covers)
 
         // Step 2: Turn off lights
         let lightsOff: Bool
@@ -171,13 +162,18 @@ public enum GoodnightRuntime {
             arm = .noAlarm  // No alarm configured = not applicable = success
         }
 
-        let result = GoodnightResult(garagesClosed: garagesClosed, lightsOff: lightsOff, locked: locked, arm: arm)
+        // A failed Lock or Arm is told at once.
+        if locked, ![.refused, .notSent, .unknown].contains(arm), garageStep.canLook(garages) {
+            await commandsDone()
+            garages = await garageStep.lookAgain(garages)
+        }
+        let result = GoodnightResult(garages: garages, lightsOff: lightsOff, locked: locked, arm: arm)
 
         // Record action history if all safety-critical steps succeeded (Routines learning hook)
         // This runs AFTER the outcome is decided and must NEVER delay or throw into the execution path.
         // If all 4 steps succeeded, record the action-set for routine learning.
-        // An alarm that is arming counts as done.
-        if result.garagesClosed && result.lightsOff && result.locked && (result.armed || result.arm == .arming) {
+        // An alarm that is arming counts as done, and a garage that is closing.
+        if garages.allSatisfy({ [.shut, .closing].contains($0.end) }) && result.lightsOff && result.locked && (result.armed || result.arm == .arming) {
             // Capture specific values before the recording closure (Sendable compliance)
             let allLightsCaptured = allLights
             let coverIdsCaptured = plan.covers
@@ -362,7 +358,7 @@ public enum GoodnightRuntime {
     }
 
     /// Within `armLimit` on both clocks. A wall clock moved back isn't trusted.
-    private static func inArmLimit(since started: (Date, ContinuousClock.Instant), now: (Date, ContinuousClock.Instant)) -> Bool {
+    static func inArmLimit(since started: (Date, ContinuousClock.Instant), now: (Date, ContinuousClock.Instant)) -> Bool {
         let age = now.0.timeIntervalSince(started.0)
         return age >= -widgetDispatchSkewTolerance && age <= armLimit && started.1.duration(to: now.1) <= .seconds(armLimit)
     }
