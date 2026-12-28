@@ -40,6 +40,12 @@ let cpConfirmedCommands: [String: CpConfirmKind] = [
     "done": .done,
 ]
 
+/// Whether the first tap on a key that carries its own command sends it (`CpCommandIntent`). A card
+/// stays on the Home Screen until it is drawn again, so its keys may be an earlier Hearth's. I'm done
+/// always asks first (QA-707), and only on a card drawn with its question: such a tap draws the card
+/// again, whose own key asks. Every other command goes on as it was drawn.
+public func cpDrawnCommandSends(_ command: String) -> Bool { command != "done" }
+
 /// Opens Hearth on Home (the link Hearth itself takes no further).
 public let cpHearthHomeLink = URL(string: "hearth://home")!
 

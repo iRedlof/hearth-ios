@@ -33,4 +33,43 @@ struct CpWidgetDoneTests {
         #expect(cpConfirmWorkingLabel(.perform("done")) == "Finishing…")
         #expect(cpConfirmFailedTitle(.perform("done")) == "Couldn't finish")
     }
+
+    // MARK: A key that carries its own command (QA-707)
+
+    @Test("I'm done is never sent by a drawn key's own command, however often it is tapped; every other command is")
+    func drawnCommands() {
+        for _ in 0..<3 { #expect(!cpDrawnCommandSends("done")) }
+        for command in ["still", "accept", "snooze", "leave", "unsnooze", "rejoin", "stop", "join"] {
+            #expect(cpDrawnCommandSends(command), "\(command)")
+        }
+    }
+
+    private static func source(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    @Test("That tap only draws the card again: it opens no question, answers none and sends nothing")
+    func drawnDoneOnlyRedraws() throws {
+        let intent = try Self.source("Shared/CpCommandIntent.swift")
+        let start = try #require(intent.range(of: "guard cpDrawnCommandSends(command) else {"))
+        let end = try #require(intent[start.upperBound...].range(of: "return .result()"))
+        let send = try #require(intent.range(of: "CpWidgetOperation.perform("))
+        let refused = intent[start.upperBound..<end.lowerBound]
+        #expect(end.upperBound < send.lowerBound, "decided before anything is sent")
+        #expect(refused.contains("CpPendingConfirmStore.reloadWidget(.intent)"))
+        for other in [".open(", ".answer(", ".perform(", ".send("] { #expect(!refused.contains(other), "\(other)") }
+        #expect(intent.components(separatedBy: "CpWidgetOperation.perform(").count == 2)
+    }
+
+    @Test("The question's second key sends by its own way, which the drawn command's rule never touches")
+    func secondKeySendsItsOwnWay() throws {
+        let send = try Self.source("Shared/CpCardSource.swift")
+        #expect(send.contains("return await CpWidgetOperation.perform(name, origin: origin, snoozeMinutes: minutes, via: via,"))
+        for path in ["Shared/CpCardSource.swift", "Shared/CpWidgetOperation.swift", "Shared/CpConfirmIntents.swift"] {
+            let text = try Self.source(path)
+            #expect(!text.contains("cpDrawnCommandSends") && !text.contains("CpCommandIntent("), "\(path)")
+        }
+    }
 }

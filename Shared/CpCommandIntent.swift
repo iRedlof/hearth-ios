@@ -21,6 +21,12 @@ struct CpCommandIntent: LiveActivityIntent {
         // QA-49: after this run's own work, the app's process ends an activity whose run is over.
         defer { CpLiveWake.start(.intent) }
         // Drawn only on the widget's keys (`CpBeaconView`).
+        guard cpDrawnCommandSends(command) else {
+            // Nothing is sent and no question opens: one opened from the app's process would show
+            // seconds later, under a finger tapping again.
+            CpPendingConfirmStore.reloadWidget(.intent)
+            return .result()
+        }
         await CpWidgetOperation.perform(command, origin: origin, via: .widget)
         return .result()
     }
