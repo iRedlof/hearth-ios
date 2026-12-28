@@ -16,8 +16,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     let accessibilityText: String
     /// A step's line in place of the status (progress transparency): its forms, fitted whole.
     var stepLine: WidgetLineForms? = nil
-    /// The garage's travel bar along the row's bottom edge while its step runs.
-    var travel: ClosedRange<Date>? = nil
     @ViewBuilder let trailing: () -> Trailing
 
     private typealias Metrics = AlarmDoorRowsMetrics
@@ -42,13 +40,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
         .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-        .overlay(alignment: .bottom) {
-            // Flush on the row's bottom edge, under the status's descenders, clipped to its corners.
-            if let travel {
-                WidgetTravelBar(range: travel, tint: ink)
-                    .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-            }
-        }
         .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)

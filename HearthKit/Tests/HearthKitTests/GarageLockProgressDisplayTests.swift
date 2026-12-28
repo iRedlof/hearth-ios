@@ -58,7 +58,7 @@ struct GarageLockProgressDisplayTests {
 
     // MARK: Garage
 
-    @Test("Garage: named, waiting from 3 s, counting from 10 s; Stop keeps the ring; drawn as working until 60 s")
+    @Test("Garage: named, waiting from 3 s; Stop keeps the ring; drawn as working until 60 s")
     func garageWorking() throws {
         let store = try populated()
         _ = try beginGarage(store)
@@ -68,8 +68,8 @@ struct GarageLockProgressDisplayTests {
         #expect(named.action == .stop)
         let waiting = try #require(try card(store, at: 4).garage)
         #expect(alarmGarageStatusLines(waiting) == ["Waiting for the door sensor…", "Confirming…"])
-        let timed = try #require(try card(store, at: 14).garage)
-        #expect(alarmGarageStatusLines(timed) == ["Waiting for the door sensor… 0:14", "Confirming… 0:14", "Confirming…"])
+        let later = try #require(try card(store, at: 14).garage)
+        #expect(alarmGarageStatusLines(later) == ["Waiting for the door sensor…", "Confirming…"], "no running seconds (QA-370)")
         // 59.5 s is still working, drawn a second before the deadline; 60 s is no answer.
         #expect(try card(store, at: 59.5).garage?.progress != nil)
         let late = try #require(try card(store, at: 60).garage)
@@ -160,7 +160,7 @@ struct GarageLockProgressDisplayTests {
 
     // MARK: Lock
 
-    @Test("Lock: the key reads Locking… with its ring; the rail names the door, then waits, then counts")
+    @Test("Lock: the key reads Locking… with its ring; the rail names the door, then waits")
     func lockWorking() throws {
         let store = try populated()
         _ = try #require(try beginLock(store))
@@ -169,7 +169,7 @@ struct GarageLockProgressDisplayTests {
         #expect(named.alarmKeyTitle(for: "lock") == "Locking…")
         #expect(named.commandFeedback == "Locking front door…")
         #expect(try card(store, at: 5).commandFeedback == "Waiting for the lock…")
-        #expect(try card(store, at: 12).commandFeedback == "Waiting for the lock… 0:12")
+        #expect(try card(store, at: 12).commandFeedback == "Waiting for the lock…")
         let late = try card(store, at: 30)
         #expect(late.lockProgress == nil)
         #expect(late.lockHeld?.forms == ["No answer from the lock · Check again", "No answer from the lock", "No answer"])
