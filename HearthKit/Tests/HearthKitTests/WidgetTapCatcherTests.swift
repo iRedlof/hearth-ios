@@ -39,6 +39,19 @@ struct WidgetTapCatcherTests {
         for word in [".widgetURL(", ".disabled(", ".allowsHitTesting("] { #expect(!text.contains(word), "\(word)") }
     }
 
+    @Test("Not set up: the Alarm's rail says what is missing, not \"Tap to …\", and its key is the way in")
+    func setupWords() throws {
+        #expect(panelSetupRail(icon: "shield.fill", kind: .alarm).detail == "Not connected")
+        #expect(panelSetupRail(icon: "shield.fill", haConnected: true, kind: .alarm).detail == "None chosen")
+        #expect(panelSetupRail(icon: "car.fill", kind: .car).detail == "Tap to connect")
+        let card = try Self.source("Shared/AlarmBeaconView.swift")
+        #expect(card.contains("panelSetupRail(icon: glyphSymbol, haConnected: snap.haConnected == true, kind: .alarm)"))
+        #expect(card.contains("prompt: setupPrompt"))
+        for (signIn, connected) in [(true, false), (false, true), (false, false)] {
+            #expect(widgetSetupAction(needsSignIn: signIn, haConnected: connected, choose: "Choose alarm").label.isEmpty == false)
+        }
+    }
+
     @Test("Nothing waits inside its ↻, or the ↻ loses its taps to it")
     func refreshKey() throws {
         let stamp = try Self.source("Shared/BeaconFreshness.swift")

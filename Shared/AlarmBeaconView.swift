@@ -48,8 +48,8 @@ public struct AlarmBeaconView: View {
     /// text size the glyph and the state shrink before a line under them is given up.
     @ViewBuilder private var rail: some View {
         if snap.setup {
-            // Not set up reads the same on every card.
-            BeaconStatusRail(panelSetupRail(icon: glyphSymbol, haConnected: snap.haConnected == true))
+            // The rail says what is missing; the key in the body opens Hearth.
+            BeaconStatusRail(panelSetupRail(icon: glyphSymbol, haConnected: snap.haConnected == true, kind: .alarm))
         } else {
             AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
                            longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,
@@ -74,7 +74,7 @@ public struct AlarmBeaconView: View {
     /// A state longer than this ("Alarm triggered") is set in the smaller size.
     private static let longStateWord = 10
     private static let kind = "com.rohit.hearth.alarm"
-    /// It matches the Connect key and the rail's "Tap to connect".
+    /// It matches the Connect key and the rail's "Not connected".
     private static let setupMessage = "Connect your alarm"
 
     // MARK: Right — the body (home, door, actions), painted by the Card style
