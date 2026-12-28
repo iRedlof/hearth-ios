@@ -4,6 +4,11 @@ import Foundation
 /// for `holds`, and for at least `holdsAfterTap` after a tap that was held.
 public struct KeyHold: Codable, Sendable, Equatable {
     static let holds: TimeInterval = 180, holdsAfterTap: TimeInterval = 30
+    /// The same for Open and Unlock.
+    static let doorHolds: TimeInterval = 60
+    /// Before Try again of this phone's own Unlock or Open, a planned old key counts once it has stood so long: such a step
+    /// ends right at its deadline, for which Check again is planned.
+    static let plannedCountsBeforeRetry: TimeInterval = 5
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let redraws: [TimeInterval] = [2, 10, 30, 60, 120]
 

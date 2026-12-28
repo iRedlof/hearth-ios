@@ -128,6 +128,22 @@ struct ArmHoldTests {
         #expect(try home.tap("armHome", at: 5) == nil)
     }
 
+    @Test("Disarm that was only planned, behind a running Unlock, counts at once")
+    func plannedDisarm() throws {
+        let home = ArmHoldHome()
+        home.set(ArmHoldHome.panel, "armed_home")
+        try home.draw(at: -600, noted: false)                   // a card from before this rule
+        let id = try #require(try home.tap("unlock", at: -20, on: ArmHoldHome.lock))
+        try home.draw(at: -19)
+        #expect(home.card.actions.isEmpty && home.cards.last?.card.actions == [.disarm])
+        home.set(ArmHoldHome.panel, "disarmed")
+        home.set(ArmHoldHome.lock, "unlocked")
+        try home.end(id)
+        try home.draw(at: 0)                                    // before the deadline
+        #expect(home.card.actions == [.armHome, .armAway])
+        #expect(try home.tap("armHome", at: 5) == nil)
+    }
+
     @Test("An Arm planned for later in the same timeline is held from then on")
     func plannedEntry() throws {
         let home = ArmHoldHome()
@@ -234,6 +250,7 @@ final class ArmHoldHome {
     /// The last timeline handed over, and its first card.
     private(set) var cards: [(at: Date, card: AlarmSnapshot)] = []
     private(set) var card = AlarmSnapshot.sample
+    var garageStops = true
 
     init() {
         url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -245,20 +262,20 @@ final class ArmHoldHome {
 
     static func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + seconds) }
 
-    static func reading(_ id: String, _ state: String, at seconds: TimeInterval) -> HaStateReading {
-        let json = #"{"entity_id":"\#(id)","state":"\#(state)","attributes":{"supported_features":3,"device_class":"garage"}}"#
+    static func reading(_ id: String, _ state: String, at seconds: TimeInterval, features: Int = 11) -> HaStateReading {
+        let json = #"{"entity_id":"\#(id)","state":"\#(state)","attributes":{"supported_features":\#(features),"device_class":"garage"}}"#
         return HaStateReading(entityID: id, json: json, checkedAt: at(seconds))
     }
     func set(_ id: String, _ state: String) { states[id] = state }
 
     /// The provider: reads the home unless a command runs, then hands over its timeline (`handedOver`, after a slow read).
     /// `noted`: false for a card from before the rule.
-    func draw(at seconds: TimeInterval, unreachable: Bool = false, handedOver: TimeInterval? = nil, noted: Bool = true) throws {
+    func draw(at seconds: TimeInterval, unreachable: Bool = false, problem: String = "Can't reach home", handedOver: TimeInterval? = nil, noted: Bool = true) throws {
         let now = Self.at(seconds), handed = Self.at(handedOver ?? seconds), before = try store.snapshot()
         if before.alarmOperation?.pending != true {
-            _ = try store.merge(unreachable ? [:] : Dictionary(uniqueKeysWithValues: states.map { ($0, Self.reading($0, $1, at: seconds)) }),
+            _ = try store.merge(unreachable ? [:] : Dictionary(uniqueKeysWithValues: states.map { ($0, Self.reading($0, $1, at: seconds, features: $0 == Self.garage && !garageStops ? 3 : 11)) }),
                 expectedScope: before.scope, expectedAlarmRevision: before.alarmRevision,
-                failures: unreachable ? states.mapValues { _ in "Can't reach home" } : [:], checkedAt: now)
+                failures: unreachable ? states.mapValues { _ in problem } : [:], checkedAt: now)
         }
         let context = try store.snapshot(), first = alarmStoredSnapshot(context, now: now)
         cards = alarmWidgetCards(first, context, now: now, handedOver: handed)
@@ -270,9 +287,9 @@ final class ArmHoldHome {
     }
 
     /// A tap on this key of the card as drawn. The command's id; nil: nothing was sent.
-    func tap(_ action: String, at seconds: TimeInterval, on id: String = panel) throws -> String? {
+    func tap(_ action: String, at seconds: TimeInterval, on id: String = panel, jammedRetry: Bool = false) throws -> String? {
         try store.beginAlarmOperation(expectedScope: card.requestScope, expectedRevision: card.alarmRevision,
-            entityID: id, action: action, now: Self.at(seconds))?.alarmOperation?.id
+            entityID: id, action: action, jammedRetry: jammedRetry, now: Self.at(seconds))?.alarmOperation?.id
     }
     func end(_ id: String, error: String? = nil) throws {
         _ = try #require(try store.finishAlarmOperation(expectedScope: card.requestScope, operationID: id, error: error))

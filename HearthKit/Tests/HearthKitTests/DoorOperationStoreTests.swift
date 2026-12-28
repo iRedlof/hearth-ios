@@ -252,10 +252,14 @@ final class DoorOperationStoreTests: XCTestCase {
         XCTAssertNil(try store.beginDoorOperation(expectedScope: rendered.scope,
             expectedRevision: rendered.doorActionRevision, entityID: "cover.garage", action: "open",
             now: now.addingTimeInterval(3)))
-        let refreshed = try store.snapshot()
+        // The new card's Open stands where Stop was tapped: it is held at first, then it goes out. The old card's never does.
+        let refreshed = try store.snapshot(), held = now.addingTimeInterval(3), free = held.addingTimeInterval(KeyHold.doorHolds)
+        XCTAssertNil(try store.beginDoorOperation(expectedScope: refreshed.scope,
+            expectedRevision: refreshed.doorActionRevision, entityID: "cover.garage", action: "open", now: held))
+        XCTAssertNil(try store.beginDoorOperation(expectedScope: rendered.scope,
+            expectedRevision: rendered.doorActionRevision, entityID: "cover.garage", action: "open", now: free))
         XCTAssertNotNil(try store.beginDoorOperation(expectedScope: refreshed.scope,
-            expectedRevision: refreshed.doorActionRevision, entityID: "cover.garage", action: "open",
-            now: now.addingTimeInterval(3)))
+            expectedRevision: refreshed.doorActionRevision, entityID: "cover.garage", action: "open", now: free))
     }
 
     func testDoorActionConsumptionDoesNotInvalidateUnrelatedCollectionReads() throws {

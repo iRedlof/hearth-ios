@@ -54,6 +54,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var lockRetryJammed: Bool?
     /// Arm home / Arm away take no tap yet (`KeyHold`) and are drawn dimmed.
     public var armDimmed: Bool?
+    /// The front door's Unlock, the same.
+    public var unlockDimmed: Bool?
 
     /// Front door and garage share the middle of the card as two compact rows. With no garage
     /// (or during setup) the single front-door row keeps its roomier layout.

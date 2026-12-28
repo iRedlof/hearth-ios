@@ -29,6 +29,8 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var heldOperation: String?
     /// A second tap while the door moved sent nothing: "Still moving · wait", for a few seconds.
     public var duplicateTap: Bool?
+    /// Open takes no tap yet (`KeyHold`) and is drawn dimmed.
+    public var openDimmed: Bool?
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
                 moving: Bool = false, action: DoorAction? = nil, stale: Bool = false, error: String? = nil,
