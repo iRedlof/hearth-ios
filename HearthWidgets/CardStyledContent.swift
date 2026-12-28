@@ -13,18 +13,19 @@ import HearthKit
 struct CardStyledContent<Content: View>: View {
     private let style: CardStyle
     private let content: Content
-    private let kind: HomeWidgetKind
+    private let catchesTaps: Bool
     @Environment(\.widgetFamily) private var family
 
-    init(beacon kind: HomeWidgetKind, @ViewBuilder content: () -> Content) {
+    /// `catchesTaps`: false while a tap beside this card's keys should open Hearth, although its kind lies on the catcher.
+    init(beacon kind: HomeWidgetKind, catchesTaps: Bool = true, @ViewBuilder content: () -> Content) {
         self.style = CardStyleStore.effectiveStyle(for: kind)
         self.content = content()
-        self.kind = kind
+        self.catchesTaps = catchesTaps && kind.liesOnTapCatcher
     }
 
     var body: some View {
         ZStack {
-            if kind.liesOnTapCatcher { WidgetTapCatcher() }
+            if catchesTaps { WidgetTapCatcher() }
             content
         }
         .cardStyle(style)

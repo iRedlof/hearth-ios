@@ -446,7 +446,7 @@ struct AlarmProvider: TimelineProvider {
 struct AlarmWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "com.rohit.hearth.alarm", provider: AlarmProvider()) { entry in
-            CardStyledContent(beacon: .alarm) {
+            CardStyledContent(beacon: .alarm, catchesTaps: !entry.snap.tapBesideKeysOpensHearth) {
                 ParityWidgetContent(prefix: "alarm") { AlarmBeaconView(entry.snap) }
             }
         }

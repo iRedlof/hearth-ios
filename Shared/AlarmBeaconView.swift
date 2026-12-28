@@ -120,8 +120,6 @@ public struct AlarmBeaconView: View {
             .buttonStyle(.plain)
     }
 
-    private var panelUnreachable: Bool { snap.stale || snap.error != nil || snap.tone == .offline }
-
     /// Front door over garage, sized for the height actually left between the header and the arm
     /// button (`alarmDoorRowsLayout`), and centred in it.
     private func compactDoorRows(_ garage: AlarmGarageRow) -> some View {
@@ -300,7 +298,7 @@ public struct AlarmBeaconView: View {
     private var actionsRow: some View {
         HStack(spacing: PanelMetrics.keySpacing) {
             if snap.actionSlots.isEmpty {
-                if !snap.commandPending && panelUnreachable {
+                if snap.checksAgainForHome {
                     checkAgainKey
                 } else {
                     Text(snap.commandPending ? "Updating…" : AlarmKeyText.noArmModes)

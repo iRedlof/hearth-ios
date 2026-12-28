@@ -63,6 +63,24 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     /// (or during setup) the single front-door row keeps its roomier layout.
     public var compactDoorRows: Bool { garage != nil && !setup }
 
+    /// The home can't be reached or the reading is no use: "Check again" stands alone where the alarm's keys were.
+    public var checksAgainForHome: Bool {
+        actionSlots.isEmpty && !setup && !commandPending && (stale || error != nil || tone == .offline)
+    }
+
+    /// An Arm without an answer, or never sent: its key reads "Check again".
+    private var checksAgainAfterArm: Bool {
+        guard !commandPending, let operation, operation.sendUncertain == true || operation.notSent == true,
+              let action = AlarmAction(rawValue: operation.action) else { return false }
+        return action.isArm && actions.contains(action)
+    }
+
+    /// A tap beside the keys opens Hearth, so the card doesn't lie on the tap catcher: while it can't reach the home, and
+    /// while an Arm's or the garage's key reads "Check again". There only a key starts a reading.
+    public var tapBesideKeysOpensHearth: Bool {
+        checksAgainForHome || checksAgainAfterArm || garage?.held?.key == .checkAgain
+    }
+
     public init(name: String, checkedAt: String, stateWord: String, detail: String, tone: BeaconTone,
                 glyph: AlarmGlyph, doorName: String, doorState: String, doorSince: String?,
                 doorLocked: Bool?, actions: [AlarmAction]) {
