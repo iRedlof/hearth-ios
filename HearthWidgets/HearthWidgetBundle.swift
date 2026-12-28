@@ -785,6 +785,8 @@ struct CpProvider: TimelineProvider {
                                                 running: runningCommand(at: step.expiresAt), stage: stage)],
                               policy: .after(step.expiresAt)), step.expiresAt), closing)
         }
+        // Nothing waits on its result any more: its row is read on beside this draw (QA-699).
+        await CpConfirmFollowUp.start(step, phase: phase)
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
             date >= step.expiresAt ? CpEntry(date: date, snap: card, elapsed: elapsedKind(at: date),

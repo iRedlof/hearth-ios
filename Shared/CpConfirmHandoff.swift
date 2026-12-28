@@ -46,6 +46,35 @@ import HearthKit
     }
 }
 
+/// The widget's step still loading after the phone's own wait ended (QA-699): the brain's row of its
+/// request is read on (`cpConfirmFollow`), kept awake by an expiring activity, and a final row asks for
+/// the one reload that draws it. The timeline never waits for it, and it never sends.
+@MainActor enum CpConfirmFollowUp {
+    private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpConfirmFollowUp")
+    private static let turn = CpConfirmFollowTurn()
+
+    static func start(_ step: CpPendingConfirm, phase: CpConfirmSendPhase?) {
+        guard let sending = step.sending,
+              cpConfirmFollows(sending, phase: phase, feedback: CpBrainCommands.latestFeedback()) else { return }
+        let requestId = sending.requestId
+        guard turn.begin(requestId) else { return }
+        logger.notice("confirm follow-up started")
+        let awake = CpProcessAwake(reason: "ChargePoint result")
+        let task = Task {
+            let known = await cpConfirmFollow(requestId, isCurrent: {
+                // Read afresh each time: a closed step, a new question or a new command ends it.
+                guard let now = CpPendingConfirmStore.load(.widget)?.sending, now.requestId == requestId else { return false }
+                return cpConfirmWaitEnded(now, feedback: CpBrainCommands.latestFeedback())
+            }, read: { await CpBrainCommands.snapshotForFollowUp() }, settle: { CpBrainCommands.settle(with: $0) })
+            turn.end(requestId)
+            logger.notice("confirm follow-up ended: \(known ? "the brain's row is final" : "no result", privacy: .public)")
+            if known { CpPendingConfirmStore.reloadWidget(.ownWait) }
+            awake.end()
+        }
+        awake.onExpiry { task.cancel() }
+    }
+}
+
 /// Keeps the process running while a handed-off command finishes
 /// (`ProcessInfo.performExpiringActivity`, which the app and the widget extension both have).
 /// `end()` lets it go; `onExpiry` runs if iOS takes the time back first.
