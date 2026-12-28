@@ -38,6 +38,8 @@ struct BeaconFreshness: View {
     /// Nil when there is no check time to print (not set up, never read): never "Checked —".
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
     private var isChargePoint: Bool { kind == CpWidgetRefreshIntent.kind }
+    /// The card lies on a full-bleed control, which would take the ↻'s taps if anything in the ↻ waited.
+    private var onTapCatcher: Bool { isChargePoint || HomeWidgetKind(widgetKitKind: kind)?.liesOnTapCatcher == true }
 
     var body: some View {
         HStack(spacing: PanelMetrics.stampSpacing) {
@@ -73,9 +75,9 @@ struct BeaconFreshness: View {
     /// and add a transition; a widget animation lasts at most two seconds.
     private var refreshLabel: some View {
         Group {
-            // Not on ChargePoint's: its widget lies on a full-bleed control (`CpWidgetTapCatcher`, F-103),
-            // and nothing in the ↻'s own control waits. Not the modifier switched off: none at all.
-            if isChargePoint { refreshRing } else { refreshRing.invalidatableContent() }
+            // Not on a card with a tap catcher (`CpWidgetTapCatcher`, `WidgetTapCatcher`): nothing in the ↻'s own
+            // control waits. Not the modifier switched off: none at all.
+            if onTapCatcher { refreshRing } else { refreshRing.invalidatableContent() }
         }
         .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
         .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())

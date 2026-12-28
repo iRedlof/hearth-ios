@@ -36,7 +36,7 @@ struct CpWidgetRefreshArrowTests {
         let arrow = try Self.lines(source, from: "if interactionsEnabled && kind == CpWidgetRefreshIntent.kind {\n", to: "} else if")
         #expect(arrow == ["Button(intent: CpWidgetRefreshIntent()) { refreshLabel }.buttonStyle(.plain)"])
         let look = try Self.lines(source, from: "private var refreshLabel: some View {\n", to: "\n    }\n")
-        #expect(look.filter { $0.contains("invalidatableContent") } == ["if isChargePoint { refreshRing } else { refreshRing.invalidatableContent() }"], "the other widgets keep theirs")
+        #expect(look.filter { $0.contains("invalidatableContent") } == ["if onTapCatcher { refreshRing } else { refreshRing.invalidatableContent() }"], "the other widgets keep theirs")
         let ring = try Self.lines(source, from: "private var refreshRing: some View {\n", to: "\n    }\n")
         #expect(!ring.contains { $0.contains("invalidatableContent") || $0.contains("waitingLook") })
     }
