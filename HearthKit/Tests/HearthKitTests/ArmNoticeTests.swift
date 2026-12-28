@@ -219,14 +219,14 @@ struct ArmNoticeTests {
         let home = ArmNoticeHome()
         let arm = try await home.send("armAway")
         func next(_ seconds: TimeInterval) throws -> Date? { alarmProgressTimeline(try home.store.snapshot(), now: home.at(seconds)).reloadAt }
-        #expect(try next(1) == home.at(41))
+        #expect(try next(7) == home.at(41))                         // the first one, at 6 s, is the running command's own
         #expect(try next(41) == home.at(91))                        // also while the stopped command still counts as running
         #expect(try next(92) == nil)
         try await home.end(arm, .confirmed)
         #expect(try next(1) == nil)
         let late = ArmNoticeHome()
         _ = try await late.send("armAway", at: 14)
-        let timeline = alarmProgressTimeline(try late.store.snapshot(), now: late.at(20))
+        let timeline = alarmProgressTimeline(try late.store.snapshot(), now: late.at(42))
         #expect(timeline.reloadAt == late.at(45))
     }
 
