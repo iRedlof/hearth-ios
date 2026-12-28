@@ -117,7 +117,7 @@ struct GoodnightGarageReadTests {
     func silent() async {
         let ids = ["cover.one", "cover.two", "cover.three"], clocks = Clocks()
         let house = GoodnightTestHouse(garages: ["cover.three": ["open"]], silent: ["cover.one", "cover.two"])
-        let result = await goodnight(house, doors: ids, clocks: clocks, garageRead: 0.05,
+        let result = await goodnight(house, doors: ids, clocks: clocks, garageRead: 1,
                                      beforeRequest: { if clocks.request() < 3 { clocks.pass(5) } })
         #expect(house.services == Self.rest)
         #expect(result.locked && result.armed)
@@ -306,6 +306,26 @@ struct GoodnightGarageReadTests {
     func gateAlone() async {
         let result = await goodnight(GoodnightTestHouse(garages: [Self.gate: ["open"]]), doors: [Self.gate])
         #expect(result.closing == "cover.gate name was still open. Check that it shut.")
+    }
+
+    /// From Doors, with no garage chosen: only its own answer says its name and whether it is a garage door.
+    @Test("First read by the last look: no Close, and called by its own name, or the garage if it is one", arguments: [
+        ("cover.garage", "The garage is open, and Hearth didn't close it."),
+        ("cover.gate", "cover.gate name is open, and Hearth didn't close it."),
+    ])
+    func namedByTheLastLook(id: String, words: String) async {
+        let house = GoodnightTestHouse(garages: [id: ["unavailable", "open"]])
+        let result = await goodnight(house, doors: [id])
+        #expect(house.services == Self.rest)
+        #expect(result.closing == words)
+    }
+
+    @Test("A last look without an answer, or without a name, takes no name back")
+    func nameStays() async {
+        let result = await goodnight(GoodnightTestHouse(garages: [Self.gate: ["open", "unavailable"]]), doors: [Self.gate])
+        #expect(result.closing == "Couldn't confirm cover.gate name closed. Look at it.")
+        let read = GoodnightGarage(id: Self.gate, name: "Side gate", isGarage: false, end: .unconfirmed, looks: .untilShut)
+        #expect(read.seen("open", isGarage: false).sentence(alone: true) == "Side gate is open, and Hearth didn't close it.")
     }
 
     // MARK: Several garages

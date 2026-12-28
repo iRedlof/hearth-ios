@@ -18,9 +18,9 @@ public enum GoodnightGarageEnd: Sendable, Equatable {
 /// One garage of a Goodnight run.
 public struct GoodnightGarage: Sendable, Equatable {
     public let id: String
-    public let name: String
+    public internal(set) var name: String
     /// A garage door, or the one chosen in the Garage setting: any other cover is always called by its name.
-    public let isGarage: Bool
+    public internal(set) var isGarage: Bool
     public internal(set) var end: GoodnightGarageEnd
     /// Its end when a later look says nothing.
     let unseen: GoodnightGarageEnd
@@ -35,9 +35,12 @@ public struct GoodnightGarage: Sendable, Equatable {
         self.looks = looks; self.commanded = commanded
     }
 
-    /// After a later look; nil: it said nothing. What it read before that look isn't how it ended.
-    func seen(_ state: String?) -> GoodnightGarage {
+    /// After a later look; nil: it said nothing. What it read before that look isn't how it ended, but what it is
+    /// called stays, unless this look says it: it may be the first one with an answer.
+    func seen(_ state: String?, name: String? = nil, isGarage: Bool? = nil) -> GoodnightGarage {
         var garage = self
+        garage.name = name ?? self.name
+        garage.isGarage = isGarage ?? self.isGarage
         garage.end = switch state {
         case "closed": .shut
         case "closing": .closing
@@ -155,7 +158,9 @@ struct GoodnightGarages: Sendable {
             do { try await wait() } catch { return garages.map { $0.looks == .none ? $0 : $0.seen(nil) } }
             for index in garages.indices where garages[index].looks != .none {
                 guard timeLeft > 0 else { return garages }
-                garages[index] = garages[index].seen(await read(garages[index].id, within: timeLeft)?.state)
+                let id = garages[index].id, reading = await read(id, within: timeLeft)
+                garages[index] = garages[index].seen(reading?.state, name: reading?.name,
+                                                     isGarage: reading.map { id == chosen || $0.isGarage })
             }
         }
         return garages
