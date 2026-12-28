@@ -4,7 +4,7 @@ import Foundation
 /// for a while, and for at least `holdsAfterTap` after a tap that was held.
 public struct KeyHold: Codable, Sendable, Equatable {
     /// How long for Arm, and for Open and Unlock.
-    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 180
+    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 180, disarmHolds: TimeInterval = 10
     static let holdsAfterTap: TimeInterval = 30
     /// Before Try again of this phone's own Unlock or Open, a planned old key counts once it has stood so long: such a step
     /// ends right at its deadline, for which Check again is planned.
@@ -19,6 +19,13 @@ public struct KeyHold: Codable, Sendable, Equatable {
     private(set) var oldPlanned: Date?
     private(set) var from: Date?
     private(set) var until: Date?
+    /// When a "Check again" after "Disarm wasn't sent" was answered: Disarm takes no tap for `disarmHolds` from then on, and a
+    /// tap doesn't make that longer. All the rest here is Arm's.
+    var disarmFrom: Date?
+
+    public func disarmWaits(at date: Date) -> Bool {
+        disarmFrom.map { $0 <= date && date < $0.addingTimeInterval(Self.disarmHolds) } ?? false
+    }
 
     /// Before it began (the clock was set back) it never blocks.
     public func holds(at date: Date) -> Bool {
@@ -51,7 +58,7 @@ public struct KeyHold: Codable, Sendable, Equatable {
                   max(date, now) < planned.addingTimeInterval(Self.plannedCountsBeforeRetry) {
             next.oldPlanned = nil
         } else if new, oldStood || oldPlanned != nil {
-            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds))
+            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds), disarmFrom: disarmFrom)
         }
         return next
     }
@@ -115,6 +122,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     fileprivate func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
         var next = card
         if arm.holds(at: date), panelKeys(card).contains(where: \.isArm) { next.armDimmed = true }
+        if arm.disarmWaits(at: date), panelKeys(card).contains(.disarm) { next.disarmDimmed = true }
         if lock.holds(at: date), lockKey(card) == LockAction.unlock.rawValue { next.unlockDimmed = true }
         if garage.holds(at: date), garageKey(card) == DoorAction.open.rawValue { next.garage?.openDimmed = true }
         return next

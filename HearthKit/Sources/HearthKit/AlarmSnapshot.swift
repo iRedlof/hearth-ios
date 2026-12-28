@@ -54,6 +54,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var lockRetryJammed: Bool?
     /// Arm home / Arm away take no tap yet (`KeyHold`) and are drawn dimmed.
     public var armDimmed: Bool?
+    /// Disarm right after "Check again", the same.
+    public var disarmDimmed: Bool?
     /// The front door's Unlock, the same.
     public var unlockDimmed: Bool?
 

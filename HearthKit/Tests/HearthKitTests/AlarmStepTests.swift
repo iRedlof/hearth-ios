@@ -307,7 +307,7 @@ struct AlarmStepTests {
         #expect(try arm.settle(armStep, "arming", requestedAt: 3))
     }
 
-    @Test("Didn't and wasn't sent stay when a later reading comes", arguments: [AlarmStepEnd.failed("x"), .notSent])
+    @Test("Didn't and wasn't sent stay when a later reading comes and nobody checked", arguments: [AlarmStepEnd.failed("x"), .notSent])
     func onlyNoAnswerClears(end: AlarmStepEnd) throws {
         let home = Home("armed_home"), step = try home.begin("disarm")
         try home.claim(step, at: 2)

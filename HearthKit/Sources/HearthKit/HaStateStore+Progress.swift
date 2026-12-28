@@ -13,6 +13,7 @@ struct HaCommandState {
     var collectionReads: [String: String]
     var armNotices: [ArmNotice]
     var alarmEndedAt: Date?
+    var armHold: KeyHold?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {

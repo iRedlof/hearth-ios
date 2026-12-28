@@ -699,14 +699,14 @@ public struct HaStateStore: Sendable {
             var state = HaCommandState(scope: stored.scope, config: stored.config, readings: stored.readings,
                 failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
-                collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt)
+                collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt, armHold: stored.armHold)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
                 stored.doorOperation = state.doorOperation; stored.doorActionRevision = state.doorActionRevision
                 stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
                 stored.collectionReads = state.collectionReads
-                stored.armNotices = state.armNotices; stored.alarmEndedAt = state.alarmEndedAt
+                stored.armNotices = state.armNotices; stored.alarmEndedAt = state.alarmEndedAt; stored.armHold = state.armHold
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -794,6 +794,7 @@ public struct HaStateStore: Sendable {
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
             }
             let panelAction = AlarmAction(rawValue: action)
+            if panelAction == .disarm, stored.armHold?.disarmWaits(at: now) == true { return nil }     // nothing is written
             let held = switch action {
             case LockAction.unlock.rawValue: Stored.held(&stored.lockHold, at: now, unnoted: KeyHold.doorHolds)
             case LockAction.lock.rawValue, AlarmAction.disarm.rawValue: false

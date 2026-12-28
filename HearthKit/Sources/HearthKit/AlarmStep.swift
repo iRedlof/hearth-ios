@@ -192,6 +192,7 @@ private func alarmStepIsCurrent(_ store: HaStateStore, started: HaStoreSnapshot,
 extension AlarmOperation {
     /// The alarm's own Arm or Disarm, not a door's step.
     var isAlarmStep: Bool { AlarmAction(rawValue: action) != nil }
+    var isUnsentDisarm: Bool { notSent == true && action == AlarmAction.disarm.rawValue }
 
     /// The panel's `state`, in a reading asked for at `requestedAt`, answers this command. A reading asked for before the
     /// send says nothing about it.
@@ -247,11 +248,31 @@ extension HaStateStore {
         return done.value ? done.snapshot : nil
     }
 
+    /// "Check again" after a Disarm that wasn't sent: the first good reading asked for from `now` on
+    /// shows the alarm's keys again.
+    public func recheckDisarm(now: Date = .now) throws {
+        _ = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.alarmOperation?.isUnsentDisarm == true else { return (false, false) }
+            state.alarmOperation?.recheckAt = now
+            return (true, true)
+        }
+    }
+
     /// The card's own reading of the panel, asked for at `requestedAt`: ends a pending Arm or Disarm, or an ended one without
     /// an answer, when it shows what was asked for. Never a send.
     public func settleAlarmStep(expectedScope: String, operationID: String, reading: HaStateReading,
-                                requestedAt: Date) throws -> HaStoreSnapshot? {
+                                requestedAt: Date, now: Date = .now) throws -> HaStoreSnapshot? {
         let done = try transactCommands { state -> (changed: Bool, value: Bool) in
+            if let operation = state.alarmOperation, operation.isUnsentDisarm {
+                guard state.scope == expectedScope, operation.id == operationID, let recheck = operation.recheckAt, requestedAt >= recheck,
+                      let observed = alarmObservation(reading, entityID: operation.entityID),
+                      !["unavailable", "unknown"].contains(observed.state) else { return (false, false) }
+                state.keep(reading)
+                state.alarmOperation = nil      // the card's number stays: its other keys are right
+                state.alarmEndedAt = now
+                if alarmAvailableActions(observed).contains(.disarm) { state.armHold = state.armHold ?? KeyHold(); state.armHold?.disarmFrom = now }
+                return (true, true)
+            }
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID, operation.isAlarmStep,
                   operation.pending || operation.sendUncertain == true, let sent = operation.dispatchedAt, requestedAt >= sent,
                   let observed = alarmObservation(reading, entityID: operation.entityID) else { return (false, false) }

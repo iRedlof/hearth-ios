@@ -43,7 +43,7 @@ enum AlarmActionRuntime {
         guard AlarmAction(rawValue: action) != nil, let context = HaConfigStore.context() else { return }
         if context.alarmOperation?.pending == true {
             StepTiming.mark("key.while-working", action)
-        } else if AlarmAction(rawValue: action)?.isArm == true, context.armHold?.holds(at: .now) == true {
+        } else if (action == AlarmAction.disarm.rawValue ? context.armHold?.disarmWaits(at: .now) : context.armHold?.holds(at: .now)) == true {
             StepTiming.mark("key.double-tap", action)
         }
     }

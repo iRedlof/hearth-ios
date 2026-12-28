@@ -328,7 +328,7 @@ public struct AlarmBeaconView: View {
                         .buttonStyle(.plain)
                 } else {
                     // Dimmed while Arm is held, but still the key: the store decides, not the picture.
-                    sendingKey(action, held: action.isArm && snap.armDimmed == true)
+                    sendingKey(action, held: (action.isArm ? snap.armDimmed : snap.disarmDimmed) == true)
                 }
             }
         }
