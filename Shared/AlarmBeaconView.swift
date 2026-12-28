@@ -315,27 +315,33 @@ public struct AlarmBeaconView: View {
                 }
             }
             ForEach(snap.actionSlots, id: \.self) { action in
-                // While a command runs no key is a control: the pressed one reads "Working…", the rest dim.
-                if !hasOrigin || snap.commandPending || !snap.actions.contains(action) {
-                    // While an action runs the other keys dim; the pressed one stays bright ("Working…").
-                    let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
-                    actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)
+                if hasOrigin && snap.commandPending {
+                    // The pressed key reads "Working…", the rest dim. They stay keys, so a tap doesn't open Hearth; the
+                    // store refuses it, also after the command has ended.
+                    sendingKey(action, held: snap.alarmKeyTitle(for: action.rawValue) == nil)
+                } else if !hasOrigin || !snap.actions.contains(action) {
+                    actionLabel(action)
                 } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
                           snap.operation?.action == action.rawValue {
                     // Its send's delivery is unknown: Check again re-reads only, never a second send.
                     Button(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
                         .buttonStyle(.plain)
-                } else if action.needsConfirm {
-                    Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
-                        .buttonStyle(.plain)
-                } else {                    // Arm home / Arm away → in place
-                    Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) {
-                        // Dimmed while Arm is held, but still the key: the store decides, not the picture.
-                        actionLabel(action, held: snap.armDimmed == true)
-                    }
-                        .buttonStyle(.plain)
+                } else {
+                    // Dimmed while Arm is held, but still the key: the store decides, not the picture.
+                    sendingKey(action, held: action.isArm && snap.armDimmed == true)
                 }
             }
+        }
+    }
+
+    /// Disarm (the phone must be unlocked), Arm home or Arm away, in place.
+    @ViewBuilder private func sendingKey(_ action: AlarmAction, held: Bool) -> some View {
+        if action.needsConfirm {
+            Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action, held: held) }
+                .buttonStyle(.plain)
+        } else {
+            Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action, held: held) }
+                .buttonStyle(.plain)
         }
     }
 

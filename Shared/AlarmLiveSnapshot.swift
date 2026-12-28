@@ -11,6 +11,7 @@ enum AlarmLiveSnapshot {
         // review I1). Never on the tap's own completion reload, which must draw the ring at once.
         if let raw = HaConfigStore.context(), raw.alarmOperation?.pending == true || garageCommandPending(raw) {
             _ = await settleStep(raw, now: now)
+            await settleAlarm(raw, now: now)
         }
         guard let context = try? HaConfigStore.alarmContext(now: now) else { return storageUnavailable(now: now) }
         if let store = HaConfigStore.store {
@@ -31,6 +32,11 @@ enum AlarmLiveSnapshot {
                   context.config?.lockId == merged.config?.lockId,
                   context.config.flatMap(garageSelectedID) == merged.config.flatMap(garageSelectedID) else {
                 return cached(now: now, error: "Configuration changed · Refresh to check")
+            }
+            // "No answer from the alarm" goes once this reading, asked for after its send, shows what was asked for.
+            if let operation = merged.alarmOperation, result.errors[operation.entityID] == nil,
+               let reading = result.readings[operation.entityID] {
+                _ = try store.settleAlarmStep(expectedScope: merged.scope, operationID: operation.id, reading: reading, requestedAt: now)
             }
             await ArmNotices.keeper.settle(store)
             // A Lock's deferred "Can't confirm", decided by this fresh reading if it answers.
@@ -92,6 +98,22 @@ enum AlarmLiveSnapshot {
             return nil
         }
         return nil
+    }
+
+    /// The same for a pending Arm or Disarm: iOS may have stopped the task that looks for its answer.
+    private static func settleAlarm(_ context: HaStoreSnapshot, now: Date) async {
+        guard let store = HaConfigStore.store, let config = context.config, let operation = context.alarmOperation,
+              operation.pending, operation.stepAction == nil, now.timeIntervalSince(operation.startedAt) >= settleAfter else { return }
+        let requestedAt = Date.now
+        do {
+            let json = try await HaClient(config).stateJson(operation.entityID)
+            let ended = try store.settleAlarmStep(expectedScope: context.scope, operationID: operation.id,
+                reading: HaStateReading(entityID: operation.entityID, json: json, checkedAt: .now), requestedAt: requestedAt)
+            if ended != nil { await ArmNotices.keeper.settle(store) }
+        } catch {
+            // Unreachable now: the next reading or the record's limit ends it.
+            logger.notice("Alarm step not settled: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// When the alarm's stored reading was checked.

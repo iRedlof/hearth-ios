@@ -95,10 +95,12 @@ public struct AlarmKeyHolds: Sendable, Equatable {
         var next = self
         next.arm = arm.replaced(at: now); next.lock = lock.replaced(at: now); next.garage = garage.replaced(at: now)
         let open = DoorAction.open.rawValue, unlock = LockAction.unlock.rawValue
+        // A Disarm planned behind a running Arm or Disarm counts once its time has come.
+        let runs = cards.first.map { $0.card.commandPending && $0.card.operation?.isAlarmStep == true } ?? false
         for (at, card) in cards {
             let panel = panelKeys(card), door = lockKey(card), cover = garageKey(card)
             next.arm = next.arm.showing(old: panel.contains(.disarm), new: panel.contains(where: \.isArm),
-                                        at: at, now: now, holds: KeyHold.armHolds)
+                                        at: at, now: now, holds: KeyHold.armHolds, plans: runs)
             next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
                                           at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                           retries: card.lockHeld?.key == .tryAgain)

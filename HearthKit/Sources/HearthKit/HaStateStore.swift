@@ -72,6 +72,8 @@ public struct HaStoreSnapshot: Sendable {
     public let garageHold: KeyHold?
     /// What accepted Arms still owe (`ArmNotice`).
     public let armNotices: [ArmNotice]
+    /// When the last Arm or Disarm ended, however it ended: its card is drawn again for two minutes (`addingAlarmStep`).
+    public let alarmEndedAt: Date?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -81,7 +83,7 @@ public struct HaStoreSnapshot: Sendable {
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
                 doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil, armHold: KeyHold? = nil,
                 lockHold: KeyHold? = nil, garageHold: KeyHold? = nil,
-                armNotices: [ArmNotice] = []) {
+                armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
@@ -90,7 +92,7 @@ public struct HaStoreSnapshot: Sendable {
         self.doorActionRevision = doorActionRevision
         self.thermostatSelectionRevision = thermostatSelectionRevision
         self.armHold = armHold; self.lockHold = lockHold; self.garageHold = garageHold
-        self.armNotices = armNotices
+        self.armNotices = armNotices; self.alarmEndedAt = alarmEndedAt
     }
 }
 
@@ -142,6 +144,7 @@ public struct HaStateStore: Sendable {
         var lockHold: KeyHold?
         var garageHold: KeyHold?
         var armNotices: [ArmNotice] = []
+        var alarmEndedAt: Date?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -163,7 +166,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, lockHold, garageHold, armNotices
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, lockHold, garageHold, armNotices, alarmEndedAt
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -197,6 +200,7 @@ public struct HaStateStore: Sendable {
             garageHold = try values.decodeIfPresent(KeyHold.self, forKey: .garageHold)
             // One this version can't read must not cost the home's whole record.
             armNotices = (try? values.decodeIfPresent([ArmNotice].self, forKey: .armNotices)) ?? []
+            alarmEndedAt = try? values.decodeIfPresent(Date.self, forKey: .alarmEndedAt)
         }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
@@ -204,7 +208,7 @@ public struct HaStateStore: Sendable {
                 alarmRevision: alarmRevision, alarmOperation: alarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
-                lockHold: lockHold, garageHold: garageHold, armNotices: armNotices)
+                lockHold: lockHold, garageHold: garageHold, armNotices: armNotices, alarmEndedAt: alarmEndedAt)
         }
         var holds: AlarmKeyHolds {
             get {
@@ -695,14 +699,14 @@ public struct HaStateStore: Sendable {
             var state = HaCommandState(scope: stored.scope, config: stored.config, readings: stored.readings,
                 failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
-                collectionReads: stored.collectionReads, armNotices: stored.armNotices)
+                collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
                 stored.doorOperation = state.doorOperation; stored.doorActionRevision = state.doorActionRevision
                 stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
                 stored.collectionReads = state.collectionReads
-                stored.armNotices = state.armNotices
+                stored.armNotices = state.armNotices; stored.alarmEndedAt = state.alarmEndedAt
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -911,8 +915,9 @@ public struct HaStateStore: Sendable {
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)
             } else if var operation = stored.alarmOperation, operation.pending,
-               now.timeIntervalSince(operation.startedAt) > 90 {
-                operation.error = "Update interrupted · Refresh to check"
+               now.timeIntervalSince(operation.startedAt) > alarmStepLimit {
+                operation.endUnanswered()
+                stored.alarmEndedAt = now
                 stored.alarmOperation = operation
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)

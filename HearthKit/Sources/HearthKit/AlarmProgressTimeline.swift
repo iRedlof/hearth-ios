@@ -53,4 +53,5 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
     if let read = armNoticeReadAt(context.armNotices, now: now) { reload = min(reload ?? read, read) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()
     return AlarmProgressTimeline(redraws: redraws, reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })
+        .addingAlarmStep(context, now: now)
 }

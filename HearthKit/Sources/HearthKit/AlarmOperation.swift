@@ -56,7 +56,8 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
 
 public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
                                    lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
-    guard let operation, operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
+    guard let operation = operation?.drawn(at: now),
+          operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
     if let step = operation.stepAction, operation.entityID == snapshot.lockID,
        operation.pending || operation.outcome != nil {
         return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now)

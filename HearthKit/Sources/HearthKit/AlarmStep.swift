@@ -1,0 +1,290 @@
+import Foundation
+
+// The Alarm card's Arm and Disarm. The key's action ends once its one command is on its way; the wait for the alarm's
+// answer goes on in a task of its own, and the card's own readings end the record if iOS stops that task.
+
+/// A command nothing settled ends this long after its tap.
+public let alarmStepLimit: TimeInterval = 90
+/// The card reads the panel again this long after the tap while a command is pending, and once just after the limit.
+let alarmStepReads: [TimeInterval] = [6, 41, alarmStepLimit + 2]
+/// While a command is pending its card is drawn again so long after the tap: entries of the one timeline, no read.
+let alarmStepRedraws: [TimeInterval] = [2, 4, 7, 10, 30, 60]
+/// While a command is pending, "arming" settles it only in a reading begun this long after its send: before, the task still
+/// looks, and draws the armed alarm as soon as it is.
+let alarmArmingSettlesAfter: TimeInterval = 25
+/// How soon the card reads again while the panel is arming.
+let alarmArmingReadAgain: TimeInterval = 60
+/// The action waits at most this long for the home's answer once its request is on its way.
+public let alarmAnswerWait: Duration = .seconds(1)
+
+/// The points of a command the key's action waits for. Either ends the wait at most once.
+public struct AlarmStepSignals: Sendable {
+    /// Hearth's last check passed and the request goes out.
+    public let handedOver: @Sendable () -> Void
+    /// The home has answered it, or nothing will be sent any more.
+    public let answered: @Sendable () -> Void
+    public init(handedOver: @escaping @Sendable () -> Void, answered: @escaping @Sendable () -> Void) {
+        self.handedOver = handedOver; self.answered = answered
+    }
+}
+
+/// Runs `step` in a task of its own and returns when the home has answered its command, `answerWait` after the request
+/// went out, or when the step has ended. Never before the request went out.
+public func alarmStepPerform(answerWait: Duration = alarmAnswerWait,
+                             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                             handedOff: (Task<Void, Never>) -> Void = { _ in },
+                             step: @escaping @Sendable (AlarmStepSignals) async -> Void) async {
+    let (ended, end) = AsyncStream<Never>.makeStream()
+    let signals = AlarmStepSignals(handedOver: {
+        Task {
+            do { try await sleep(answerWait) } catch { /* cancelled: the action just ends now */ }
+            end.finish()
+        }
+    }, answered: { end.finish() })
+    let task = Task.detached(priority: .userInitiated) {
+        await step(signals)
+        end.finish()
+    }
+    handedOff(task)
+    for await _ in ended {}
+}
+
+/// What the step's own task alone knows about its command.
+private final class AlarmStepFacts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values = (handedOver: false, refused: false, clearNo: false, lastState: String?.none)
+
+    var handedOver: Bool { lock.withLock { values.handedOver } }
+    var refused: Bool { lock.withLock { values.refused } }
+    /// Refused, and certain that nothing landed (`armRefused`).
+    var clearNo: Bool { lock.withLock { values.clearNo } }
+    var lastState: String? { lock.withLock { values.lastState } }
+    func setHandedOver() { lock.withLock { values.handedOver = true } }
+    func setRefused(clearNo: Bool) { lock.withLock { values.refused = true; values.clearNo = clearNo } }
+    /// Whether this look brought another state than the one before it.
+    func saw(_ state: String?) -> Bool {
+        lock.withLock {
+            defer { values.lastState = state }
+            return values.lastState != nil && state != values.lastState
+        }
+    }
+}
+
+/// The Alarm card's one Arm or Disarm: reads the panel, claims its send in the store, sends once, looks until the panel
+/// shows it, and writes the record's end. `redraw`: the card has something new to show. An Arm's notice is with iOS before
+/// anything is sent, and follows the written end. Returns whether it is confirmed.
+public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, clock: WidgetDispatchClock,
+                         notices: ArmNoticeKeeper, signals: AlarmStepSignals, now: @escaping @Sendable () -> Date = { .now },
+                         read: @escaping @Sendable () async throws -> HaStateReading,
+                         send: @escaping @Sendable (AlarmCommand, _ isAuthorized: @escaping @Sendable () -> Bool) async throws -> Void,
+                         wait: @escaping @Sendable () async throws -> Void,
+                         redraw: @escaping @Sendable () async -> Void) async throws -> Bool {
+    let facts = AlarmStepFacts(), scope = started.scope, id = operation.id
+    let isCurrent: @Sendable () -> Bool = { alarmStepIsCurrent(store, started: started, operation: operation, now: now()) }
+    await notices.began(id, store: store)
+    let end: AlarmStepEnd
+    do {
+        let result = try await executeAlarmAction(entityID: operation.entityID, action: operation.action, isCurrent: isCurrent,
+            read: read,
+            send: { command in
+                defer { signals.answered() }
+                try await sendAlarmStep(command, store: store, scope: scope, id: id, clock: clock, facts: facts, now: now,
+                                        isCurrent: isCurrent, handedOver: signals.handedOver, send: send)
+            },
+            observe: { reading in
+                let state = alarmObservation(reading, entityID: operation.entityID)?.state
+                guard try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading) != nil,
+                      facts.saw(state), state != AlarmAction(rawValue: operation.action)?.target else { return }
+                await redraw()          // the state asked for is drawn with the record's end, just after this
+            },
+            wait: wait)
+        end = alarmStepEnd(result, operation: operation, facts: facts)
+    } catch {
+        // iOS took the time back after the command went out: the record waits for the card's own readings, or the limit.
+        if Task.isCancelled, facts.handedOver, !facts.refused { return false }
+        end = alarmStepEnd(error, facts: facts)
+    }
+    if try store.finishAlarmStep(expectedScope: scope, operationID: id, end: end, now: now()) != nil { await redraw() }
+    await notices.ended(id, armNoticeEnd(end, facts: facts), store: store)
+    return end == .confirmed
+}
+
+/// The one send, behind the store's claim and Hearth's last check right before the request.
+private func sendAlarmStep(_ command: AlarmCommand, store: HaStateStore, scope: String, id: String, clock: WidgetDispatchClock,
+                           facts: AlarmStepFacts, now: @Sendable () -> Date, isCurrent: @escaping @Sendable () -> Bool,
+                           handedOver: @escaping @Sendable () -> Void,
+                           send: @Sendable (AlarmCommand, _ isAuthorized: @escaping @Sendable () -> Bool) async throws -> Void) async throws {
+    let preflight = now()
+    guard clock.claimed(try store.claimLockStepDispatch(expectedScope: scope, operationID: id, now: preflight,
+        preflightEnded: preflight, monotonicAge: clock.monotonicAge), preflight: preflight, id: id) == .claimed
+    else { throw WidgetNotSent() }
+    do {
+        try await send(command, {
+            guard isCurrent(), clock.inTime(id: id) else { return false }
+            facts.setHandedOver()
+            handedOver()
+            return true
+        })
+    } catch {
+        guard facts.handedOver else { throw clock.expiredAtBoundary ? WidgetNotSent() : error }     // nothing went out
+        // Only the home's own 4xx is a refusal; anything else may have reached it, so the looks go on.
+        if case .refused = widgetSendFailure(error) {
+            facts.setRefused(clearNo: armRefused(error))
+            throw error
+        }
+        try store.markLockSendUncertain(expectedScope: scope, operationID: id)
+    }
+}
+
+private let alarmInterrupted = "Update interrupted · Refresh to check"
+
+/// How an Arm or Disarm ended.
+public enum AlarmStepEnd: Sendable, Equatable {
+    /// The panel shows it, or for an Arm that it is arming: the card is the panel's again.
+    case confirmed, arming
+    /// Certain that it didn't happen: "Didn't arm", "Try again".
+    case failed(String)
+    /// It was too late to send it: "Arm wasn't sent", "Check again".
+    case notSent
+    /// It may have gone out: "No answer from the alarm", "Check again".
+    case noAnswer
+}
+
+private func alarmStepEnd(_ result: AlarmActionResult, operation: AlarmOperation, facts: AlarmStepFacts) -> AlarmStepEnd {
+    switch result {
+    case .confirmed: return .confirmed
+    case .rejected: return .failed("Action no longer available · Refresh to check")
+    case .obsolete: return facts.handedOver ? .noAnswer : .failed(alarmInterrupted)
+    case .unconfirmed:
+        // The store turns this into no answer when the send's delivery was unknown.
+        return facts.lastState == "arming" && AlarmAction(rawValue: operation.action)?.isArm == true
+            ? .arming : .failed("Couldn't confirm · Refresh to check")
+    }
+}
+
+private func alarmStepEnd(_ error: Error, facts: AlarmStepFacts) -> AlarmStepEnd {
+    if facts.refused { return .failed(friendlyError(error)) }
+    if facts.handedOver { return .noAnswer }
+    if error is WidgetNotSent { return .notSent }
+    return .failed(error is CancellationError || Task.isCancelled ? alarmInterrupted : friendlyError(error))
+}
+
+/// What the end means for an Arm's notice.
+private func armNoticeEnd(_ end: AlarmStepEnd, facts: AlarmStepFacts) -> ArmNoticeEnd {
+    switch end {
+    case .confirmed: return .confirmed
+    case .notSent: return .notSent
+    case .failed where facts.clearNo: return .refused
+    case .failed where !facts.handedOver: return .notSent
+    case .arming, .failed, .noAnswer: return .open
+    }
+}
+
+/// Still this card's own command, for the same home, alarm and door, within its limit.
+private func alarmStepIsCurrent(_ store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, now: Date) -> Bool {
+    guard let current = try? store.snapshot(), current.scope == started.scope,      // unreadable: not known to be ours, so no send
+          current.alarmRevision == started.alarmRevision, haSameConnection(current.config, started.config),
+          current.config?.entityId == started.config?.entityId, current.config?.lockId == started.config?.lockId,
+          let active = current.alarmOperation, active.id == operation.id, active.pending else { return false }
+    return now.timeIntervalSince(active.startedAt) <= alarmStepLimit
+}
+
+extension AlarmOperation {
+    /// The alarm's own Arm or Disarm, not a door's step.
+    var isAlarmStep: Bool { AlarmAction(rawValue: action) != nil }
+
+    /// The panel's `state`, in a reading asked for at `requestedAt`, answers this command. A reading asked for before the
+    /// send says nothing about it.
+    func alarmAnswered(by state: String, requestedAt: Date) -> Bool {
+        guard isAlarmStep, let sent = dispatchedAt, requestedAt >= sent, let action = AlarmAction(rawValue: action) else { return false }
+        if state == action.target { return true }
+        return action.isArm && state == "arming" && (!pending || requestedAt.timeIntervalSince(sent) >= alarmArmingSettlesAfter)
+    }
+
+    /// Ends the record without an answer: it may have gone out (`sent`), or it was too late to send it. Where nothing else is
+    /// known the claim tells it; without one nothing went out, and the key is "Try again".
+    mutating func endUnanswered(sent: Bool? = nil) {
+        if sent ?? (dispatchedAt != nil) {
+            sendUncertain = true
+            error = alarmNoAnswer
+        } else if sent == nil {
+            error = alarmInterrupted
+        } else {
+            notSent = true
+            error = alarmNotSentTitle(action) + " · " + widgetCheckAgain
+        }
+    }
+
+    /// As the card draws it at `date`: past its limit a sent command has had no answer.
+    func drawn(at date: Date) -> AlarmOperation {
+        guard isAlarmStep, pending, dispatchedAt != nil, date.timeIntervalSince(startedAt) > alarmStepLimit else { return self }
+        var next = self
+        next.endUnanswered()
+        return next
+    }
+}
+
+extension HaStateStore {
+    /// Writes an Arm's or Disarm's end once, with a new card number, so a key of the card before it sends nothing.
+    public func finishAlarmStep(expectedScope: String, operationID: String, end: AlarmStepEnd,
+                                now: Date = .now) throws -> HaStoreSnapshot? {
+        let done = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
+                  operation.pending, operation.isAlarmStep else { return (false, false) }
+            switch end {
+            case .confirmed, .arming: state.alarmOperation = nil
+            case .failed(let message) where operation.sendUncertain != true:
+                operation.error = message
+                state.alarmOperation = operation
+            case .failed, .noAnswer, .notSent:
+                operation.endUnanswered(sent: end != .notSent)
+                state.alarmOperation = operation
+            }
+            state.alarmEndedAt = now
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        }
+        return done.value ? done.snapshot : nil
+    }
+
+    /// The card's own reading of the panel, asked for at `requestedAt`: ends a pending Arm or Disarm, or an ended one without
+    /// an answer, when it shows what was asked for. Never a send.
+    public func settleAlarmStep(expectedScope: String, operationID: String, reading: HaStateReading,
+                                requestedAt: Date) throws -> HaStoreSnapshot? {
+        let done = try transactCommands { state -> (changed: Bool, value: Bool) in
+            guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID, operation.isAlarmStep,
+                  operation.pending || operation.sendUncertain == true, let sent = operation.dispatchedAt, requestedAt >= sent,
+                  let observed = alarmObservation(reading, entityID: operation.entityID) else { return (false, false) }
+            state.keep(reading)
+            guard operation.alarmAnswered(by: observed.state, requestedAt: requestedAt) else { return (true, false) }
+            state.alarmOperation = nil
+            state.alarmEndedAt = reading.checkedAt
+            state.alarmRevision = UUID().uuidString
+            return (true, true)
+        }
+        return done.value ? done.snapshot : nil
+    }
+}
+
+extension AlarmProgressTimeline {
+    /// With what an Arm or Disarm needs: the same card a few times while it runs, no answer drawn just after the limit once
+    /// it was sent, and the next reading. While the panel is arming, a reading a minute later. After its end the same card a
+    /// few times more, the last after 2 minutes. So the new card doesn't depend on the end of the key's action alone.
+    func addingAlarmStep(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
+        var dates = redraws, reload = reloadAt
+        if let ended = context.alarmEndedAt, context.alarmOperation?.pending != true {
+            dates += KeyHold.redraws.map(ended.addingTimeInterval)
+        }
+        if let operation = context.alarmOperation, operation.isAlarmStep, operation.pending {
+            let after = { (seconds: TimeInterval) in operation.startedAt.addingTimeInterval(seconds) }
+            dates += alarmStepRedraws.map(after)
+            if operation.dispatchedAt != nil { dates.append(after(alarmStepLimit + 1)) }
+            if let next = alarmStepReads.map(after).first(where: { $0 > now }) { reload = min(reload ?? next, next) }
+        } else if let id = context.config?.entityId, context.failures[id] == nil, let reading = context.readings[id],
+                  alarmObservation(reading, entityID: id)?.state == "arming" {
+            let next = now.addingTimeInterval(alarmArmingReadAgain)
+            reload = min(reload ?? next, next)
+        }
+        return AlarmProgressTimeline(redraws: Set(dates.filter { $0 > now }).sorted(), reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })
+    }
+}
