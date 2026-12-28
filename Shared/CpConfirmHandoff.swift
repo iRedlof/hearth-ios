@@ -47,8 +47,9 @@ import HearthKit
 }
 
 /// The widget's step still loading after the phone's own wait ended (QA-699): the brain's row of its
-/// request is read on (`cpConfirmFollow`), kept awake by an expiring activity, and a final row asks for
-/// the one reload that draws it. The timeline never waits for it, and it never sends.
+/// request is read on (`cpConfirmFollow`), kept awake by an expiring activity, and its kept final result
+/// asks for the one reload that draws it (`cpConfirmFollowDraws`). The timeline never waits for it, and
+/// it never sends.
 @MainActor enum CpConfirmFollowUp {
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "CpConfirmFollowUp")
     private static let turn = CpConfirmFollowTurn()
@@ -61,14 +62,16 @@ import HearthKit
         logger.notice("confirm follow-up started")
         let awake = CpProcessAwake(reason: "ChargePoint result")
         let task = Task {
-            let known = await cpConfirmFollow(requestId, isCurrent: {
+            await cpConfirmFollow(requestId, isCurrent: {
                 // Read afresh each time: a closed step, a new question or a new command ends it.
                 guard let now = CpPendingConfirmStore.load(.widget)?.sending, now.requestId == requestId else { return false }
                 return cpConfirmWaitEnded(now, feedback: CpBrainCommands.latestFeedback())
             }, read: { await CpBrainCommands.snapshotForFollowUp() }, settle: { CpBrainCommands.settle(with: $0) })
             turn.end(requestId)
-            logger.notice("confirm follow-up ended: \(known ? "the brain's row is final" : "no result", privacy: .public)")
-            if known { CpPendingConfirmStore.reloadWidget(.ownWait) }
+            let draws = cpConfirmFollowDraws(requestId, sending: CpPendingConfirmStore.load(.widget)?.sending,
+                                             feedback: CpBrainCommands.latestFeedback())
+            logger.notice("confirm follow-up ended: \(draws ? "a final result, drawn" : "nothing to draw", privacy: .public)")
+            if draws { CpPendingConfirmStore.reloadWidget(.ownWait) }
             awake.end()
         }
         awake.onExpiry { task.cancel() }

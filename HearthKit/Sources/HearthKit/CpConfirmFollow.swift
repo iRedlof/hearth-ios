@@ -44,10 +44,24 @@ public func cpConfirmFollows(_ sending: CpConfirmSending, phase: CpConfirmSendPh
     phase == .loading && cpConfirmWaitEnded(sending, feedback: feedback)
 }
 
-/// Reads the brain's snapshot (`read`) every `cpConfirmFollowInterval`, at most `window`, until its row of `requestId` is final: that answer goes to `settle`, once. True only
-/// then. False, claiming nothing, when the step or its command is no longer this one (`isCurrent`:
-/// closed, a new question, a newer command, sent again), when iOS takes the time back (the task is
-/// cancelled), or at the window's end. A read that fails is asked again.
+/// Whether the widget is asked to draw once a reading of `requestId` ended, however it ended: only while
+/// its step (`sending`, read afresh) is still open, and only on a final result that is kept (`feedback`,
+/// read afresh). Another reader may have kept it, and that one need not have asked for a draw; a result
+/// that could not be kept would be drawn as still loading.
+public func cpConfirmFollowDraws(_ requestId: String, sending: CpConfirmSending?,
+                                 feedback: CpBrainCommandFeedback?) -> Bool {
+    let id = requestId.lowercased()
+    guard let sending, sending.requestId.lowercased() == id,
+          let feedback, feedback.requestId.lowercased() == id, feedback.endedAt != nil else { return false }
+    return feedback.done || (feedback.failure != nil && feedback.failure != CpBrainCommandText.timeout)
+}
+
+/// Reads the brain's snapshot (`read`) every `cpConfirmFollowInterval`, at most `window`, until its row
+/// of `requestId` is final: that answer goes to `settle`, once. True only then. False, claiming nothing,
+/// when the step or its command is no longer this one (`isCurrent`: closed, a new question, a newer
+/// command, sent again), when iOS takes the time back (the task is cancelled), or at the window's end,
+/// after which no new read begins. A read that fails is asked again.
+@discardableResult
 public func cpConfirmFollow(_ requestId: String, window: TimeInterval = CpBrainCommandRun.resultWindow,
                             isCurrent: @Sendable () async -> Bool,
                             read: @Sendable () async -> Data?, settle: @Sendable (Data) -> Void,
@@ -56,7 +70,8 @@ public func cpConfirmFollow(_ requestId: String, window: TimeInterval = CpBrainC
     let ends = clock().addingTimeInterval(window)
     while !Task.isCancelled, clock() < ends {
         await sleep(cpConfirmFollowInterval)
-        guard !Task.isCancelled, await isCurrent() else { return false }
+        // The clock last, right before the read: the process may have been suspended past the window.
+        guard await isCurrent(), !Task.isCancelled, clock() <= ends else { return false }
         guard let data = await read() else { continue }
         switch CpBrainRequestRow.outcome(of: requestId, in: data) {
         case .running?, nil: continue

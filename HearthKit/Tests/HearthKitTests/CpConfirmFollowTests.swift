@@ -147,6 +147,68 @@ struct CpConfirmFollowTests {
         task.cancel()
         #expect(await task.value == false)
         #expect(home.reads == 0 && home.settled == 0)
+        #expect(!home.draws(Self.sending), "no result, no draw")
+    }
+
+    @Test func noReadBeginsAfterTheMinuteEvenIfTheProcessWasSuspended() async throws {
+        let home = try Self.waiting { _ in "finished" }
+        #expect(await home.follow(Self.sending, sleep: { _ in home.clock.advance(3600) }) == false)
+        #expect(home.reads == 0 && home.settled == 0)
+        #expect(!home.draws(Self.sending))
+    }
+
+    // MARK: When the widget is asked to draw
+
+    /// A home whose phone waited on the request until 35 s.
+    private static func waiting(_ word: @escaping @Sendable (Date) -> String?) throws -> Home {
+        let home = Home(start: at(35), store: Self.store(), word: word)
+        try home.store.begin(scope: F.scope, command: "join", requestId: id, at: t0)
+        try home.store.finish(requestId: id, result: .stillRunning, at: at(35))
+        return home
+    }
+
+    @Test(arguments: ["finished", "failed"])
+    func itsOwnKeptResultIsDrawn(_ word: String) async throws {
+        let home = try Self.waiting { _ in word }
+        await home.follow(Self.sending)
+        #expect(home.draws(Self.sending))
+    }
+
+    /// The app may read the brain meanwhile and keep the result without asking for this widget's draw.
+    @Test func aResultAnotherReaderKeptIsDrawn() async throws {
+        let home = try Self.waiting { _ in "running" }
+        home.onRead(2) { try? $0.store.reconcile(with: CpBrainSlowCommandTests.rows("finished", id: Self.id), at: Self.at(39)) }
+        #expect(await home.follow(Self.sending) == false, "it read no final row itself")
+        #expect(home.reads == 2)
+        #expect(home.draws(Self.sending))
+    }
+
+    @Test func aResultThatCouldNotBeKeptIsNotDrawnAsLoadingAgain() async throws {
+        let home = try Self.waiting { _ in "finished" }
+        home.failToKeep()
+        await home.follow(Self.sending)
+        #expect(home.settled == 1)
+        #expect(!home.draws(Self.sending))
+    }
+
+    @Test func aClosedStepOrANewQuestionIsNotDrawnForIt() throws {
+        let done = try Self.feedback(.done)
+        #expect(!cpConfirmFollowDraws(Self.id, sending: nil, feedback: done), "closed, or a question that asks")
+        let next = CpConfirmSending(answer: "perform:leave", requestIds: [Self.other], runId: "run-2", startedAt: Self.at(40))
+        #expect(!cpConfirmFollowDraws(Self.id, sending: next, feedback: done))
+    }
+
+    @Test func aNewerCommandARunningOneOrNoAnswerIsNotDrawnForIt() throws {
+        #expect(!cpConfirmFollowDraws(Self.id, sending: Self.sending, feedback: try Self.feedback(.done, requestId: Self.other)))
+        #expect(!cpConfirmFollowDraws(Self.id, sending: Self.sending, feedback: try Self.feedback(.stillRunning)))
+        #expect(!cpConfirmFollowDraws(Self.id, sending: Self.sending, feedback: try Self.feedback(.failed(CpBrainCommandText.timeout))))
+        #expect(!cpConfirmFollowDraws(Self.id, sending: Self.sending, feedback: nil))
+    }
+
+    @Test func theSameRequestSentAgainIsNotDrawnForTheOldReading() throws {
+        let home = try Self.waiting { _ in "running" }
+        try home.store.begin(scope: F.scope, command: "join", requestId: Self.id, at: Self.at(70))
+        #expect(!home.draws(Self.sending))
     }
 
     // MARK: One at a time
@@ -160,9 +222,9 @@ struct CpConfirmFollowTests {
         let draws = (0..<2).map { _ in
             Task { @MainActor () -> Bool in
                 guard cpConfirmFollows(Self.sending, phase: .loading, feedback: home.latest), turn.begin(Self.id) else { return false }
-                let known = await home.follow(Self.sending)
+                await home.follow(Self.sending)
                 turn.end(Self.id)
-                return known
+                return home.draws(Self.sending)
             }
         }
         var reloads = 0
@@ -203,7 +265,9 @@ struct CpConfirmFollowTests {
         #expect(begin.lowerBound < task.lowerBound && !body[..<task.lowerBound].contains("await"),
                 "its turn is taken before anything waits")
         #expect(body.components(separatedBy: "reloadWidget(").count == 2)
-        #expect(body.contains("if known { CpPendingConfirmStore.reloadWidget(.ownWait) }"))
+        #expect(body.contains("let draws = cpConfirmFollowDraws(requestId, sending: CpPendingConfirmStore.load(.widget)?.sending,\n"
+            + "                                             feedback: CpBrainCommands.latestFeedback())"))
+        #expect(body.contains("if draws { CpPendingConfirmStore.reloadWidget(.ownWait) }"))
         #expect(body.contains("awake.onExpiry { task.cancel() }"))
         let core = try Self.source("HearthKit/Sources/HearthKit/CpConfirmFollow.swift")
         for sender in ["CpCardSource.", ".send(", ".send`", "CpWidgetOperation", "CpConfirmHandoff.", "CpBrainCommandRun.run", "sendStop"] {
@@ -227,6 +291,7 @@ private final class Home: @unchecked Sendable {
     private var count = 0
     private var settles = 0
     private var open = true
+    private var keeps = true
     private var hook: (at: Int, run: @Sendable (Home) -> Void)?
 
     init(start: Date, store: CpBrainCommandFeedbackStore, rowId: String = "1a2b3c4d-0000-4000-8000-0000000000d1",
@@ -239,12 +304,22 @@ private final class Home: @unchecked Sendable {
     var latest: CpBrainCommandFeedback? { store.latest(scope: CpBrainFixture.scope) }
     func onRead(_ number: Int, _ run: @escaping @Sendable (Home) -> Void) { lock.withLock { hook = (number, run) } }
     func closeStep() { lock.withLock { open = false } }
+    func failToKeep() { lock.withLock { keeps = false } }
+    /// Whether the widget is asked to draw now, as `CpConfirmFollowUp` asks after a reading.
+    func draws(_ sending: CpConfirmSending) -> Bool {
+        cpConfirmFollowDraws(sending.requestId, sending: lock.withLock { open } ? sending : nil, feedback: latest)
+    }
 
+    @discardableResult
     func follow(_ sending: CpConfirmSending, sleep: CpBrainCommandRun.Sleep? = nil) async -> Bool {
         await cpConfirmFollow(sending.requestId, isCurrent: {
             self.lock.withLock { self.open } && cpConfirmWaitEnded(sending, feedback: self.latest)
         }, read: { self.read() }, settle: { data in
-            self.lock.withLock { self.settles += 1 }
+            let keeps = self.lock.withLock { () -> Bool in
+                self.settles += 1
+                return self.keeps
+            }
+            guard keeps else { return }
             try? self.store.reconcile(with: data, at: self.clock.now)
         }, clock: { self.clock.now }, sleep: sleep ?? { self.clock.advance($0) })
     }
