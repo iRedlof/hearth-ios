@@ -60,7 +60,7 @@ struct GoodnightGarageTests {
             injectedTurnOffLights: { _ in },
             injectedRecord: { _ in },
             client: house.client(haConfig()),
-            store: house.store, wait: {}
+            store: house.store, garageRead: GoodnightTestHouse.patientRead, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
         #expect(house.closed == ["cover.side_gate", "cover.garage"])
         #expect(result.garagesClosed)
@@ -77,7 +77,7 @@ struct GoodnightGarageTests {
             injectedTurnOffLights: { _ in },
             injectedRecord: { _ in },
             client: house.client(haConfig()),
-            store: house.store, wait: {}
+            store: house.store, garageRead: GoodnightTestHouse.patientRead, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
         #expect(house.closed == ["cover.garage"])
     }

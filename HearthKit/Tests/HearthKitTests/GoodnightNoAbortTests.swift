@@ -65,7 +65,7 @@ struct GoodnightNoAbortTests {
             },
             injectedRecord: { _ in },
             client: house.client(Self.haConfig()),
-            store: house.store, wait: {}
+            store: house.store, garageRead: GoodnightTestHouse.patientRead, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // All steps attempted
@@ -100,7 +100,7 @@ struct GoodnightNoAbortTests {
             },
             injectedRecord: { _ in },
             client: house.client(Self.haConfig()),
-            store: house.store, wait: {}
+            store: house.store, garageRead: GoodnightTestHouse.patientRead, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // All steps attempted
@@ -133,7 +133,7 @@ struct GoodnightNoAbortTests {
             },
             injectedRecord: { _ in },
             client: house.client(Self.haConfig()),
-            store: house.store, wait: {}
+            store: house.store, garageRead: GoodnightTestHouse.patientRead, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // All steps attempted

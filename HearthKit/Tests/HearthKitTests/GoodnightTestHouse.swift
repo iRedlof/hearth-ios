@@ -23,6 +23,14 @@ final class GoodnightTestHouse: @unchecked Sendable {
     private var closes: [String] = []
     /// Entities whose reading is never answered.
     private let silent: Set<String>
+    /// Goodnight's two clocks, standing still, for tests of what it sends in time: how busy the Mac is decides nothing then.
+    /// What it does when time runs out is in `GoodnightGarageReadTests`.
+    static let stoppedClock: @Sendable () -> (Date, ContinuousClock.Instant) = {
+        let moment = (Date(), ContinuousClock().now)
+        return { moment }
+    }()
+    /// How long such a test lets a garage's reading take: more than the garage step has, so that only the step's 10 s count.
+    static let patientRead: TimeInterval = 60
     /// What Hearth keeps in this phone.
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     var store: HaStateStore { HaStateStore(directory: directory) }
