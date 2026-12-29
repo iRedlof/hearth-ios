@@ -32,7 +32,7 @@ struct GoodnightNoAbortTests {
             },
             injectedRecord: { _ in },
             client: house.client(Self.haConfig()),
-            store: house.store, wait: {}
+            store: house.store, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // All steps attempted

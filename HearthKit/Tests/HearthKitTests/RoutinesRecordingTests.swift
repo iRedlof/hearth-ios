@@ -47,7 +47,7 @@ struct RoutinesRecordingTests {
             injectedTurnOffLights: { _ in },
             injectedRecord: recordSpy,
             client: GoodnightTestHouse().client(haConfig),
-            store: nil, wait: {}
+            store: nil, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // Verify: all steps succeeded
@@ -95,7 +95,7 @@ struct RoutinesRecordingTests {
             injectedTurnOffLights: { _ in },
             injectedRecord: recordSpy,
             client: GoodnightTestHouse(refused: ["alarm_control_panel/alarm_arm_night"]).client(haConfig),
-            store: nil, wait: {}
+            store: nil, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // Verify: arm failed
@@ -134,7 +134,7 @@ struct RoutinesRecordingTests {
             injectedTurnOffLights: { _ in },
             injectedRecord: recordSpy,
             client: GoodnightTestHouse(refused: ["lock/lock"]).client(haConfig),
-            store: nil, wait: {}
+            store: nil, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // Verify: lock failed

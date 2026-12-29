@@ -285,6 +285,8 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
             let count = self.lock.withLock { self.requests += 1; return self.requests }
             do { try request(count) } catch { Issue.record(error) }
         }
+        // The clock moves only by `heldUp`: how busy the Mac is decides nothing.
+        let began = (Date.now, ContinuousClock().now)
         return await GoodnightRuntime.run(
             config: GoodnightConfig(enabled: true, armMode: .night), haConfig: config, now: start,
             injectedFetchState: { _ in (["light.test"], true) },
@@ -293,7 +295,7 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
             client: client, notices: notices ? (keeper: keeper, store: store) : nil, store: store, wait: {},
             clock: {
                 let late = self.lock.withLock { self.late }
-                return (Date.now.addingTimeInterval(late), ContinuousClock().now.advanced(by: .seconds(late)))
+                return (began.0.addingTimeInterval(late), began.1.advanced(by: .seconds(late)))
             })
     }
 
