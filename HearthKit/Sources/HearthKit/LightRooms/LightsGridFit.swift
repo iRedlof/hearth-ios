@@ -44,9 +44,16 @@ struct LightsGridFit {
     }
 
     func body(_ choice: Choice, _ panel: LightsRoomPanel) -> LightsRoomBody {
-        LightsRoomBody(columns: choice.columns, cell: choice.cell, tiles: panel.tiles.map {
-            fit.text($0, name: choice.names[$0.id] ?? LightsFittedText(text: "", scale: 1), size: choice.cell)
+        // "was 1 on" and "was off" have one size, on all pages: the smallest that any of them needs.
+        let shared = content.oldRoomTiles.map { text($0, choice).reading.scale }.min()
+        return LightsRoomBody(columns: choice.columns, cell: choice.cell, tiles: panel.tiles.map { tile in
+            let fitted = text(tile, choice)
+            return shared.map { fit.text(fitted, of: tile, readingAtMost: $0) } ?? fitted
         })
+    }
+
+    private func text(_ tile: LightsRoomTile, _ choice: Choice) -> LightsTileText {
+        fit.text(tile, name: choice.names[tile.id] ?? LightsFittedText(text: "", scale: 1), size: choice.cell)
     }
 
     private func build(_ grid: Grid, _ cells: [LightCell], _ count: Int, splits: Bool) -> Choice? {

@@ -67,6 +67,13 @@ struct LightsTileFit {
         return LightsTileText(name: name, reading: top.0, height: top.1 + (lines == 0 ? 0 : nameHeight(lines, name.scale) + gap(tile)))
     }
 
+    /// `text` with its state words no larger than `scale`.
+    func text(_ text: LightsTileText, of tile: LightsRoomTile, readingAtMost scale: CGFloat) -> LightsTileText {
+        guard scale < text.reading.scale else { return text }
+        return LightsTileText(name: text.name, reading: LightsFittedText(text: text.reading.text, scale: scale),
+                              height: text.height - rowHeight(tile, text.reading.scale) + rowHeight(tile, scale))
+    }
+
     // MARK: - One tile
 
     private func name(_ tile: LightsRoomTile, _ words: [[String]], _ size: CGSize, _ scale: CGFloat, _ lines: Int,

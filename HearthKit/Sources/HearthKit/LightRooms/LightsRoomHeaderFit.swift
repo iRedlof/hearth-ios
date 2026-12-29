@@ -15,6 +15,8 @@ public struct LightsRoomHeaderFit: Equatable, Sendable {
     public let title: String
     /// How large the status and the detail are.
     public let scale: CGFloat
+    /// How large a room's "1/2" is.
+    public let partScale: CGFloat
     /// False when even the smallest doesn't fit: the view logs it, and the tests forbid it.
     public let isWhole: Bool
 }
@@ -28,6 +30,9 @@ struct LightsRoomHeaderFitter {
     private static let tightScales: [CGFloat] = [0.94, 0.88, 0.82]
     /// Two title lines may stand this far out of the row.
     private static let titleOverhang: CGFloat = 4
+    /// Only the smallest widget (292 pt, 266 without its padding) is narrower than this.
+    private static let smallestWidth: CGFloat = 280
+    private static let comparedAt: CGFloat = 20
 
     let panel: LightsRoomPanel
     let width: CGFloat
@@ -36,7 +41,14 @@ struct LightsRoomHeaderFitter {
     /// Card style's small print is off: "Checked" isn't drawn, so it takes no room.
     var hidesStamp = false
 
-    private struct Words { var status: String?, detail: String?, stamp = false, scale: CGFloat = 1 }
+    private struct Words {
+        var status: String?, detail: String?, stamp = false, scale: CGFloat = 1, partScale: CGFloat = 1
+
+        /// None of them larger than `limit`.
+        func beside(_ limit: CGFloat) -> Words {
+            Words(status: status, detail: detail, stamp: stamp, scale: min(scale, limit), partScale: min(partScale, limit))
+        }
+    }
 
     func fit() -> LightsRoomHeaderFit {
         let forms = panel.status?.forms ?? [], smallest = Self.titleSizes[Self.titleSizes.count - 1]
@@ -49,14 +61,26 @@ struct LightsRoomHeaderFitter {
         ]
         steps += Self.titleSizes.map { (Words(status: bare), $0) }
         steps += forms.dropFirst().map { (Words(status: $0), smallest) }
-        for (words, size) in steps where rowWidth(words, size) <= width { return made(words, size) }
+        for (words, size) in steps {
+            let words = words.beside(limit(size))
+            if rowWidth(words, size) <= width { return made(words, size) }
+        }
         if let fit = twoLines(Words(status: forms.last)) { return fit }
         for scale in Self.tightScales {
             let words = Words(status: forms.last, scale: scale)
-            if rowWidth(words, smallest) <= width { return made(words, smallest) }
+            let beside = words.beside(limit(smallest))
+            if rowWidth(beside, smallest) <= width { return made(beside, smallest) }
             if let fit = twoLines(words) { return fit }
         }
         return made(Words(status: forms.last, scale: Self.tightScales[Self.tightScales.count - 1]), smallest, isWhole: false)
+    }
+
+    /// On the smallest widget nothing beside a room's name on one line is larger than the name, but 9 pt or more.
+    private func limit(_ titleSize: CGFloat) -> CGFloat {
+        guard case .back = panel.title, width < Self.smallestWidth else { return 1 }
+        // Lines are measured in whole points, rounded up: compared 20 times as large, less that point, the words never end up larger.
+        let ratio = (measured.titleLine(titleSize * Self.comparedAt) - 1) / measured.line(.count, Self.comparedAt)
+        return min(1, max(Self.tightScales[Self.tightScales.count - 1], ratio))
     }
 
     private var drawsStamp: Bool { panel.checked != nil && !hidesStamp }
@@ -82,7 +106,7 @@ struct LightsRoomHeaderFitter {
 
     private func made(_ words: Words, _ size: CGFloat, title: String? = nil, isWhole: Bool = true) -> LightsRoomHeaderFit {
         LightsRoomHeaderFit(status: words.status, detail: words.detail, showsStamp: words.stamp, titleSize: size, title: title ?? name,
-                            scale: words.scale, isWhole: isWhole)
+                            scale: words.scale, partScale: words.partScale, isWhole: isWhole)
     }
 
     // MARK: - Widths
@@ -96,7 +120,7 @@ struct LightsRoomHeaderFitter {
 
     private func rowWidth(_ words: Words, _ size: CGFloat) -> CGFloat {
         let extra = panel.title == .home ? metrics.titleChevron : metrics.headerHeight + metrics.titleGap
-        let part = panel.part.map { measured.width($0, .reading) + LightsRoomHeaderFit.partGap } ?? 0
+        let part = panel.part.map { measured.width($0, .reading, words.partScale) + LightsRoomHeaderFit.partGap } ?? 0
         return measured.title(name, size) + extra + part + middle(words) + metrics.headerGap + (words.stamp ? stamp : 0)
             + (panel.showsReload ? metrics.headerHeight : 0)
     }

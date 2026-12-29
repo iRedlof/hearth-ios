@@ -71,7 +71,7 @@ struct LightsRoomHeader: View {
             HStack(alignment: fit.title.contains("\n") ? .center : .firstTextBaseline, spacing: LightsRoomHeaderFit.partGap) {
                 titleText
                 if let part = panel.part {
-                    Text(verbatim: part).font(HearthFont.caption.font(scale: textScale)).foregroundStyle(quietInk)
+                    Text(verbatim: part).font(HearthFont.caption.font(scale: textScale * fit.partScale)).foregroundStyle(quietInk)
                 }
             }
         }

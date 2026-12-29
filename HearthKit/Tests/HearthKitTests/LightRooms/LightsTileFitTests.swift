@@ -75,6 +75,20 @@ struct LightsTileFitTests {
         }
     }
 
+    @Test("An old reading: \"was 1 on\" and \"was off\" have one size on every room tile of every page", arguments: PlanRig.all.indices)
+    func oneSizeWhenOld(index: Int) throws {
+        let rig = PlanRig.all[index]
+        for lights in [bigHouse(), picturedHouse()] {
+            for (snapshot, seconds) in [(lightsReading(lights), 1_300.0), (failedReading(lights), 1)] {
+                func plan(_ page: Int) -> LightsRoomPlan { rig.plan(snapshot, place: openPlace(.rooms, page: page, at: seconds - 1), at: seconds) }
+                let pages = (0..<plan(0).panel.pageCount).map(plan)
+                let texts = try pages.flatMap { try #require($0.body, "\(rig)").tiles }
+                #expect(Set(texts.map(\.reading.text)).count > 1, "Both words are shown at \(rig)")
+                #expect(Set(texts.map(\.reading.scale)).count == 1, "\(rig), \(snapshot.state)")
+            }
+        }
+    }
+
     @Test("The offline cell keeps its count where its names don't fit")
     func offlineCount() throws {
         let fit = LightsTileFit(metrics: .test, measured: LightsMeasured(PlanRig().measure))

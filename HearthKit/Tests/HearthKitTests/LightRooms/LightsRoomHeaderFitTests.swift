@@ -60,7 +60,7 @@ struct LightsRoomHeaderFitTests {
                 guard fit.isWhole else { continue }
                 let title = fit.title.split(separator: "\n").map { measure.titleWidth(String($0), size: fit.titleSize) }.max() ?? 0
                 let lead = panel.title == .home ? m.titleChevron : m.headerHeight + m.titleGap
-                let part = panel.part.map { measure.width($0, .reading, scale: 1) + LightsRoomHeaderFit.partGap } ?? 0
+                let part = panel.part.map { measure.width($0, .reading, scale: fit.partScale) + LightsRoomHeaderFit.partGap } ?? 0
                 let pill = m.titleGap + measure.width(fit.status ?? "", .count, scale: fit.scale) + 2 * m.pillHorizontal * fit.scale
                 let detail = fit.detail.map { m.countGap + measure.width($0, .reading, scale: fit.scale) } ?? 0
                 let stamp = fit.showsStamp ? m.stampGap + max(measure.width("Checked", .reading, scale: 1), measure.width("10:00 AM", .reading, scale: 1)) : 0
@@ -77,6 +77,25 @@ struct LightsRoomHeaderFitTests {
             let fit = fit(panel, width)
             #expect(!fit.isWhole || fit.title == name, "\(width)")
             #expect(fit.scale * 11 >= 9 && fit.titleSize >= 9)
+        }
+    }
+
+    @Test("Smallest widget: \"1/6\" and \"was 1 on\" are never larger than a room's name on one line, and other widgets keep their sizes")
+    func nameIsStrongest() {
+        for rig in PlanRig.all {
+            let isSmallest = rig.area.width < 280
+            for snapshot in [lightsReading(picturedHouse()), failedReading(picturedHouse())] {
+                let plan = rig.plan(snapshot, place: openPlace(.room(kitchenRoom))), header = plan.header
+                guard isSmallest else {
+                    #expect(header.partScale == 1, "\(rig)")
+                    continue
+                }
+                let name = rig.headerMeasure.titleLineHeight(size: header.titleSize) + 0.01
+                #expect(header.title == "Kitchen" && header.titleSize >= 13 && header.isWhole, "\(rig)")
+                #expect(rig.headerMeasure.lineHeight(.count, scale: header.scale) <= name, "\(rig)")
+                #expect(plan.panel.part == nil || rig.headerMeasure.lineHeight(.reading, scale: header.partScale) <= name, "\(rig)")
+                #expect(header.scale * 11 >= 9 && header.partScale * 11 >= 9, "\(rig)")
+            }
         }
     }
 

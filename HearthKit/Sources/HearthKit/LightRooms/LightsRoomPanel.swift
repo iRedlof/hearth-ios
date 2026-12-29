@@ -94,6 +94,11 @@ struct LightsRoomContent {
         LightsRoomTiles(age: .live, pending: [:]).tile(cell, place: place)
     }
 
+    /// Every page's room tiles while the reading is old; none while it is live.
+    var oldRoomTiles: [LightsRoomTile] {
+        age.isLive || place.view != .rooms ? [] : cells.map { tiles.tile($0, place: place) }
+    }
+
     func panel(perPage: Int) -> LightsRoomPanel {
         let body = self.body, showsTiles = body.prompt == nil
         let pages = showsTiles ? lightCellPages(cells, perPage: perPage) : [[]]

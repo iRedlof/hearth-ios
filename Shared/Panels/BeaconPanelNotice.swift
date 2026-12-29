@@ -11,13 +11,13 @@ struct BeaconPanelNotice: View {
     var scale: CGFloat = 1
     @Environment(\.cardTextScale) private var textScale
 
-    private static let glyph = "clock", spacing: CGFloat = 5
+    private nonisolated static let glyph = "clock", spacing: CGFloat = 5
 
     /// What stands before the message.
-    static func glyphWidth(_ measurer: PanelTextMeasurer) -> CGFloat {
+    nonisolated static func glyphWidth(_ measurer: PanelTextMeasurer) -> CGFloat {
         measurer.symbolWidth(glyph, token: .caption, weight: .regular) + spacing
     }
-    static func height(lines: Int, _ measurer: PanelTextMeasurer, scale: CGFloat) -> CGFloat {
+    nonisolated static func height(lines: Int, _ measurer: PanelTextMeasurer, scale: CGFloat) -> CGFloat {
         CGFloat(lines) * max(measurer.lineHeight(token: .caption, weight: .regular, scale: scale),
                              measurer.lineHeight(token: .caption, weight: .regular, scale: measurer.textScale == 0 ? 1 : 1 / measurer.textScale))
     }
