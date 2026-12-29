@@ -25,7 +25,7 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     /// A held step line ("No answer from the garage · Check again", "Didn't open · Try again"),
     /// kept until HA reports the door changed after it, a Check again, or a new command.
     public var held: WidgetHeldLine?
-    /// The operation a held line's Check again re-reads.
+    /// The operation a held line's Check again re-reads, or the last Open that failed (`KeyHold`).
     public var heldOperation: String?
     /// A second tap while the door moved sent nothing: "Still moving · wait", for a few seconds.
     public var duplicateTap: Bool?
@@ -208,6 +208,9 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
         if garage.held?.key == .tryAgain && garage.action != DoorAction(rawValue: operation.action) {
             garage.held = WidgetHeldLine(forms: [step.failedTitle], key: .rowAction)
         }
+    }
+    if let operation, operation.entityID == garage.entityID, operation.action == DoorAction.open.rawValue, operation.error != nil {
+        garage.heldOperation = operation.id
     }
     var result = snapshot
     result.garage = garage

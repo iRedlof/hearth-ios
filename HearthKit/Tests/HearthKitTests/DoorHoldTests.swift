@@ -78,7 +78,7 @@ struct DoorHoldTests {
         #expect(try home.tap(door, door.opens, at: 0.1) != nil)
     }
 
-    @Test("Try again after a refused Unlock sends at once")
+    @Test("Try again after a refused Unlock waits 5 s, then sends once")
     func refusedUnlock() throws {
         let home = ArmHoldHome()
         try home.draw(at: -600)
@@ -87,8 +87,247 @@ struct DoorHoldTests {
         #expect(home.cards.contains { $0.card.lockHeld?.key == .checkAgain })
         try home.endLock(id, .refused, at: 2)
         try home.draw(at: 2.1)
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        #expect(try home.tap(.front, "unlock", at: 4) == nil)
+        #expect(try home.tap(.front, "unlock", at: 7.2) != nil)
+        #expect(try home.tap(.front, "unlock", at: 7.3) == nil)
+    }
+
+    /// The home's answer while the Unlock runs: `state`, changed at `changed`, read at `seconds`.
+    private func answer(_ home: ArmHoldHome, _ id: String, _ state: String, at seconds: TimeInterval, changed: TimeInterval) throws {
+        let since = ISO8601DateFormatter().string(from: ArmHoldHome.at(changed)), lock = ArmHoldHome.lock
+        let json = #"{"entity_id":"\#(lock)","state":"\#(state)","last_changed":"\#(since)","attributes":{}}"#
+        _ = try #require(try home.store.observeAlarmOperation(expectedScope: home.card.requestScope, operationID: id,
+            reading: HaStateReading(entityID: lock, json: json, checkedAt: ArmHoldHome.at(seconds))))
+    }
+
+    /// An Unlock from 0 that was sent; the home says `state` again after 5 s, and the card is handed over with that at 5.8 s.
+    /// `garageRuns`: an Open runs beside it, whose own drawings come after the Unlock's deadline too.
+    private func unlockAnswered(_ state: String, garageRuns: Bool = false) throws -> (home: ArmHoldHome, id: String) {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.front, "unlock", at: 0))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: home.card.requestScope, operationID: id,
+                                                     now: ArmHoldHome.at(0.1)) == .claimed)
+        try home.draw(at: 0.4)
+        if garageRuns { #expect(try home.tap(.garage, "open", at: 1) != nil) }
+        try answer(home, id, state, at: 5.4, changed: 5)
+        try home.draw(at: 5.8)
+        #expect(home.card.lockProgress != nil)
+        return (home, id)
+    }
+    /// The first card with a Try again that takes a tap, and that it comes `seconds` after 0.
+    private func expectBright(_ home: ArmHoldHome, at seconds: TimeInterval) throws {
+        let bright = try #require(home.cards.first { $0.card.lockHeld?.key == .tryAgain && $0.card.unlockDimmed != true })
+        #expect(abs(bright.at.timeIntervalSince(ArmHoldHome.at(seconds))) < 0.01)
+    }
+
+    @Test("Try again right after Unlocking waits 5 s, then is bright by itself and sends once", arguments: [WidgetHeldOutcome.wrongEnd, .jammed])
+    func afterTheRunningCard(outcome: WidgetHeldOutcome) throws {
+        let jammed = outcome == .jammed, state = jammed ? "jammed" : "locked", deadline = Self.unlockDeadline
+        let (home, id) = try unlockAnswered(state), ends = deadline + 5.3
+        #expect(!home.cards.contains { $0.card.lockHeld?.key == .checkAgain })
+        home.set(ArmHoldHome.lock, state)
+        try home.endLock(id, outcome, at: deadline + 0.3)
+        try home.draw(at: deadline + 0.3)
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        try expectBright(home, at: ends)
+        for seconds in [deadline + 1.6, ends - 0.1] {
+            #expect(try home.tap("unlock", at: seconds, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+        }
+        #expect(try home.tap("unlock", at: ends + 0.1, on: ArmHoldHome.lock, jammedRetry: jammed) != nil)
+        #expect(try home.tap("unlock", at: ends + 0.2, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+    }
+
+    /// Until its end is stored, the card planned for the deadline says "Didn't unlock", and its key sends Unlock.
+    @Test("Unlock planned for the deadline of an Unlock that failed waits from then on and is bright by itself, without another hand-over",
+          arguments: [false, true])
+    func plannedUnlock(garageRuns: Bool) throws {
+        let home = try unlockAnswered("locked", garageRuns: garageRuns).home, deadline = Self.unlockDeadline
+        let ended = home.cards.filter { $0.card.lockHeld != nil }, first = try #require(ended.first)
+        #expect(ended.allSatisfy { $0.card.doorAction == .unlock && !$0.card.commandPending })
+        #expect(first.at == ArmHoldHome.at(deadline) && first.card.unlockDimmed == true)
+        let bright = try #require(ended.first { $0.card.unlockDimmed != true })
+        #expect(abs(bright.at.timeIntervalSince(ArmHoldHome.at(deadline + 5))) < 0.01)
+        let hold = try #require(try home.store.snapshot().lockHold)
+        #expect([-0.1, 0.2, 4.9, 5.1].map { hold.holds(at: ArmHoldHome.at(deadline + $0)) } == [false, true, true, false])
+    }
+
+    @Test("Try again handed over long after its deadline waits 5 s from then on, and drawn again no longer")
+    func lateHandOver() throws {
+        let (home, id) = try unlockAnswered("locked"), handed = Self.unlockDeadline + 4
+        try home.endLock(id, .wrongEnd, at: Self.unlockDeadline + 0.3)
+        try home.draw(at: handed)
+        try expectBright(home, at: handed + 5)
+        #expect(try home.tap(.front, "unlock", at: handed + 2) == nil)
+        try home.draw(at: handed + 2.2)                         // iOS draws the card again after a tap
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        try expectBright(home, at: handed + 5)
+        #expect(try home.tap(.front, "unlock", at: handed + 4.9) == nil)
+        #expect(try home.tap(.front, "unlock", at: handed + 5.5) != nil)
+    }
+
+    @Test("With no hand-over since, a tap after the deadline is held by the plan alone, then Try again waits and sends")
+    func asleepAtTheDeadline() throws {
+        let home = try unlockAnswered("locked").home, tapped = Self.unlockDeadline + 1.6
+        _ = try home.store.expireAlarmOperation(now: ArmHoldHome.at(tapped))     // the key's action does this first
+        #expect(try home.tap(.front, "unlock", at: tapped) == nil)
+        #expect(try home.store.snapshot().lockHold?.holds(at: ArmHoldHome.at(tapped)) == true)
+        try home.draw(at: tapped + 0.2)
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        try expectBright(home, at: tapped + 5.2)
+        #expect(try home.tap(.front, "unlock", at: Self.unlockDeadline + 9.6) != nil)
+    }
+
+    @Test("A planned Unlock that no longer comes leaves no wait behind")
+    func planChanged() throws {
+        let (home, id) = try unlockAnswered("locked"), deadline = Self.unlockDeadline
+        #expect(home.cards.contains { $0.card.unlockDimmed == true })
+        try answer(home, id, "unlocking", at: 8, changed: 7)
+        try home.draw(at: 8.2)
+        #expect(!home.cards.contains { $0.card.unlockDimmed == true })
+        #expect(try home.store.snapshot().lockHold?.holds(at: ArmHoldHome.at(deadline + 1)) != true)
+        try home.endLock(id, .wrongEnd, at: deadline + 0.3)
+        try home.draw(at: deadline + 0.3)
+        try expectBright(home, at: deadline + 5.3)
+    }
+
+    @Test("A Try again that comes before the time it was planned for waits from its own hand-over")
+    func earlierThanPlanned() throws {
+        let (home, id) = try unlockAnswered("locked")
+        try home.endLock(id, .refused, at: 8)
+        try home.draw(at: 8.2)
+        #expect(home.card.unlockDimmed == true)
+        try expectBright(home, at: 13.2)
+    }
+
+    /// An Unlock from 0 that the home refuses before its running card was drawn, and the card after it, at 0.4 s.
+    private func refusedAtOnce() throws -> ArmHoldHome {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        try home.endLock(try #require(try home.tap(.front, "unlock", at: 0)), .refused, at: 0.3)
+        try home.draw(at: 0.4)
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        return home
+    }
+
+    @Test("The same Try again drawn again later doesn't wait anew")
+    func drawnAgain() throws {
+        let home = try refusedAtOnce()
+        for seconds in [6.0, 20] {
+            try home.draw(at: seconds)
+            #expect(home.card.lockHeld?.key == .tryAgain)
+            #expect(!home.cards.contains { $0.card.unlockDimmed == true })
+        }
+        try home.draw(at: 40)                                   // its time is over: the plain key again
+        #expect(home.card.lockRetry == nil && home.key(.front) == "unlock" && home.card.unlockDimmed != true)
+        #expect(try home.tap(.front, "unlock", at: 40.1) != nil)
+    }
+
+    @Test("The ordinary Open or Unlock never gets Try again's wait: on the first card, after an Arm, and after the long wait that follows a Close or Lock",
+          arguments: Door.allCases)
+    func ordinaryKey(door: Door) throws {
+        let home = ArmHoldHome()
+        func expectFree() {
+            #expect(home.key(door) == door.opens)
+            #expect(!home.cards.contains { $0.card.unlockDimmed == true || $0.card.garage?.openDimmed == true })
+        }
+        try home.draw(at: 0)
+        expectFree()
+        let arm = try #require(try home.tap("armHome", at: 1))
+        try home.draw(at: 1.2)
+        try home.end(arm)
+        try home.draw(at: 2)
+        expectFree()
+        let opened = try #require(try home.tap(door, door.opens, at: 2.1))
+        try home.draw(at: 2.3)
+        try home.end(door, opened, at: 4)
+        home.set(door.id, door.unsecured)
+        try home.draw(at: 5)
+        let closed = try #require(try home.tap(door, door.secures, at: 6))
+        try home.draw(at: 6.2)
+        try home.end(door, closed, at: 9)
+        home.set(door.id, door.secured)
+        try home.draw(at: 10)
+        #expect(home.card.unlockDimmed == true || home.card.garage?.openDimmed == true)     // the 3 minutes, as before
+        try home.draw(at: 10 + Self.holds + 1)
+        expectFree()
+        #expect(try home.tap(door, door.opens, at: 10 + Self.holds + 1.1) != nil)
+    }
+
+    /// The failed Close or Lock is from before anything was kept, so the 3 minutes don't apply either.
+    @Test("The ordinary Open or Unlock never waits because of a Close or Lock that failed", arguments: Door.allCases)
+    func afterAFailedCloseOrLock(door: Door) throws {
+        let home = ArmHoldHome(), ended = ArmHoldHome.at(-500)
+        home.garageStops = false
+        home.set(door.id, door.unsecured)
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(door, door.secures, at: -590)), scope = home.card.requestScope
+        if door == .front {
+            _ = try #require(try home.store.finishLockStep(expectedScope: scope, operationID: id, outcome: .wrongEnd, heldSince: nil, now: ended))
+        } else {
+            _ = try #require(try home.store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .wrongEnd, heldSince: nil, now: ended))
+        }
+        try home.editFile { $0["lockHold"] = nil; $0["garageHold"] = nil }
+        home.set(door.id, door.secured)
+        try home.draw(at: 0)
+        #expect(door == .front ? home.card.lockHeld?.key == .rowAction : home.card.garage?.held?.key == .rowAction)
+        #expect((door == .front ? home.card.lockHeldOperation : home.card.garage?.heldOperation) == id && home.key(door) == door.opens)
+        #expect(!home.cards.contains { $0.card.unlockDimmed == true || $0.card.garage?.openDimmed == true })
+        #expect(try home.tap(door, door.opens, at: 0.1) != nil)
+    }
+
+    @Test("Another command's Try again waits again, also when no running card came between")
+    func nextCommand() throws {
+        let home = try refusedAtOnce()
+        try home.endLock(try #require(try home.tap(.front, "unlock", at: 5.5)), .refused, at: 5.7)
+        try home.draw(at: 5.8)
+        #expect(home.card.unlockDimmed == true)
+        try expectBright(home, at: 10.8)
+    }
+
+    @Test("Try again that comes back after a card without a key doesn't wait anew")
+    func comesBack() throws {
+        let home = try refusedAtOnce()
+        home.set(ArmHoldHome.lock, "unavailable")
+        try home.draw(at: 10)
+        #expect(home.key(.front) == nil && home.card.lockRetry == nil)
+        home.set(ArmHoldHome.lock, "locked")
+        try home.draw(at: 20)
         #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed != true)
-        #expect(try home.tap(.front, "unlock", at: 4) != nil)
+    }
+
+    @Test("The long wait isn't cut short by Try again's, and none follows it")
+    func longWaitStays() throws {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.front, "unlock", at: -300))
+        try home.draw(at: -5)
+        #expect(home.card.lockHeld?.key == .checkAgain)
+        try home.endLock(id, .refused, at: -1)
+        try home.draw(at: 0, noted: false)
+        #expect(try home.tap(.front, "unlock", at: 5) == nil)   // held from this tap on
+        try home.draw(at: 5.1)
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        #expect(try home.tap(.front, "unlock", at: 15) == nil)
+    }
+
+    @Test("The garage's Try again after a refused Open waits 5 s, then sends once")
+    func refusedOpen() throws {
+        let home = ArmHoldHome()
+        home.garageStops = false
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.garage, "open", at: 0))
+        try home.draw(at: 1)
+        _ = try #require(try home.store.finishGarageStep(expectedScope: home.card.requestScope, operationID: id, outcome: .refused,
+                                                         heldSince: nil, now: ArmHoldHome.at(2)))
+        try home.draw(at: 2.1)
+        #expect(home.card.garage?.held?.key == .tryAgain && home.card.garage?.openDimmed == true)
+        let bright = try #require(home.cards.first { $0.card.garage?.openDimmed != true })
+        #expect(abs(bright.at.timeIntervalSince(ArmHoldHome.at(7.1))) < 0.01 && bright.card.garage?.held?.key == .tryAgain)
+        #expect(try home.tap(.garage, "open", at: 3) == nil)
+        #expect(try home.tap(.garage, "open", at: 7.2) != nil)
+        #expect(try home.tap(.garage, "open", at: 7.3) == nil)
     }
 
     /// This phone's own Unlock from 0, for whose deadline Check again is planned; it ends as `outcome`, and the new card with
@@ -109,14 +348,56 @@ struct DoorHoldTests {
     }
     static let unlockDeadline = WidgetProgressAction.unlock.timing.deadline
 
-    @Test("Try again after an Unlock that ended at its deadline sends, once",
+    @Test("Try again after an Unlock that ended at its deadline waits 5 s, then is bright by itself and sends, once",
           arguments: [WidgetHeldOutcome.jammed, .wrongEnd], [0, 0.2, KeyHold.plannedCountsBeforeRetry - 0.1])
     func endedAtDeadline(outcome: WidgetHeldOutcome, after: TimeInterval) throws {
-        let home = try unlockEnded(outcome, after: after), jammed = outcome == .jammed
-        #expect(home.card.unlockDimmed != true)
-        let tapped = Self.unlockDeadline + after + 3
-        #expect(try home.tap("unlock", at: tapped, on: ArmHoldHome.lock, jammedRetry: jammed) != nil)
-        #expect(try home.tap("unlock", at: tapped + 1, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+        let home = try unlockEnded(outcome, after: after), jammed = outcome == .jammed, handed = Self.unlockDeadline + after
+        #expect(home.card.unlockDimmed == true)
+        func brightAtItsEnd() throws {
+            let bright = try #require(home.cards.first { $0.card.unlockDimmed != true })
+            #expect(abs(bright.at.timeIntervalSince(ArmHoldHome.at(handed + 5))) < 0.01 && bright.card.lockHeld?.key == .tryAgain)
+        }
+        try brightAtItsEnd()
+        #expect(try home.tap("unlock", at: handed + 1, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+        try home.draw(at: handed + 1.2)                         // iOS draws the card again after a tap
+        #expect(home.card.unlockDimmed == true)
+        try brightAtItsEnd()
+        #expect(try home.tap("unlock", at: handed + 4.9, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+        #expect(try home.tap("unlock", at: handed + 6, on: ArmHoldHome.lock, jammedRetry: jammed) != nil)
+        #expect(try home.tap("unlock", at: handed + 7, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+    }
+
+    @Test("After a tap on Check again the long wait applies, also when Try again was already waiting",
+          arguments: [WidgetHeldOutcome.jammed, .wrongEnd])
+    func tappedWhileRetryWaits(outcome: WidgetHeldOutcome) throws {
+        let home = try unlockEnded(outcome, after: 0.2), tapped = Self.unlockDeadline + 1, jammed = outcome == .jammed
+        let id = try #require(try home.store.snapshot().alarmOperation?.id)
+        _ = try #require(try home.store.recheckLockOperation(expectedScope: home.card.requestScope, operationID: id,
+                                                             now: ArmHoldHome.at(tapped)))
+        try home.draw(at: tapped + 0.2)
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
+        #expect(try home.tap("unlock", at: tapped + 10, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
+        if !jammed { #expect(try home.tap("unlock", at: tapped + Self.holds - 1, on: ArmHoldHome.lock) == nil) }
+    }
+
+    @Test("While Try again waits, Lock, Close and Stop that take its place are free",
+          arguments: [(Door.front, "unlocked", "lock"), (.garage, "open", "close"), (.garage, "opening", "stop")])
+    func securingWhileRetryWaits(door: Door, state: String, key: String) throws {
+        let home = ArmHoldHome(), ended = (door == .front ? WidgetProgressAction.unlock : .garageOpen).timing.deadline + 0.2
+        home.garageStops = key == "stop"
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(door, door.opens, at: 0))
+        try home.draw(at: 1)
+        if door == .front { try home.endLock(id, .wrongEnd, at: ended) } else {
+            _ = try #require(try home.store.finishGarageStep(expectedScope: home.card.requestScope, operationID: id, outcome: .wrongEnd,
+                                                             heldSince: nil, now: ArmHoldHome.at(ended)))
+        }
+        try home.draw(at: ended)
+        #expect(home.card.unlockDimmed == true || home.card.garage?.openDimmed == true)
+        home.set(door.id, state)
+        try home.draw(at: ended + 1)
+        #expect(home.key(door) == key)
+        #expect(try home.tap(door, key, at: ended + 1.1) != nil)
     }
 
     @Test("Try again is held when a planned Check again had stood there longer",
@@ -193,9 +474,9 @@ struct DoorHoldTests {
         #expect(try home.tap(.garage, key, at: WidgetProgressAction.garageOpen.timing.deadline + 1.3) != nil)
     }
 
-    @Test("The garage's Try again: free after an Open that ended at its deadline, held when Check again had stood there longer",
-          arguments: [(0.2, false), (KeyHold.plannedCountsBeforeRetry, true)])
-    func garageEnded(after: TimeInterval, held: Bool) throws {
+    @Test("The garage's Try again after an Open that ended at its deadline waits 5 s, then sends once; longer when Check again had stood there longer",
+          arguments: [(0.2, true), (KeyHold.plannedCountsBeforeRetry, false)])
+    func garageEnded(after: TimeInterval, short: Bool) throws {
         let home = ArmHoldHome(), deadline = WidgetProgressAction.garageOpen.timing.deadline
         home.garageStops = false
         try home.draw(at: -600)
@@ -206,10 +487,11 @@ struct DoorHoldTests {
                                                          heldSince: nil, now: ArmHoldHome.at(deadline + after)))
         try home.draw(at: deadline + after)
         #expect(home.card.garage?.held?.key == .tryAgain)
-        let dimmed = home.card.garage?.openDimmed == true
-        #expect(dimmed == held)
-        let sent = try home.tap(.garage, "open", at: deadline + after + 3)
-        #expect((sent == nil) == held)
+        #expect(home.card.garage?.openDimmed == true)
+        #expect(try home.tap(.garage, "open", at: deadline + after + 1) == nil)
+        let sent = try home.tap(.garage, "open", at: deadline + after + 6)
+        #expect((sent != nil) == short)
+        #expect(try home.tap(.garage, "open", at: deadline + after + 7) == nil)
     }
 
     @Test("Before an Open or Unlock that isn't Try again, a planned Check again counts from its first moment", arguments: Door.allCases)
@@ -228,8 +510,8 @@ struct DoorHoldTests {
         #expect(try home.tap(door, door.opens, at: 5) == nil)
     }
 
-    @Test("Try again after a failed Open on a garage without Stop sends at once")
-    func failedOpenWithoutStop() throws {
+    /// An Open on a garage without Stop that ended with an error before anything was sent, at 2; the new card comes at 3.
+    private func failedOpen() throws -> ArmHoldHome {
         let home = ArmHoldHome()
         home.garageStops = false
         try home.draw(at: -600)
@@ -238,8 +520,100 @@ struct DoorHoldTests {
         #expect(home.key(.garage) == nil && home.cards.contains { $0.card.garage?.held?.key == .checkAgain })
         try home.end(.garage, id, error: "Request rejected", at: 2)
         try home.draw(at: 3)
-        #expect(home.key(.garage) == "open" && home.card.garage?.openDimmed != true)
-        #expect(try home.tap(.garage, "open", at: 4) != nil)
+        #expect(home.key(.garage) == "open" && home.card.garage?.held == nil)
+        #expect(home.card.garage?.openDimmed == true)
+        return home
+    }
+
+    @Test("Open right after Opening that ended with an error waits 5 s, then is bright by itself and sends once")
+    func openAfterAnError() throws {
+        let home = try failedOpen(), bright = try #require(home.cards.first { $0.card.garage?.openDimmed != true })
+        #expect(abs(bright.at.timeIntervalSince(ArmHoldHome.at(8))) < 0.01)
+        #expect(try home.tap(.garage, "open", at: 4) == nil)
+        #expect(try home.tap(.garage, "open", at: 8.1) != nil)
+        #expect(try home.tap(.garage, "open", at: 8.2) == nil)
+    }
+
+    /// The card handed over at `seconds`, from a reading that says the door changed at `changed`.
+    private func card(_ home: ArmHoldHome, _ door: Door, changed: TimeInterval, at seconds: TimeInterval) throws -> AlarmSnapshot {
+        let since = ISO8601DateFormatter().string(from: ArmHoldHome.at(changed)), now = ArmHoldHome.at(seconds)
+        let attributes = #"{"supported_features":3,"device_class":"garage"}"#
+        let json = #"{"entity_id":"\#(door.id)","state":"\#(door.secured)","last_changed":"\#(since)","attributes":\#(attributes)}"#
+        let before = try home.store.snapshot()
+        _ = try home.store.merge([door.id: HaStateReading(entityID: door.id, json: json, checkedAt: now)], expectedScope: before.scope,
+                                 expectedAlarmRevision: before.alarmRevision, failures: [:], checkedAt: now)
+        let context = try home.store.snapshot(), first = alarmStoredSnapshot(context, now: now)
+        let holds = try home.store.noteAlarmKeys(alarmWidgetCards(first, context, now: now), now: now)
+        return alarmWidgetCards(first, context, holds: holds, now: now)[0].card
+    }
+
+    @Test("Unlock and Open wait 5 s too when theirs wasn't sent and the door moved meanwhile, so that no line is left", arguments: Door.allCases)
+    func movedMeanwhile(door: Door) throws {
+        let home = ArmHoldHome(), before = ArmHoldHome.at(-60), ended = ArmHoldHome.at(2)
+        home.garageStops = false
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(door, door.opens, at: 0)), scope = home.card.requestScope
+        try home.draw(at: 0.4)
+        if door == .front {
+            _ = try #require(try home.store.finishLockStep(expectedScope: scope, operationID: id, outcome: .notSent, heldSince: before, now: ended))
+        } else {
+            _ = try #require(try home.store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .notSent, heldSince: before, now: ended))
+        }
+        let shown = try card(home, door, changed: 1, at: 2.2)
+        if door == .front { #expect(shown.lockHeld == nil && shown.doorAction == .unlock && shown.unlockDimmed == true) } else {
+            #expect(shown.garage?.held == nil && shown.garage?.action == .open && shown.garage?.openDimmed == true)
+        }
+        let stored = try home.store.snapshot(), hold = try #require(door == .front ? stored.lockHold : stored.garageHold)
+        #expect(hold.holds(at: ArmHoldHome.at(7.1)) && !hold.holds(at: ArmHoldHome.at(7.3)))
+    }
+
+    @Test("Later that Open is the ordinary one: it never waits again, also after the garage couldn't be read")
+    func openLongAfterAnError() throws {
+        let home = try failedOpen()
+        for (seconds, state) in [(40.0, "closed"), (50, "unavailable"), (60, "closed")] {
+            home.set(ArmHoldHome.garage, state)
+            try home.draw(at: seconds)
+            #expect(home.key(.garage) == (state == "closed" ? "open" : nil))
+            #expect(!home.cards.contains { $0.card.garage?.openDimmed == true })
+        }
+        #expect(try home.tap(.garage, "open", at: 60.1) != nil)
+    }
+
+    /// An Unlock that ended with an error before anything was sent, at 2; the new card comes at 2.1.
+    private func failedUnlock() throws -> ArmHoldHome {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.front, "unlock", at: 0))
+        try home.draw(at: 0.4)
+        _ = try #require(try home.store.finishAlarmOperation(expectedScope: home.card.requestScope, operationID: id,
+                                                             error: "Can't reach home", now: ArmHoldHome.at(2)))
+        try home.draw(at: 2.1)
+        #expect(home.card.lockHeld == nil && home.card.alarmKeyTitle(for: "unlock") == AlarmKeyText.tryAgain)
+        #expect(home.card.unlockDimmed == true)
+        return home
+    }
+
+    @Test("Try again after an Unlock that ended with an error waits 5 s, then is bright by itself and sends once")
+    func unlockAfterAnError() throws {
+        let home = try failedUnlock(), bright = try #require(home.cards.first { $0.card.unlockDimmed != true })
+        #expect(abs(bright.at.timeIntervalSince(ArmHoldHome.at(7.1))) < 0.01)
+        #expect(try home.tap(.front, "unlock", at: 3.1) == nil)
+        #expect(try home.tap(.front, "unlock", at: 8.1) != nil)
+        #expect(try home.tap(.front, "unlock", at: 8.2) == nil)
+    }
+
+    @Test("After an Unlock that failed and the long wait that someone's Lock brings, the key never waits again")
+    func longWaitAfterAnError() throws {
+        let home = try failedUnlock()
+        home.set(ArmHoldHome.lock, "unlocked")                  // someone else, and back
+        try home.draw(at: 10)
+        #expect(home.key(.front) == "lock")
+        home.set(ArmHoldHome.lock, "locked")
+        try home.draw(at: 20)
+        #expect(home.card.unlockDimmed == true)
+        try home.draw(at: 20 + Self.holds + 1)
+        #expect(home.key(.front) == "unlock" && home.card.unlockDimmed != true)
+        #expect(try home.tap(.front, "unlock", at: 20 + Self.holds + 1.1) != nil)
     }
 
     @Test("Check again that iOS drew by itself at the deadline counts", arguments: Door.allCases)

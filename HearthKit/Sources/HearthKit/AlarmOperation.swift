@@ -133,6 +133,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
         if outcome == .notSent {
             var cleared = snapshot
             cleared.operation = nil
+            cleared.lockHeldOperation = step == .unlock ? operation.id : nil     // an Unlock that failed (`KeyHold`)
             return cleared
         }
         switch lockHeldDecision(sent: step, state: observed.state) {

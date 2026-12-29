@@ -9,6 +9,10 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// Before Try again of this phone's own Unlock or Open, a planned old key counts once it has stood so long: such a step
     /// ends right at its deadline, for which Check again is planned.
     static let plannedCountsBeforeRetry: TimeInterval = 5
+    /// So long a key that sends Unlock or Open again waits after this phone's own one that failed, sent or not, whatever its
+    /// word and whatever stood there before: from its first hand-over on. One only planned waits from its time on, and
+    /// again from that hand-over. A tap in that time doesn't make it longer.
+    static let retryHolds: TimeInterval = 5
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let redraws: [TimeInterval] = [2, 10, 30, 60, 120]
 
@@ -25,6 +29,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// The card handed over last with a key in Disarm's place had "Check again" there, after "Disarm wasn't sent". The first
     /// one after it with Disarm starts Disarm's wait, whoever read the alarm in between. nil: no, also in an older file.
     private(set) var checkStood: Bool?
+    /// The failed command after which the key was handed over and waits or has waited: drawn again it doesn't wait anew.
+    private(set) var retried: String?
 
     public func disarmWaits(at date: Date) -> Bool {
         disarmFrom.map { $0 <= date && date < $0.addingTimeInterval(Self.disarmHolds) } ?? false
@@ -46,23 +52,30 @@ public struct KeyHold: Codable, Sendable, Equatable {
     func replaced(at now: Date) -> KeyHold {
         var next = self
         if let planned = oldPlanned, planned > now { next.oldPlanned = nil }
+        if isShort, let from, from > now { next.from = nil; next.until = nil }
         return next
     }
 
     /// A card with the `old` or the `new` key is handed over at `now`, to be drawn at `date`. It holds from `now` on, as
     /// another timeline can bring the new key sooner. `plans`: an old key planned for later doesn't count at once.
-    /// `retries`: the new key is Try again.
+    /// `retry`: this phone's own command that failed and that the new key sends again. nil: the ordinary key.
     func showing(old: Bool, new: Bool, at date: Date, now: Date, holds: TimeInterval, plans: Bool = false,
-                 retries: Bool = false) -> KeyHold {
+                 retry: String? = nil) -> KeyHold {
         var next = self
         if old {
             if date <= now || !plans { next.oldStood = true } else { next.oldPlanned = oldPlanned ?? date }
-        } else if new, retries, !oldStood, let planned = oldPlanned,
-                  max(date, now) < planned.addingTimeInterval(Self.plannedCountsBeforeRetry) {
+        } else if new, let retry, !oldStood,
+                  oldPlanned.map({ max(date, now) < $0.addingTimeInterval(Self.plannedCountsBeforeRetry) }) ?? true {
             next.oldPlanned = nil
+            let free = until.map { $0 <= now } ?? true      // no wait runs, and none is planned by an earlier card of this timeline
+            if retried != retry, free || (isShort && date <= now) {
+                next.from = max(date, now)
+                next.until = max(date, now).addingTimeInterval(Self.retryHolds)
+            }
+            if date <= now { next.retried = retry }
         } else if new, oldStood || oldPlanned != nil {
             next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds), disarmFrom: disarmFrom,
-                           checkStood: checkStood)
+                           checkStood: checkStood, retried: retry)
         }
         return next
     }
@@ -91,13 +104,22 @@ public struct KeyHold: Codable, Sendable, Equatable {
     func newTapped(at date: Date, unnoted: TimeInterval?) -> KeyHold? {
         if let holds = unnoted, due(at: date).oldStood { return due(at: date).showing(old: false, new: true, at: date, now: date, holds: holds) }
         guard self.holds(at: date) else { return nil }
+        if isShort { return self }
         var next = self
         next.until = until.map { max($0, date.addingTimeInterval(Self.holdsAfterTap)) }
         return next
     }
 
-    /// When a card handed over at `date` is drawn again: while it holds, and once more when it ends.
+    /// The 5 s wait, not the long one.
+    private var isShort: Bool {
+        guard let from, let until else { return false }
+        return until.timeIntervalSince(from) < Self.holdsAfterTap
+    }
+
+    /// When a card handed over at `date` is drawn again: while it holds, and once more when it ends. For a key planned for
+    /// later: when its 5 s end.
     func redraws(after date: Date) -> [Date] {
+        if isShort, let from, let until, date < from { return [until] }
         guard holds(at: date), let from, let until else { return [] }
         return Self.redraws.map(from.addingTimeInterval).filter { $0 > date && $0 < until } + [until]
     }
@@ -130,10 +152,10 @@ public struct AlarmKeyHolds: Sendable, Equatable {
                                         at: at, now: now, holds: KeyHold.armHolds, plans: runs)
             next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
                                           at: at, now: now, holds: KeyHold.doorHolds, plans: true,
-                                          retries: card.lockHeld?.key == .tryAgain)
+                                          retry: failedUnlock(card))
             next.garage = next.garage.showing(old: cover != nil && cover != open, new: cover == open,
                                               at: at, now: now, holds: KeyHold.doorHolds, plans: true,
-                                              retries: card.garage?.held?.key == .tryAgain)
+                                              retry: card.garage?.held?.key == .rowAction ? nil : card.garage?.heldOperation)     // nil: a failed Close
         }
         // Only the first card is on screen now; one planned for later may never come.
         if let card = cards.first?.card {
@@ -195,6 +217,12 @@ private func garageKey(_ card: AlarmSnapshot) -> String? {
     if garage.held?.key == .checkAgain { return WidgetHeldKey.checkAgain.rawValue }
     if let action = garage.action { return action.rawValue }
     return garage.progress == nil && beaconNeedsSettings(garage.error) ? opensHearth : nil
+}
+
+/// This phone's last Unlock, if the card still knows it: one that went through is gone, and while it runs there is no key.
+private func failedUnlock(_ card: AlarmSnapshot) -> String? {
+    guard let operation = card.operation else { return card.lockHeldOperation }
+    return operation.action == LockAction.unlock.rawValue ? operation.id : nil
 }
 
 /// The Alarm widget's cards from `now` on, all from one read: the steps' own redraws, and a key dimmed for as long as
