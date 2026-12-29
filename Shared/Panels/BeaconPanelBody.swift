@@ -20,6 +20,8 @@ struct BeaconPanelBody<Items: View>: View {
     var itemsGap = PanelMetrics.sectionGap
     /// The prompt is a helper line beside one bright key (`BeaconPanelPrompt.helper`).
     var helperPrompt = false
+    /// What VoiceOver reads where `notice` is drawn in fewer words.
+    var noticeSpoken: String? = nil
     @ViewBuilder let items: () -> Items
     @Environment(\.cardStyle) private var cardStyle
 
@@ -37,7 +39,7 @@ struct BeaconPanelBody<Items: View>: View {
                                   helper: helperPrompt)
             } else {
                 if let notice {
-                    BeaconPanelNotice(message: notice, ink: Color(argb: look.heat)).padding(.top, PanelMetrics.noticeGap)
+                    BeaconPanelNotice(message: notice, ink: Color(argb: look.heat), spoken: noticeSpoken).padding(.top, PanelMetrics.noticeGap)
                 }
                 items()
                     .padding(.top, itemsGap)

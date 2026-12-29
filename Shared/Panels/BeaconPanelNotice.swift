@@ -9,6 +9,8 @@ struct BeaconPanelNotice: View {
     let ink: Color
     /// How much smaller than the card's text a card without room draws it.
     var scale: CGFloat = 1
+    /// The whole line for VoiceOver where `message` is shorter.
+    var spoken: String? = nil
     @Environment(\.cardTextScale) private var textScale
 
     private nonisolated static let glyph = "clock", spacing: CGFloat = 5
@@ -31,6 +33,6 @@ struct BeaconPanelNotice: View {
         .foregroundStyle(ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(message)
+        .accessibilityLabel(spoken ?? message)
     }
 }

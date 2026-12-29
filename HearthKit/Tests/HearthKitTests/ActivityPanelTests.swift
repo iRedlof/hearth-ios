@@ -24,17 +24,15 @@ struct ActivityPanelTests {
         activityPanel(snap, now: now, zone: utc, locale: posix)
     }
 
-    @Test("The rail is the latest event; the body is what came before it")
+    @Test("The rail is the latest event; the body has a row per other device, what was opened last first")
     func ready() {
         let result = panel(ActivitySnapshot(items: five, checkedAt: "10:00 AM"))
         // A garage or door that closed is "shut", on one sub-line with its time; then who did it.
         #expect(result.rail == PanelRail(icon: "door.garage.closed", word: "Garage",
                                          detail: "shut · 9:55 AM\nby Ring Armed & Home routine", tone: .unknown))
-        #expect(result.rows.map(\.text) == ["Home Alarm disarmed", "Front Door unlocked", "Back Door opened", "Tesla plugged in"])
-        #expect(result.rows.map(\.time) == ["9:30 AM", "9:00 AM", "8:15 AM", "7:30 AM"])
-        #expect(result.rows.map(\.name) == ["Home Alarm", "Front Door", "Back Door", "Tesla"])
-        #expect(result.rows.map(\.verb) == ["disarmed", "unlocked", "opened", "plugged in"])
-        #expect(result.rows.map(\.icon) == ["shield.fill", "lock.fill", "door.left.hand.open", "bolt.fill"])
+        #expect(result.rows.map(\.name) == ["Back Door", "Home Alarm", "Front Door", "Tesla"])
+        #expect(result.rows.map(\.lines) == [["Opened 8:15 AM"], ["Disarmed 9:30 AM"], ["Unlocked 9:00 AM"], ["Plugged in 7:30 AM"]])
+        #expect(result.rows.map(\.icon) == ["door.left.hand.open", "shield.fill", "lock.fill", "bolt.fill"])
         #expect(result.prompt == nil)
         #expect(result.note == nil)
         #expect(result.checked == "10:00 AM")
@@ -50,11 +48,12 @@ struct ActivityPanelTests {
         #expect(panel(ActivitySnapshot(items: [item(5, .alarm, "Home Alarm", "triggered")], checkedAt: "")).rail.tone == .unknown)
     }
 
-    @Test("Rows have distinct identities even when two events share a key")
+    @Test("Rows have distinct identities even when events share a key")
     func identities() {
-        let twins = [item(5, .garage, "Garage", "closed"), item(6, .garage, "Garage", "opened"), item(6, .garage, "Garage", "opened")]
+        let twins = [item(5, .garage, "Garage", "closed"), item(6, .garage, "Garage", "opened"), item(6, .garage, "Garage", "opened"),
+                     item(7, .door, "Back Door", "opened"), item(7, .door, "Back Door", "opened")]
         let rows = panel(ActivitySnapshot(items: twins, checkedAt: "")).rows
-        #expect(Set(rows.map(\.id)).count == rows.count)
+        #expect(rows.count == 2 && Set(rows.map(\.id)).count == 2)
     }
 
     @Test("One event alone says nothing else happened")
@@ -104,10 +103,11 @@ struct ActivityPanelTests {
     @Test("An older cached event with one label still splits into name and action")
     func legacy() {
         let legacy = ActivityItem(at: now.addingTimeInterval(-300), kind: .lock, text: "Front Door locked", by: nil)
-        let result = panel(ActivitySnapshot(items: [legacy, legacy], checkedAt: ""))
+        let earlier = ActivityItem(at: now.addingTimeInterval(-600), kind: .door, text: "Back Door closed", by: nil)
+        let result = panel(ActivitySnapshot(items: [legacy, earlier], checkedAt: ""))
         #expect(result.rail.word == "Front Door")
         #expect(result.rail.detail == "locked · 9:55 AM")
-        #expect(result.rows.map(\.text) == ["Front Door locked"])
+        #expect(result.rows.map(\.name) == ["Back Door"] && result.rows.map(\.lines) == [["Shut 9:50 AM"]])
     }
 
     @Test("Each kind of event has its glyph")
