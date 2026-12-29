@@ -9,13 +9,16 @@ import HearthKit
 /// A line to fit (`WidgetFormsText`): its forms, longest first.
 struct WidgetLineForms {
     let texts: [String]
+    /// What VoiceOver says for it.
+    let spoken: String
 
     /// A held line ("No answer from the lock · Check again", …).
-    init(held forms: [String]) { texts = forms }
+    init(held forms: [String]) { texts = forms; spoken = forms.first ?? "" }
 
     /// A working step's forms (`widgetProgressForms`) at the time it is drawn.
     init(progress: WidgetProgress, drawnAt: Date) {
         texts = widgetProgressForms(progress, now: drawnAt).map(\.words)
+        spoken = progress.line(now: drawnAt).spoken
     }
 }
 
@@ -49,7 +52,7 @@ struct WidgetFormsText: View {
                 .lineLimit(chosen.lines.count)
                 .minimumScaleFactor(fitted == nil ? Self.floor : 1)
                 .multilineTextAlignment(alignment)
-                .accessibilityLabel(forms.texts.first ?? "")
+                .accessibilityLabel(forms.spoken)
         }
     }
 

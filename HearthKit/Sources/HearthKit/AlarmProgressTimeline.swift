@@ -2,7 +2,7 @@ import Foundation
 
 /// The Alarm card's timeline while one of its own steps runs or is held (progress transparency).
 /// WidgetKit redraws nothing while an intent runs and budgets reloads, so the step's look changes
-/// as entries of one timeline: the line at 3 s, no answer at the deadline (drawn even if
+/// as entries of one timeline: the line at 3 s and every 10 s, no answer at the deadline (drawn even if
 /// the extension's own wait was ended first), a duplicate tap's note going after 4 s, and a failed
 /// Unlock's Try again giving way to the row's own key when its window closes. Stop's ring
 /// moves by itself between entries.

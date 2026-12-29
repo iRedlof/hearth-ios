@@ -5,7 +5,8 @@ import os
 // pattern brought to the Home Assistant widget keys:
 // - the tapped key shows a moving ring at once (a timer-driven ring: WidgetKit animates nothing else);
 // - the step is named ("Opening garage…"); from 3 s the line says what it waits for ("Waiting for
-//   the door sensor…"). No running seconds: iOS gives a tap on them to a key close by (QA-370);
+//   the door sensor…"), and from 10 s how long at least ("… 10 s+"), redrawn every 10 s. The number is plain text, no
+//   running seconds: iOS gives a tap on those to a key close by (QA-370);
 // - it closes only onto the state Home Assistant reports, never before;
 // - a failure, or no answer by the action's deadline, is held in place with the key that fixes it:
 //   Check again re-reads only; Try again re-sends exactly one command.
@@ -30,6 +31,8 @@ public struct WidgetProgressTiming: Sendable, Equatable {
 
 /// From this long after the tap the line says what it waits for.
 public let widgetProgressWaitingAfter: TimeInterval = 3
+/// Every so often after the tap it also says how long it has waited at least.
+public let widgetProgressCountsEvery: TimeInterval = 10
 /// A failed Unlock's Try again is offered this long after the failure (security review of Android #61).
 public let unlockRetryWindow: TimeInterval = 30
 
@@ -155,10 +158,23 @@ public enum WidgetProgressLine: Equatable, Sendable {
     case named(String)
     /// From 3 s: what it waits for ("Waiting for the door sensor…").
     case waiting(String)
+    /// From 10 s: the same, and for how many seconds at least ("Waiting for the lock… 10 s+"). It stays true when the next
+    /// redraw comes late.
+    case waitingOver(String, seconds: Int)
 
+    /// As drawn. The number and its "s+" never break over two lines.
     public var words: String {
         switch self {
         case .named(let words), .waiting(let words): words
+        case .waitingOver(let words, let seconds): "\(words) \(seconds)\u{00A0}s+"
+        }
+    }
+
+    /// As VoiceOver says it.
+    public var spoken: String {
+        switch self {
+        case .named(let words), .waiting(let words): words
+        case .waitingOver(let words, let seconds): "\(words) more than \(seconds) seconds"
         }
     }
 }
@@ -183,36 +199,44 @@ public struct WidgetProgress: Codable, Equatable, Sendable {
     public func drawnTime(now: Date) -> Date { min(now, deadline.addingTimeInterval(-1)) }
 
     public func line(now: Date) -> WidgetProgressLine {
-        let age = now.timeIntervalSince(startedAt)
-        return age >= widgetProgressWaitingAfter ? .waiting(action.waitingLine) : .named(action.word(name: name))
+        line(now: now, waiting: action.waitingLine, named: action.word(name: name))
     }
 
     /// The same step in short words, where the full line does not fit.
     public func shortLine(now: Date) -> WidgetProgressLine {
-        let age = now.timeIntervalSince(startedAt)
-        let short = WidgetProgressAction.shortWaitingLine
-        return age >= widgetProgressWaitingAfter ? .waiting(short) : .named(action.keyWord)
+        line(now: now, waiting: WidgetProgressAction.shortWaitingLine, named: action.keyWord)
+    }
+
+    private func line(now: Date, waiting: String, named: String) -> WidgetProgressLine {
+        let age = drawnTime(now: now).timeIntervalSince(startedAt)
+        guard age >= widgetProgressWaitingAfter else { return .named(named) }
+        let steps = Int(age / widgetProgressCountsEvery)
+        return steps > 0 ? .waitingOver(waiting, seconds: steps * Int(widgetProgressCountsEvery)) : .waiting(waiting)
     }
 
     /// The pressed key's ring fills from the tap to the deadline (`ProgressView(timerInterval:)`).
     public var ring: ClosedRange<Date> { startedAt...deadline }
 
-    /// The widget entries a working step needs after `now`: its line changes at 3 s, and
+    /// The widget entries a working step needs after `now`: its line changes at 3 s and every 10 s, and
     /// no answer at the deadline. These are entries of one timeline, not reloads.
     public func redrawDates(now: Date) -> [Date] {
-        [widgetProgressWaitingAfter, action.timing.deadline]
+        let deadline = action.timing.deadline
+        let counts = Array(stride(from: widgetProgressCountsEvery, to: deadline, by: widgetProgressCountsEvery))
+        return ([widgetProgressWaitingAfter] + counts + [deadline])
             .map { startedAt.addingTimeInterval($0) }
             .filter { $0 > now }
     }
 }
 
 /// A working step's line forms, longest first: the full line, its short form, then the short
-/// form's first word ("Unlocking front door…", "Unlocking…"; "Waiting for the lock…", "Confirming…").
+/// form's first word ("Unlocking front door…", "Unlocking…"; "Waiting for the lock…", "Confirming…"). From 10 s no form
+/// goes without its number, or the card would stand still where only that one fits: the words get smaller instead.
 public func widgetProgressForms(_ progress: WidgetProgress, now: Date) -> [WidgetProgressLine] {
     let full = progress.line(now: now), short = progress.shortLine(now: now)
     let firstWord = short.words.split(separator: " ").first.map(String.init) ?? short.words
     var forms = [full]
     if short != full { forms.append(short) }
+    if case .waitingOver = full { return forms }
     // The first word alone, unless it is already the whole short form.
     if firstWord != short.words { forms.append(.named(firstWord)) }
     return forms

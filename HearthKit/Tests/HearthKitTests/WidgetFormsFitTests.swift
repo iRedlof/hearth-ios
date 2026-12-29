@@ -39,9 +39,50 @@ struct WidgetFormsFitTests {
     }
     private static var workingSets: [[String]] {
         WidgetProgressAction.allCases.flatMap { action in
-            [0, 4, 59].map { age in
+            [0, 4].map { age in
                 let progress = WidgetProgress(action: action, startedAt: tap, name: "Front Door")
                 return widgetProgressForms(progress, now: tap.addingTimeInterval(age)).map { $0.words }
+            }
+        }
+    }
+
+    /// From 10 s: with the number, the longest one.
+    private static func numbered(_ action: WidgetProgressAction) -> [String] {
+        widgetProgressForms(WidgetProgress(action: action, startedAt: tap, name: "Front Door"), now: tap.addingTimeInterval(59)).map { $0.words }
+    }
+
+    /// The row's sizes as the card really gets them: on a small iPhone its text and keys shrink with the row's height.
+    @Test("The garage's line fits with its number beside its key, on every iPhone, at both text sizes", arguments: textScales)
+    func numberFitsTheRow(scale: CGFloat) {
+        for screen in [320.0, 375, 390, 402, 414, 430, 440] {
+            let card = homeScreenWidgetSize(screenWidth: screen)
+            let stamp = 2 * 11 * Double(scale) * AlarmDoorRowsMetrics.lineHeightFactor - 1
+            let header = max(PanelLayout.reloadButtonSize, stamp)
+            let available = card.height - PanelLayout.bodyTopPadding - PanelLayout.bodyBottomPadding - header - PanelLayout.keyHeight
+            let layout = alarmDoorRowsLayout(availableHeight: available, textScale: Double(scale))
+            let inside = Double(beaconSplit(width: CGFloat(card.width)).panel) - 2 * AlarmDoorRowsMetrics.rowHorizontalPadding
+                - AlarmDoorRowsMetrics.contentSpacing
+            // Stop with its ring, and the words of a garage that can't stop.
+            let keys: [(word: String, ring: Double)] = [("Stop", layout.buttonTextSize + 5), ("Opening…", 0), ("Closing…", 0)]
+            for (word, ring) in keys {
+                let text = Double(Self.width(word, size: CGFloat(layout.buttonTextSize), weight: 0.23))
+                let key = max(layout.buttonMinimumWidth, text + ring + 2 * AlarmDoorRowsMetrics.buttonHorizontalPadding)
+                let room = CGFloat(inside - key)
+                for action in [WidgetProgressAction.garageOpen, .garageClose] {
+                    let fitted = widgetFirstFitting(widgetFormCandidates(Self.numbered(action), wrapLines: 1), width: room) {
+                        Self.width($0, size: CGFloat(layout.statusSize * $1), weight: 0.3)
+                    }
+                    #expect(fitted?.lines.first?.hasSuffix("… 50\u{00A0}s+") == true, "\(word) on \(screen) pt, text \(scale)")
+                }
+            }
+        }
+    }
+
+    @Test("A number never stands apart from its s+, on one line or on two")
+    func numberStaysWhole() {
+        for action in WidgetProgressAction.allCases {
+            for candidate in widgetFormCandidates(Self.numbered(action), wrapLines: 2) {
+                #expect(candidate.lines.last?.hasSuffix("0\u{00A0}s+") == true)
             }
         }
     }
@@ -94,7 +135,7 @@ struct WidgetFormsFitTests {
             for scale in Self.textScales {
                 for dynamic in Self.dynamicType {
                     let size = 12 * scale * dynamic
-                    for forms in Self.heldSets + Self.workingSets {
+                    for forms in Self.heldSets + Self.workingSets + WidgetProgressAction.allCases.map(Self.numbered) {
                         let candidates = widgetFormCandidates(forms, wrapLines: 2)
                         let measure: (String, Double) -> CGFloat = { Self.width($0, size: size * $1, weight: 0.3) }
                         if dynamic == 1 {

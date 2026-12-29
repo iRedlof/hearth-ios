@@ -15,10 +15,10 @@ struct GarageLockProgressDisplayTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         return HaStateStore(directory: directory, initialConfig: config, initialScope: "scope")
     }
-    private func garage(_ state: String, at: Date, changed: Date? = nil) -> HaStateReading {
+    private func garage(_ state: String, at: Date, changed: Date? = nil, features: Int = 11) -> HaStateReading {
         let since = ISO8601DateFormatter().string(from: changed ?? at.addingTimeInterval(-3_600))
         return HaStateReading(entityID: "cover.garage",
-            json: #"{"entity_id":"cover.garage","state":"\#(state)","last_changed":"\#(since)","attributes":{"device_class":"garage","supported_features":11,"friendly_name":"Garage"}}"#,
+            json: #"{"entity_id":"cover.garage","state":"\#(state)","last_changed":"\#(since)","attributes":{"device_class":"garage","supported_features":\#(features),"friendly_name":"Garage"}}"#,
             checkedAt: at)
     }
     private func lock(_ state: String, at: Date, changed: Date? = nil) -> HaStateReading {
@@ -69,7 +69,7 @@ struct GarageLockProgressDisplayTests {
         let waiting = try #require(try card(store, at: 4).garage)
         #expect(alarmGarageStatusLines(waiting) == ["Waiting for the door sensor…", "Confirming…"])
         let later = try #require(try card(store, at: 14).garage)
-        #expect(alarmGarageStatusLines(later) == ["Waiting for the door sensor…", "Confirming…"], "no running seconds (QA-370)")
+        #expect(alarmGarageStatusLines(later) == ["Waiting for the door sensor… 10\u{00A0}s+", "Confirming… 10\u{00A0}s+"])
         // 59.5 s is still working, drawn a second before the deadline; 60 s is no answer.
         #expect(try card(store, at: 59.5).garage?.progress != nil)
         let late = try #require(try card(store, at: 60).garage)
@@ -158,6 +158,39 @@ struct GarageLockProgressDisplayTests {
         #expect(alarmStoredSnapshot(confirmed, now: Self.tap.addingTimeInterval(30)).garage?.state == "Open")
     }
 
+    /// Its line and what VoiceOver says for it are all that differs from one redraw to the next: the same keys, doing the same.
+    @Test("Between 3 s and the end nothing on the card changes but the step's own line", arguments: ["garage", "garage without Stop", "lock"])
+    func onlyTheLineChanges(step: String) throws {
+        let store = store(), before = Self.tap.addingTimeInterval(-5)
+        _ = try store.merge(["alarm_control_panel.home": alarm(at: before), "lock.front": lock("unlocked", at: before),
+                             "cover.garage": garage("open", at: before, features: step == "garage" ? 11 : 3)], expectedScope: "scope")
+        if step == "lock" { _ = try #require(try beginLock(store)) } else { _ = try beginGarage(store, action: "close") }
+        func still(_ seconds: TimeInterval) throws -> AlarmSnapshot {
+            var drawn = try card(store, at: seconds)
+            #expect((step == "lock" ? drawn.lockProgress : drawn.garage?.progress) != nil)
+            #expect(drawn.garage?.action == (step == "garage" ? .stop : step == "lock" ? .close : nil))
+            drawn.garage?.progressDrawnAt = nil
+            drawn.lockProgressDrawnAt = nil
+            drawn.commandFeedback = nil
+            return drawn
+        }
+        let first = try still(3)
+        let later: [TimeInterval] = step == "lock" ? [10, 20, 29.9] : [10, 20, 30, 40, 50, 59.9]
+        for seconds in later {
+            #expect(try still(seconds) == first)
+        }
+    }
+
+    @Test("The garage's line has a height of its own, and its key is made without the line")
+    func lineTakesNoRoom() throws {
+        let row = try CpWidgetRefreshArrowTests.source("Shared/AlarmCompactDoorRow.swift")
+        #expect(row.contains(".frame(height: layout.statusSize * AlarmDoorRowsMetrics.lineHeightFactor)\n        } else {"))
+        #expect(row.contains(".frame(height: layout.rowHeight)") && row.contains(".fixedSize(horizontal: true, vertical: false)"))
+        let garage = try CpWidgetRefreshArrowTests.source("Shared/AlarmGarageRowView.swift")
+        #expect(garage.contains("label(progress.action.keyWord)"))
+        #expect(garage.contains("garage.held?.key == .tryAgain ? widgetTryAgain : action.label"))
+    }
+
     // MARK: Lock
 
     @Test("Lock: the key reads Locking…; the rail names the door, then waits")
@@ -169,7 +202,7 @@ struct GarageLockProgressDisplayTests {
         #expect(named.alarmKeyTitle(for: "lock") == "Locking…")
         #expect(named.commandFeedback == "Locking front door…")
         #expect(try card(store, at: 5).commandFeedback == "Waiting for the lock…")
-        #expect(try card(store, at: 12).commandFeedback == "Waiting for the lock…")
+        #expect(try card(store, at: 12).railDetailSpoken == "Waiting for the lock… more than 10 seconds")
         let late = try card(store, at: 30)
         #expect(late.lockProgress == nil)
         #expect(late.lockHeld?.forms == ["No answer from the lock · Check again", "No answer from the lock", "No answer"])
