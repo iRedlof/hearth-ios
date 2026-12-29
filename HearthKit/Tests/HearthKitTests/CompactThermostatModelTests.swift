@@ -64,11 +64,11 @@ struct CompactThermostatModelTests {
         #expect(bar.value == "68–74°")
         #expect(bar.lowerAction == "rangeDown")
         #expect(bar.raiseAction == "rangeUp")
-        #expect(m.status == CompactStatus(glyph: "arrow.triangle.2.circlepath", word: "Auto · Idle", tone: .violet))
+        #expect(m.status == CompactStatus(glyph: "a.circle", word: "Auto · Idle", tone: .violet))
         #expect(m.modes.map(\.hvacMode) == ["heat", "cool", "heat_cool", "off"])
         #expect(m.modes.map(\.lit) == [false, false, true, false])
         #expect(m.modes[2].label == "Auto")
-        #expect(m.modes[2].glyph == "arrow.triangle.2.circlepath")
+        #expect(m.modes[2].glyph == "a.circle")
     }
 
     @Test("Auto on the small card lights no key")
@@ -222,11 +222,11 @@ struct CompactThermostatModelTests {
     @Test("Auto says what it is doing, with the Auto glyph and violet (P4, P6)")
     func autoHeatingStatus() {
         let heating = Self.model(Self.snapshot(Self.state("heat_cool", action: "heating", low: 68, high: 74)))
-        #expect(heating.status == CompactStatus(glyph: "arrow.triangle.2.circlepath", word: "Auto · Heating", tone: .violet))
+        #expect(heating.status == CompactStatus(glyph: "a.circle", word: "Auto · Heating", tone: .violet))
         let cooling = Self.model(Self.snapshot(Self.state("heat_cool", action: "cooling", low: 68, high: 74)))
         #expect(cooling.status.word == "Auto · Cooling")
         let haAuto = Self.model(Self.snapshot(Self.state("auto", action: "heating", low: 68, high: 74)))
-        #expect(haAuto.status == CompactStatus(glyph: "arrow.triangle.2.circlepath", word: "Auto · Heating", tone: .violet))
+        #expect(haAuto.status == CompactStatus(glyph: "a.circle", word: "Auto · Heating", tone: .violet))
         let unreported = Self.model(Self.snapshot(Self.state("heat_cool", action: nil, low: 68, high: 74)))
         #expect(unreported.status.word == "Auto · Idle")
         #expect(Self.model(Self.heat).status.word == "Heating")
