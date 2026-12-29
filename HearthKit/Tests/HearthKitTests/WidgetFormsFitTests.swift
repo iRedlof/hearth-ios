@@ -62,14 +62,17 @@ struct WidgetFormsFitTests {
             let layout = alarmDoorRowsLayout(availableHeight: available, textScale: Double(scale))
             let inside = Double(beaconSplit(width: CGFloat(card.width)).panel) - 2 * AlarmDoorRowsMetrics.rowHorizontalPadding
                 - AlarmDoorRowsMetrics.contentSpacing
-            // Stop with its ring, and the words of a garage that can't stop.
-            let keys: [(word: String, ring: Double)] = [("Stop", layout.buttonTextSize + 5), ("Opening…", 0), ("Closing…", 0)]
-            for (word, ring) in keys {
+            // Stop, and the words of a garage that can't stop, each with its ring. Beside "Opening…" the line may need a little
+            // less than the last step: the view then draws it whole at the size that fits, never under 70 % here.
+            let ring = layout.buttonTextSize + 5
+            let keys: [(word: String, scales: [Double])] = [("Stop", widgetFormScales), ("Closing…", widgetFormScales),
+                                                            ("Opening…", widgetFormScales + [0.7])]
+            for (word, scales) in keys {
                 let text = Double(Self.width(word, size: CGFloat(layout.buttonTextSize), weight: 0.23))
                 let key = max(layout.buttonMinimumWidth, text + ring + 2 * AlarmDoorRowsMetrics.buttonHorizontalPadding)
                 let room = CGFloat(inside - key)
                 for action in [WidgetProgressAction.garageOpen, .garageClose] {
-                    let fitted = widgetFirstFitting(widgetFormCandidates(Self.numbered(action), wrapLines: 1), width: room) {
+                    let fitted = widgetFirstFitting(widgetFormCandidates(Self.numbered(action), wrapLines: 1, scales: scales), width: room) {
                         Self.width($0, size: CGFloat(layout.statusSize * $1), weight: 0.3)
                     }
                     #expect(fitted?.lines.first?.hasSuffix("… 50\u{00A0}s+") == true, "\(word) on \(screen) pt, text \(scale)")
