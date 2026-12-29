@@ -40,10 +40,11 @@ struct LightsTileFitTests {
             let room = body.cell.width - 2 * rig.metrics.tilePadding + 0.01, isRoom = tile.opens != nil
             #expect(text.name.text.filter { !$0.isWhitespace } == tile.name.filter { !$0.isWhitespace } || tile.kind == .offline && text.name.text.isEmpty,
                     "\(tile.name) at \(rig)")
-            // Before the phone's text size; only a lone cell at the largest one may count that in.
-            let grown: CGFloat = body.cell.width > rig.area.width * 0.8 && rig.type == .ax5 ? rig.type.rawValue : 1
-            #expect(text.name.scale * 12 * grown >= 9, "\(tile.name) at \(rig)")
-            #expect(text.reading.scale * 11 * grown >= 9 || isRoom && text.reading.scale * rig.type.rawValue >= 1, "\(tile.name) at \(rig)")
+            // Before the phone's text size grows it. A lone cell at the very large ones may go lower, and so may a room's count
+            // at any, but as drawn never under the plain text size.
+            let isLone = body.cell.width > rig.area.width * 0.8 && rig.type.rawValue >= PlanType.ax3.rawValue
+            #expect(text.name.scale * 12 >= 9 || isLone && text.name.scale * rig.type.rawValue >= 1, "\(tile.name) at \(rig)")
+            #expect(text.reading.scale * 11 >= 9 || (isLone || isRoom) && text.reading.scale * rig.type.rawValue >= 1, "\(tile.name) at \(rig)")
             #expect(text.height <= body.cell.height + 0.01, "\(tile.name): \(text.reading.text) at \(rig)")
             for line in text.name.text.split(separator: "\n") {
                 #expect(rig.measure.width(String(line), .name, scale: text.name.scale) <= room, "\(line) at \(rig)")

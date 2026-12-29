@@ -485,7 +485,10 @@ struct LightsOrderHoldTests {
             .deletingLastPathComponent().deletingLastPathComponent()
         func source(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
         let intent = try source("Shared/LightToggleIntent.swift")
-        let held = try #require(intent.range(of: "if let refusal = LightsPageStore.refusal(id, drawn: drawn, now: .now) {"))
+        let held = try #require(intent.range(of: "if let refusal = whyNotSent(now: .now) {"))
+        // A page's tile asks the page's record, a room's tile the room's.
+        #expect(intent.contains("control.isEmpty ? LightsPageStore.refusal(id, drawn: drawn, now: now)"
+            + " : LightsRecords.refusal(id, turnOn: turnOn, control: control, now: now)"))
         // A tap test can tell the two refusals apart by these words.
         let store = try source("Shared/LightsPageStore.swift")
         #expect(intent.contains("\"light tap sends nothing: \\(refusal, privacy: .public)\""))
