@@ -50,11 +50,11 @@ enum TileParityInputs {
     /// Lights fixtures: three on (warm), all off (calm), ten on ("+6 more"), long names, not set
     /// up, and unreachable with the ready lights kept as last known.
     static let lightStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many41", "many112"]
-    /// The memory guard's houses (`ParityBudgetScreen`): as many lights as a real home, with
-    /// names of real lengths, half of them on.
+    /// The memory guard's houses (`ParityBudgetScreen`): a full house of lights, with
+    /// names of usual lengths, half of them on.
     private static func manyLightNames(_ count: Int) -> [String] {
-        let rooms = ["Guest Bathroom", "Hallway", "Kitchen", "Living Area", "Nursery", "Upstair", "Decoration",
-                     "Desk", "Garage Hub LittleCe", "Pantry", "Closet", "Dining Table", "Front Porch", "Primary Bedroom"]
+        let rooms = ["Upper Corridor", "Library", "Veranda", "Winter Room", "Gallery", "Balcony", "Greenhouse",
+                     "Loft", "Garden Shed Storage", "Studio", "Alcove", "Reading Nook", "Back Stairs", "Breakfast Table"]
         return (0..<count).map { "\(rooms[$0 % rooms.count]) Lights \($0 / rooms.count + 1)" }
     }
     private static let unreachable = "Can't reach Home Assistant"

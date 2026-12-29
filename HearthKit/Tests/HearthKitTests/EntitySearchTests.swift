@@ -4,9 +4,9 @@ import Testing
 @Suite("Entity search")
 struct EntitySearchTests {
     private let entities = [
-        HaEntity(id: "light.bedroom_light", name: "Bedroom Light"),
-        HaEntity(id: "light.closet_light", name: "Closet Light"),
-        HaEntity(id: "light.deck_cam_light", name: "Deck Cam Light"),
+        HaEntity(id: "light.library_light", name: "Library Light"),
+        HaEntity(id: "light.alcove_light", name: "Alcove Light"),
+        HaEntity(id: "light.corridor_light", name: "Corridor Light"),
         HaEntity(id: "script.all_fans_turn_off", name: "[All Fans]: Turn Off"),
         HaEntity(id: "binary_sensor.ac_on_2", name: "AC On"),
         HaEntity(id: "cover.garage", name: "Garáge Door"),
@@ -22,8 +22,8 @@ struct EntitySearchTests {
 
     @Test("Matches the name, ignoring case")
     func name() {
-        #expect(ids("bed") == ["light.bedroom_light"])
-        #expect(ids("LIGHT") == ["light.bedroom_light", "light.closet_light", "light.deck_cam_light"])
+        #expect(ids("lib") == ["light.library_light"])
+        #expect(ids("LIGHT") == ["light.library_light", "light.alcove_light", "light.corridor_light"])
     }
 
     @Test("Matches the entity id as well")
@@ -34,9 +34,9 @@ struct EntitySearchTests {
 
     @Test("Every word must match, in any order, across name and id")
     func words() {
-        #expect(ids("light deck") == ["light.deck_cam_light"])
+        #expect(ids("light corridor") == ["light.corridor_light"])
         #expect(ids("off fans") == ["script.all_fans_turn_off"])
-        #expect(ids("deck fans").isEmpty)
+        #expect(ids("corridor fans").isEmpty)
     }
 
     @Test("Accents do not matter")
