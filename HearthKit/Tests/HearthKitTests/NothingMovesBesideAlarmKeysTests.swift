@@ -49,20 +49,30 @@ struct NothingMovesBesideAlarmKeysTests {
         #expect(overlays.isEmpty)
     }
 
-    /// The word of a garage that can't stop is a label, no control: it says it in words only.
-    @Test("Only a real key asks for the ring: Stop, and the front door's while its step runs")
+    @Test("Only a real key asks for the ring: Stop, and a door's while its step runs")
     func ringOnlyInKeys() throws {
         let alarm = ["AlarmBeaconView", "AlarmCompactDoorRow", "AlarmGarageRowView", "AlarmHouseRail"]
         let drawing = try alarm.filter { name in try Self.code("Shared/\(name).swift").contains { $0.contains("WidgetProgressRing(") } }
         #expect(drawing == ["AlarmBeaconView", "AlarmCompactDoorRow"])
         let garage = try Self.code("Shared/AlarmGarageRowView.swift")
         let asks = garage.indices.filter { garage[$0].contains("progress") && garage[$0].contains("ring") }
-        #expect(asks.count == 1)
-        let ask = try #require(asks.first)
+        #expect(asks.count == 2)
+        let ask = try #require(asks.last)
         #expect(garage[ask].contains("label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)"))
         // Inside the button's own label: no other branch begins between the two.
         let key = try #require(garage[..<ask].lastIndex { $0.contains("Button(intent: DoorActionIntent(") })
         #expect(!garage[key..<ask].contains { $0.contains("} else") })
+    }
+
+    @Test("A garage that can't be stopped has its running word and ring in a key that does nothing")
+    func garageStepKey() throws {
+        let row = try Self.code("Shared/AlarmGarageRowView.swift").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let begin = try #require(row.firstIndex(of: "} else if let progress = garage.progress, garage.action == nil {"))
+        #expect(row[(begin + 1)...].prefix(5) == ["Button(intent: WidgetBlankTapIntent()) {",
+                                                  "label(progress.action.keyWord, ring: progress.ring)",
+                                                  "}.buttonStyle(.plain)", ".accessibilityRemoveTraits(.isButton)",
+                                                  "} else if let action = garage.action {"])
+        #expect(row.filter { $0.contains("WidgetBlankTapIntent") }.count == 1)
     }
 
     @Test("\"Locking…\" and \"Unlocking…\" with their ring lie in a key that does nothing, only while the step runs")
@@ -75,7 +85,7 @@ struct NothingMovesBesideAlarmKeysTests {
                                                    "doorLabel(progress.action.keyWord, size: size, ring: progress.ring)",
                                                    "}.buttonStyle(.plain)", ".accessibilityRemoveTraits(.isButton)",
                                                    "} else if let held = snap.lockHeld, held.key != .rowAction {"])
-        // No other label of the card asks for it, and nowhere else does a key do nothing.
+        // No other label of the card asks for it, and no other key of it does nothing.
         #expect(card.filter { $0.contains("progress.ring") }.count == 1)
         #expect(card.filter { $0.contains("WidgetBlankTapIntent") }.count == 1)
     }

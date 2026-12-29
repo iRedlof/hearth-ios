@@ -187,7 +187,7 @@ struct GarageLockProgressDisplayTests {
         #expect(row.contains(".frame(height: layout.statusSize * AlarmDoorRowsMetrics.lineHeightFactor)\n        } else {"))
         #expect(row.contains(".frame(height: layout.rowHeight)") && row.contains(".fixedSize(horizontal: true, vertical: false)"))
         let garage = try CpWidgetRefreshArrowTests.source("Shared/AlarmGarageRowView.swift")
-        #expect(garage.contains("label(progress.action.keyWord)"))
+        #expect(garage.contains("label(progress.action.keyWord, ring: progress.ring)"))
         #expect(garage.contains("garage.held?.key == .tryAgain ? widgetTryAgain : action.label"))
     }
 

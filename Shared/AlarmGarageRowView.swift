@@ -69,8 +69,12 @@ struct AlarmGarageRowView: View {
                 label(checkAgainWord)
             }
         } else if let progress = garage.progress, garage.action == nil {
-            // Its own step runs on a garage without Stop: the running word, not a control, so without a ring (QA-370).
-            label(progress.action.keyWord)
+            // Its own step runs on a garage without Stop: the running word with its ring, no command, in a key that does nothing
+            // (as the front door's in `AlarmBeaconView`). VoiceOver reads it as a word, not as a key to press.
+            Button(intent: WidgetBlankTapIntent()) {
+                label(progress.action.keyWord, ring: progress.ring)
+            }.buttonStyle(.plain)
+                .accessibilityRemoveTraits(.isButton)
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
                 // Close secures the house: it runs in place.

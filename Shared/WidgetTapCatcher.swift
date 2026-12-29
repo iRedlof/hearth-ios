@@ -4,8 +4,8 @@ import os
 
 /// A tap on a widget that lands on no key and no link. iOS would open Hearth on it, so it lands on a control under the card
 /// instead, and nothing happens (QA-94). A plain `AppIntent`: it runs in the widget extension and never opens the app. iOS
-/// asks for the widget's timeline after it, as after every intent: an ordinary reading, never a command. The front door's
-/// "Locking…" carries it too.
+/// asks for the widget's timeline after it, as after every intent: an ordinary reading, never a command. The Alarm
+/// card's "Locking…" and the like carry it too.
 struct WidgetBlankTapIntent: AppIntent {
     static var title: LocalizedStringResource { "Hearth widget" }
     static var isDiscoverable: Bool { false }
