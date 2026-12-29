@@ -237,7 +237,12 @@ extension AlarmSnapshot {
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
     /// else the failure in full or the alarm's own line.
     public var railDetailSpoken: String {
-        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+        houseSpokenLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+    }
+
+    /// `houseDetailLines` as VoiceOver says them: the open doors in full words (`AlarmHouseTable.openSpoken`).
+    private var houseSpokenLines: [String]? {
+        houseDetailLines?.map { $0 == house?.openDoorsLine ? house?.openSpoken ?? $0 : $0 }
     }
 
     private var houseDetailLines: [String]? {

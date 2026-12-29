@@ -122,7 +122,7 @@ struct AlarmHouseRail: View {
         if !shown.isEmpty {
             VStack(alignment: detailAlignment, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, line in
-                    BeaconRailDetailLine(line: line, wrapLines: house == nil ? fit.detailLines - shown.count + 1 : 1,
+                    BeaconRailDetailLine(line: line, wrapLines: wrapLines(line, fit: fit, shown: shown.count),
                                          ink: ink, emphasized: detailEmphasized, shrinksBeforeWrapping: true,
                                          alignment: detailTrailing ? .trailing : .leading,
                                          highlight: index == 0 ? detailHighlight : nil,
@@ -132,8 +132,14 @@ struct AlarmHouseRail: View {
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
             .padding(.top, PanelMetrics.railDetailGap)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(([detailAccessibilityLabel] + extra).joined(separator: ", "))
+            .accessibilityLabel(([detailAccessibilityLabel] + extra.map { house?.openSpoken ?? $0 }).joined(separator: ", "))
         }
+    }
+
+    /// Beside a table a line keeps to one, except "1 open, 1 was open" where it stands in for the table: two facts, two lines.
+    private func wrapLines(_ line: String, fit: AlarmHouseRailFit, shown: Int) -> Int {
+        guard house != nil else { return fit.detailLines - shown + 1 }
+        return fit.rowHeight == nil && line == house?.openLine && house?.openSpoken != nil ? 2 : 1
     }
 
     /// Every row in one type: the fit's, or a smaller one where a name and its state would not
@@ -143,7 +149,7 @@ struct AlarmHouseRail: View {
             ForEach(fit.rowType.andSmaller, id: \.self) { type in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(house.rows.enumerated()), id: \.offset) { _, row in
-                        AlarmHouseRowView(row: row, dimmed: house.stale, ink: ink, detailOpacity: detailOpacity, font: type.font,
+                        AlarmHouseRowView(row: row, ink: ink, detailOpacity: detailOpacity, font: type.font,
                                           height: fit.rowHeight ?? 0)
                     }
                 }
@@ -155,10 +161,10 @@ struct AlarmHouseRail: View {
 }
 
 /// One door of the table: its name in the rail's quieter ink, its state in bold at the right.
-/// An open door's state is heavier and underlined; last-known rows dim with their names.
+/// An open door's state is heavier and underlined. A last-known state says so ("Was shut") and is one
+/// step lighter; an open one keeps the full ink and its line, so it never looks less than a shut door.
 private struct AlarmHouseRowView: View {
     let row: AlarmHouseRow
-    let dimmed: Bool
     let ink: Color
     let detailOpacity: Double
     let font: HearthFont
@@ -171,15 +177,20 @@ private struct AlarmHouseRowView: View {
                 .foregroundStyle(ink.opacity(detailOpacity))
                 .lineLimit(1).minimumScaleFactor(Self.shrink)
             Spacer(minLength: 0)
-            Text(row.value).font(font.font(scale: textScale).weight(row.open ? .heavy : .bold))
+            Text(row.value).font(font.font(scale: textScale).weight(valueWeight))
                 .underline(row.open)
-                .foregroundStyle(dimmed ? ink.opacity(detailOpacity) : ink)
+                .foregroundStyle(row.old && !row.open ? ink.opacity(detailOpacity) : ink)
                 .lineLimit(1).minimumScaleFactor(Self.shrink)
                 .layoutPriority(1)
         }
         .frame(height: height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.spoken + (dimmed ? ", last known" : ""))
+        .accessibilityLabel(row.spoken)
+    }
+
+    private var valueWeight: Font.Weight {
+        if row.open { return row.old ? .bold : .heavy }
+        return row.old ? .regular : .bold
     }
 
     private static let shrink: CGFloat = 0.8
