@@ -23,6 +23,8 @@ final class GoodnightTestHouse: @unchecked Sendable {
     private var closes: [String] = []
     /// Entities whose reading is never answered.
     private let silent: Set<String>
+    /// Entities whose reading is answered only after so many real seconds.
+    private let answersAfter: [String: TimeInterval]
     /// Goodnight's two clocks, standing still, for tests of what it sends in time: how busy the Mac is decides nothing then.
     /// What it does when time runs out is in `GoodnightGarageReadTests`.
     static let stoppedClock: @Sendable () -> (Date, ContinuousClock.Instant) = {
@@ -39,8 +41,8 @@ final class GoodnightTestHouse: @unchecked Sendable {
     /// `features`: the panel's `supported_features` (1 Home, 2 Away, 4 Night); nil: it reports none.
     init(door: String? = "unlocked", panel: String = "disarmed", features: Int? = 7, refused: Set<String> = [],
          armsTo: String? = nil, lost: Set<String> = [], garages: [String: [String]] = [:],
-         silent: Set<String> = []) {
-        self.silent = silent; self.lost = lost; self.garages = garages
+         silent: Set<String> = [], answersAfter: [String: TimeInterval] = [:]) {
+        self.silent = silent; self.answersAfter = answersAfter; self.lost = lost; self.garages = garages
         self.door = door; self.panel = panel; self.features = features; self.refused = refused; self.armsTo = armsTo
     }
 
@@ -57,6 +59,7 @@ final class GoodnightTestHouse: @unchecked Sendable {
         HaClient(config, tokenProvider: { beforeRequest(); return "inert" }, transport: { request in
             let url = request.url!
             if self.silent.contains(url.lastPathComponent) { try await Task.sleep(for: .seconds(60)) }
+            if let seconds = self.answersAfter[url.lastPathComponent] { try await Task.sleep(for: .seconds(seconds)) }
             let (code, body) = self.lock.withLock { self.answer(url.path, request.httpBody) }
             return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!)
         })

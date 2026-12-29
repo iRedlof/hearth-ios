@@ -124,6 +124,21 @@ struct GoodnightGarageReadTests {
         #expect(result.closing == "Couldn't check One. Look at it. Couldn't check Two. Look at it. cover.three name is open, and Hearth didn't close it.")
     }
 
+    /// The app's own limit of 5 s, in real seconds: the step's 10 s alone would still take this answer. The front door
+    /// refuses, so no later look follows.
+    @Test("A garage that answers only after 8 s isn't waited for: unread, and no Close")
+    func readLimit() async {
+        let house = GoodnightTestHouse(refused: ["lock/lock"], garages: [Self.garage: ["open"]], answersAfter: [Self.garage: 8])
+        let config = HaConfig(baseUrl: "https://home.invalid", token: "inert", entityId: "alarm_control_panel.test",
+                              lockId: "lock.test_door", garageId: Self.garage)
+        let result = await GoodnightRuntime.run(
+            config: GoodnightConfig(enabled: true, armMode: .night), haConfig: config, now: Date(),
+            injectedFetchState: { _ in ([], true) }, injectedRecord: { _ in },
+            client: house.client(config), store: house.store, wait: {}, clock: GoodnightTestHouse.stoppedClock)
+        #expect(house.closed.isEmpty)
+        #expect(result.garages.map(\.end) == [.unread])
+    }
+
     @Test("A clock moved back: none", arguments: [(-2.0, 0.0), (0, 15.5), (15.5, 0)])
     func clocks(wall: Double, steady: Double) async {
         let clocks = Clocks(), house = GoodnightTestHouse(garages: [Self.garage: ["open"]])
