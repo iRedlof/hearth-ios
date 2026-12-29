@@ -23,8 +23,8 @@ struct AlarmHouseTests {
     private static let lockJSON = #"{"entity_id":"lock.front","state":"locked","attributes":{"friendly_name":"Front Door"}}"#
     private static let garageJSON = #"{"entity_id":"cover.garage","state":"closed","attributes":{"friendly_name":"Garage","device_class":"garage","supported_features":11}}"#
 
-    private static func reading(_ id: String, _ json: String) -> HaStateReading {
-        HaStateReading(entityID: id, json: json, checkedAt: checked)
+    private static func reading(_ id: String, _ json: String, at: Date = checked) -> HaStateReading {
+        HaStateReading(entityID: id, json: json, checkedAt: at)
     }
     private static func config(doors: [String], garage: String? = garageID) -> HaConfig {
         let json = String(data: try! JSONEncoder().encode(doors), encoding: .utf8)!
@@ -180,12 +180,13 @@ struct AlarmHouseTests {
 
     /// The panel in `state`, changed 70 minutes ago (8:36 AM), with Main shut and the deck
     /// opened `deckMinutesAgo` minutes ago (nil: shut).
+    /// `fresh`: the panel changed 10 seconds ago and was read just now.
     private static func causeSnapshot(_ state: String, deckMinutesAgo: Int?, pantryOpen: Bool = false,
-                                      operation: AlarmOperation? = nil) -> AlarmSnapshot {
-        let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(-70 * 60))
+                                      operation: AlarmOperation? = nil, fresh: Bool = false) -> AlarmSnapshot {
+        let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(fresh ? -10 : -70 * 60))
         let panel = #"{"entity_id":"alarm_control_panel.home","state":"\#(state)","last_changed":"\#(changed)","#
             + #""attributes":{"friendly_name":"Home Alarm","supported_features":3}}"#
-        var readings = [panelID: reading(panelID, panel), lockID: reading(lockID, lockJSON), garageID: reading(garageID, garageJSON),
+        var readings = [panelID: reading(panelID, panel, at: fresh ? now : checked), lockID: reading(lockID, lockJSON), garageID: reading(garageID, garageJSON),
                         main: reading(main, sensorJSON(main, "Main Door", "off")),
                         deck: reading(deck, sensorJSON(deck, "Deck Door", deckMinutesAgo == nil ? "off" : "on",
                                                        minutesAgo: deckMinutesAgo ?? 70))]
@@ -255,10 +256,15 @@ struct AlarmHouseTests {
         #expect(pending.stateWord == "Entry delay")
         #expect(pending.railDetail == "")
         #expect(pending.railDetailSpoken == "Entry delay")
-        var arming = Self.causeSnapshot("arming", deckMinutesAgo: nil)
+        var arming = Self.causeSnapshot("arming", deckMinutesAgo: nil, fresh: true)
         arming.house = nil
         #expect(arming.stateWord == "Arming…")
         #expect(arming.railDetail == "Exit delay")
+        // Changed 70 minutes ago and read 5 minutes ago, it says so instead.
+        var old = Self.causeSnapshot("arming", deckMinutesAgo: nil)
+        old.house = nil
+        #expect(old.stateWord == "Was arming")
+        #expect(old.railDetail == "Not checked recently")
         #expect(alarmRailDroppingAnswer("Arming", answer: "arming…") == "")
         #expect(alarmRailDroppingAnswer("Can't reach home\nArmed home", answer: "Armed home") == "Can't reach home")
     }
