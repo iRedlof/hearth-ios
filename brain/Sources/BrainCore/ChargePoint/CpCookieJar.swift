@@ -56,6 +56,12 @@ public struct CpCookieJar: Sendable, Codable, Equatable {
         return jar
     }
 
+    /// The value the reply leaves the kept cookie `name` with, as `absorb` reads it (the last one
+    /// set; empty: removed); nil when the reply does not set it.
+    static func lastSet(_ name: String, by r: HTTPURLResponse) -> String? {
+        setCookieValues(r).flatMap { keptCookies(in: $0) }.last { $0.name == name }?.value
+    }
+
     private static func setCookieValues(_ r: HTTPURLResponse) -> [String] {
         r.allHeaderFields.compactMap { key, value in
             guard let name = key as? String, name.lowercased() == "set-cookie" else { return nil }

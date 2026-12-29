@@ -23,7 +23,8 @@ final class GateAdmission: @unchecked Sendable {
 /// included), so the sign-in, every read, every action and the public map are all logged.
 ///
 /// Only the host name and a fixed call name are kept: never the path (a snooze detail's path
-/// holds the offer's token), the query, a header, a cookie or the body.
+/// holds the offer's token), the query, a header, a cookie or the body. A portal or account call
+/// also says, in fixed words, whether its reply changed the session cookie (`SessionCookieNote`).
 enum CpCallJournal {
     static func wrapping(_ base: @escaping CpClient.Transport, journal: EventJournal,
                          clock: any BrainClock) -> CpClient.Transport {
@@ -38,6 +39,7 @@ enum CpCallJournal {
                     .with {
                         $0.outcome = outcome
                         $0.http = reply.1.statusCode
+                        $0.note = SessionCookieNote.text(request: request, response: reply.1)
                     })
                 return reply
             } catch {
