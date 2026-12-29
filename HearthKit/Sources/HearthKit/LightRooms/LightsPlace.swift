@@ -24,12 +24,14 @@ public struct LightsPlace: Codable, Equatable, Sendable {
     public let tapped: String?
     /// When each light was last switched, for `lightsDoubleTapLimit`. Older ones are left out.
     public let switched: [String: Date]
+    /// When the tap that opened this room came, for `lightsJustOpenedLimit`. Nil after any other tap.
+    public let openedAt: Date?
 
     public init(view: View, page: Int, roomsPage: Int, roomOrder: [LightRoomID], roomRows: [String] = [], touchedAt: Date,
-                wasHeld: Bool = false, tapped: String? = nil, switched: [String: Date] = [:]) {
+                wasHeld: Bool = false, tapped: String? = nil, switched: [String: Date] = [:], openedAt: Date? = nil) {
         self.view = view; self.page = page; self.roomsPage = roomsPage
         self.roomOrder = roomOrder; self.roomRows = roomRows; self.touchedAt = touchedAt
-        self.wasHeld = wasHeld; self.tapped = tapped; self.switched = switched
+        self.wasHeld = wasHeld; self.tapped = tapped; self.switched = switched; self.openedAt = openedAt
     }
 
     /// False once it was let go. Meant for a resolved place.
@@ -38,6 +40,9 @@ public struct LightsPlace: Codable, Equatable, Sendable {
 
 /// How long after the last tap the widget keeps its view and its order, in seconds.
 public let lightsIdleReturn: TimeInterval = 120
+/// How long after its room was opened a light's tile takes no tap, in seconds: the second of two quick taps on a room's tile
+/// lands on the light that is drawn there now.
+let lightsJustOpenedLimit: TimeInterval = 1
 
 // MARK: - Taps
 
@@ -51,7 +56,7 @@ public enum LightsMove: Codable, Equatable, Sendable {
 public func lightsPlace(_ shown: LightsPlace, after move: LightsMove, now: Date) -> LightsPlace {
     switch move {
     case .open(let view):
-        shown.moved(to: view, page: 0, roomsPage: shown.view == .rooms ? shown.page : shown.roomsPage, at: now)
+        shown.moved(to: view, page: 0, roomsPage: shown.view == .rooms ? shown.page : shown.roomsPage, at: now, opens: true)
     case .back:
         shown.moved(to: .rooms, page: shown.roomsPage, roomsPage: shown.roomsPage, at: now)
     case .page(let page):
@@ -63,6 +68,8 @@ public func lightsPlace(_ shown: LightsPlace, after move: LightsMove, now: Date)
 public enum LightsTapRefusal: String, Equatable, Sendable {
     /// Too soon after the same light's last command (`lightsDoubleTapLimit`).
     case doubleTap = "a double tap"
+    /// Its room was opened by a tap just before (`lightsJustOpenedLimit`).
+    case justOpened = "its room was opened just now"
     /// Another light may be where the finger expects a different one.
     case otherLight = "another light was there"
 }
@@ -74,6 +81,7 @@ public enum LightsTapRefusal: String, Equatable, Sendable {
 public func lightsTapRefusal(_ shown: LightsPlace, id: String, stored: LightsPlace?, now: Date) -> LightsTapRefusal? {
     guard shown.roomRows.contains(id) else { return .otherLight }
     guard let stored else { return nil }
+    if let opened = stored.openedAt, (0..<lightsJustOpenedLimit).contains(now.timeIntervalSince(opened)) { return .justOpened }
     if stored.justSwitched(at: now)[id] != nil { return .doubleTap }
     guard (0..<lightsOtherLightLimit).contains(now.timeIntervalSince(stored.touchedAt)), let tapped = stored.tapped, tapped != id,
           stored.view == shown.view else { return nil }
@@ -104,7 +112,7 @@ public func resolvedLightsPlace(_ stored: LightsPlace?, rooms: [LightRoom], now:
     let page = view == stored.view ? stored.page : view == .rooms ? stored.roomsPage : 0
     return LightsPlace(view: view, page: max(page, 0), roomsPage: stored.roomsPage, roomOrder: heldOrder(stored.roomOrder, sorted: sorted),
                        roomRows: roomRows(rooms, view: view, held: view == stored.view ? stored.roomRows : []),
-                       touchedAt: stored.touchedAt, wasHeld: stored.wasHeld, tapped: stored.tapped, switched: stored.switched)
+                       touchedAt: stored.touchedAt, wasHeld: stored.wasHeld, tapped: stored.tapped, switched: stored.switched, openedAt: stored.openedAt)
 }
 
 /// `rooms` in the place's order.
@@ -153,14 +161,14 @@ public extension LightsPlace {
     /// What a room's tile carries: the lights of the room it opens, so they are held from its first drawing.
     func opening(_ room: LightRoom) -> LightsPlace {
         LightsPlace(view: view, page: page, roomsPage: roomsPage, roomOrder: roomOrder, roomRows: room.lights.map(\.id), touchedAt: touchedAt,
-                    wasHeld: wasHeld, tapped: tapped, switched: switched)
+                    wasHeld: wasHeld, tapped: tapped, switched: switched, openedAt: openedAt)
     }
 }
 
 extension LightsPlace {
     func onPage(_ page: Int) -> LightsPlace {
         LightsPlace(view: view, page: page, roomsPage: roomsPage, roomOrder: roomOrder, roomRows: roomRows, touchedAt: touchedAt,
-                    wasHeld: wasHeld, tapped: tapped, switched: switched)
+                    wasHeld: wasHeld, tapped: tapped, switched: switched, openedAt: openedAt)
     }
 
     /// The stored place with the lines `drawn`, resolved from it, added: a light that joined keeps its cell in every later
@@ -169,7 +177,7 @@ extension LightsPlace {
         guard drawn.view == view else { return self }
         return LightsPlace(view: view, page: page, roomsPage: roomsPage, roomOrder: roomOrder,
                            roomRows: roomRows + drawn.roomRows.filter { !roomRows.contains($0) }, touchedAt: touchedAt,
-                           wasHeld: wasHeld, tapped: tapped, switched: switched)
+                           wasHeld: wasHeld, tapped: tapped, switched: switched, openedAt: openedAt)
     }
 
     /// The lights a tap at `now` is too soon for. None whose tap is dated after `now` (the clock moved back).
@@ -177,8 +185,8 @@ extension LightsPlace {
         switched.filter { (0..<lightsDoubleTapLimit).contains(now.timeIntervalSince($0.value)) }
     }
 
-    fileprivate func moved(to view: View, page: Int, roomsPage: Int, at now: Date) -> LightsPlace {
+    fileprivate func moved(to view: View, page: Int, roomsPage: Int, at now: Date, opens: Bool = false) -> LightsPlace {
         LightsPlace(view: view, page: page, roomsPage: roomsPage, roomOrder: roomOrder, roomRows: view == .rooms ? [] : roomRows,
-                    touchedAt: now, wasHeld: isHeld, switched: switched)
+                    touchedAt: now, wasHeld: isHeld, switched: switched, openedAt: opens ? now : nil)
     }
 }

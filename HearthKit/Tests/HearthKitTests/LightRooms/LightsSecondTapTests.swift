@@ -63,6 +63,33 @@ struct LightsSecondTapTests {
     @Test("A light its drawing doesn't list sends nothing")
     func unknownLight() { #expect(refusal(den, "light.k", after: nil, at: 5) == .otherLight) }
 
+    @Test("Two quick taps on a room's tile open it and switch nothing; from 1 s on a light's tap is meant", arguments: [false, true])
+    func roomTileTwice(redrawn: Bool) throws {
+        let record = LightsPlaceRecord(lightsDirectory: emptyLightsDirectory())
+        let homes = lightRooms([roomLight("a"), roomLight("b"), roomLight("k", area: "Kitchen")], hidden: [])
+        let open = LightsControl(place: openPlace(.rooms, rows: ["light.a", "light.b"]), move: .open(.room(denRoom)))
+        try record.moved(open, now: roomsAt(10))
+        // The room's first drawing, or one more after it.
+        let first = record.toDraw(rooms: homes, clock: { roomsAt(10.3) })
+        let shown = LightsControl(place: redrawn ? record.toDraw(rooms: homes, clock: { roomsAt(10.6) }) : first)
+        let before = try record.load()
+        #expect(try record.switched("light.a", shown, now: roomsAt(10.9)) == .justOpened)
+        #expect(try record.load() == before)
+        #expect(try record.switched("light.a", shown, now: roomsAt(11.1)) == nil)
+        // That tap was sent: the next light may follow at once.
+        #expect(try record.switched("light.b", shown, now: roomsAt(11.2)) == nil)
+    }
+
+    @Test("A room opened long ago, a page key and Back leave a light's tap alone, and so does a clock set back")
+    func openedBefore() {
+        let opened = lightsPlace(openPlace(.rooms, rows: ["light.a", "light.b"]), after: .open(.room(denRoom)), now: roomsAt(10))
+        #expect(refusal(den, "light.a", after: opened, at: 10) == .justOpened && refusal(den, "light.a", after: opened, at: 11) == nil)
+        #expect(refusal(den, "light.a", after: opened, at: 100) == nil && refusal(den, "light.a", after: opened, at: 9) == nil)
+        for move in [LightsMove.page(1), .back] {
+            #expect(refusal(den, "light.a", after: lightsPlace(opened, after: move, now: roomsAt(10.2)), at: 10.4) == nil)
+        }
+    }
+
     @Test("In the record: a refused tap stores nothing, a sent one holds its view")
     func stored() throws {
         let record = LightsPlaceRecord(lightsDirectory: emptyLightsDirectory()), control = LightsControl(place: den)

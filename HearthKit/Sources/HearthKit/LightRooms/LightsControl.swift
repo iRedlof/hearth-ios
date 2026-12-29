@@ -73,6 +73,6 @@ private extension LightsPlace {
     /// The drawing may be older than the last command: what was switched comes from the record.
     func switchedAsStored(_ stored: LightsPlace?) -> LightsPlace {
         LightsPlace(view: view, page: page, roomsPage: roomsPage, roomOrder: roomOrder, roomRows: roomRows, touchedAt: touchedAt,
-                    wasHeld: wasHeld, tapped: tapped, switched: stored?.justSwitched(at: touchedAt) ?? [:])
+                    wasHeld: wasHeld, tapped: tapped, switched: stored?.justSwitched(at: touchedAt) ?? [:], openedAt: openedAt)
     }
 }

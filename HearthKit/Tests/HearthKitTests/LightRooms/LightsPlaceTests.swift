@@ -73,7 +73,8 @@ struct LightsMoveTests {
     @Test("Opening a room remembers the rooms page; Back returns to it")
     func openAndBack() {
         let open = move(place(.rooms, page: 1), .open(.room(den)), at: 9)
-        #expect(open == LightsPlace(view: .room(den), page: 0, roomsPage: 1, roomOrder: [attic, den, kitchen], touchedAt: roomsAt(9), wasHeld: true))
+        #expect(open == LightsPlace(view: .room(den), page: 0, roomsPage: 1, roomOrder: [attic, den, kitchen], touchedAt: roomsAt(9), wasHeld: true,
+                                    openedAt: roomsAt(9)))
         let back = move(place(.room(den), page: 2, roomsPage: 1), .back, at: 9)
         #expect(back.view == .rooms && back.page == 1 && back.touchedAt == roomsAt(9))
     }

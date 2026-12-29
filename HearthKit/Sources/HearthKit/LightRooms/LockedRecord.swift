@@ -19,7 +19,7 @@ public struct LockedRecord<Value: Codable & Sendable>: Sendable {
 
     /// The value now; nil when there is none, or when what was saved is damaged. A file is replaced whole,
     /// so reading needs no lock. Throws when the file is there but can't be read: that says nothing about
-    /// its value, so nothing may be saved over it or sent for it.
+    /// its value, so nothing may be saved over it.
     public func load() throws -> Value? {
         let data: Data
         do { data = try Data(contentsOf: file) }
@@ -41,7 +41,7 @@ public struct LockedRecord<Value: Codable & Sendable>: Sendable {
     }
 
     /// Replaces the value with what `change` leaves in it; nil removes the record. When this throws,
-    /// nothing was saved, so nothing may be sent for it.
+    /// nothing was saved. What that means for a tap is its caller's to decide (a light's tap still sends: `LightsRecords.refusal`).
     @discardableResult
     public func update<Result>(_ change: (inout Value?) throws -> Result) throws -> Result {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
