@@ -4,8 +4,9 @@ import Foundation
 /// WidgetKit redraws nothing while an intent runs and budgets reloads, so the step's look changes
 /// as entries of one timeline: the line at 3 s and every 10 s, no answer at the deadline (drawn even if
 /// the extension's own wait was ended first), a duplicate tap's note going after 4 s, and a failed
-/// Unlock's Try again giving way to the row's own key when its window closes. Stop's ring
-/// moves by itself between entries.
+/// Unlock's Try again giving way to the row's own key when its window closes. A key's ring
+/// moves by itself between entries. The front door's card is also drawn again shortly after the tap and
+/// after the end, so it doesn't depend on the end of the key's action alone.
 public struct AlarmProgressTimeline: Equatable, Sendable {
     /// When the card is drawn again, after `now`, in order.
     public let redraws: [Date]
@@ -20,6 +21,18 @@ public struct AlarmProgressTimeline: Equatable, Sendable {
 func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
     let expected = progress.startedAt.addingTimeInterval(progress.action.timing.expected + 1)
     return now < expected ? expected : progress.deadline.addingTimeInterval(widgetStepExpiryGrace + 1)
+}
+
+/// The front door's step: its card is drawn once more a second after the tap, and three times after the step's end. They are
+/// entries of the timeline handed over anyway: no command, no reading and no reload of their own.
+let doorStepRunningRedraw: TimeInterval = 1
+let doorStepRedraws: [TimeInterval] = [1, 2, 4]
+
+/// The times after the step's end. None while a command runs, and none from an end more than a minute ahead (a clock set back).
+private func doorStepEndRedraws(_ context: HaStoreSnapshot, now: Date) -> [Date] {
+    guard context.alarmOperation?.pending != true, let ended = context.lockEndedAt,
+          ended.timeIntervalSince(now) <= 60 else { return [] }
+    return doorStepRedraws.map(ended.addingTimeInterval)
 }
 
 public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
@@ -40,6 +53,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
         if lock.pending {
             let progress = WidgetProgress(action: step, startedAt: lock.startedAt, name: "")
             dates += progress.redrawDates(now: now)
+            dates.append(lock.startedAt.addingTimeInterval(doorStepRunningRedraw))
             let lockReload = widgetStepReloadAt(progress, now: now)
             reload = min(reload ?? lockReload, lockReload)
         } else if lock.unlockRetryOpen(now: now), let ended = lock.endedAt {
@@ -50,6 +64,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
             dates.append(alive.addingTimeInterval(widgetSafetyRetryStaleAfter))
         }
     }
+    dates += doorStepEndRedraws(context, now: now)
     if let read = armNoticeReadAt(context.armNotices, now: now) { reload = min(reload ?? read, read) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()
     return AlarmProgressTimeline(redraws: redraws, reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })

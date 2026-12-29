@@ -74,6 +74,8 @@ public struct HaStoreSnapshot: Sendable {
     public let armNotices: [ArmNotice]
     /// When the last Arm or Disarm ended, however it ended: its card is drawn again for two minutes (`addingAlarmStep`).
     public let alarmEndedAt: Date?
+    /// When the front door's last step ended, however it ended: its card is drawn again a few times (`doorStepRedraws`).
+    public let lockEndedAt: Date?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -83,7 +85,7 @@ public struct HaStoreSnapshot: Sendable {
                 collectionCaches: [String: HaCollectionCache] = [:], doorOperation: DoorOperation? = nil,
                 doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil, armHold: KeyHold? = nil,
                 lockHold: KeyHold? = nil, garageHold: KeyHold? = nil,
-                armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil) {
+                armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil, lockEndedAt: Date? = nil) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
@@ -92,7 +94,7 @@ public struct HaStoreSnapshot: Sendable {
         self.doorActionRevision = doorActionRevision
         self.thermostatSelectionRevision = thermostatSelectionRevision
         self.armHold = armHold; self.lockHold = lockHold; self.garageHold = garageHold
-        self.armNotices = armNotices; self.alarmEndedAt = alarmEndedAt
+        self.armNotices = armNotices; self.alarmEndedAt = alarmEndedAt; self.lockEndedAt = lockEndedAt
     }
 }
 
@@ -147,6 +149,7 @@ public struct HaStateStore: Sendable {
         var garageHold: KeyHold?
         var armNotices: [ArmNotice] = []
         var alarmEndedAt: Date?
+        var lockEndedAt: Date?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -168,7 +171,7 @@ public struct HaStateStore: Sendable {
         }
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
-            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, lockHold, garageHold, armNotices, alarmEndedAt
+            case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, lockHold, garageHold, armNotices, alarmEndedAt, lockEndedAt
             case goodnightCloses
         }
         init(from decoder: Decoder) throws {
@@ -206,6 +209,7 @@ public struct HaStateStore: Sendable {
             // One this version can't read must not cost the home's whole record.
             armNotices = (try? values.decodeIfPresent([ArmNotice].self, forKey: .armNotices)) ?? []
             alarmEndedAt = try? values.decodeIfPresent(Date.self, forKey: .alarmEndedAt)
+            lockEndedAt = try? values.decodeIfPresent(Date.self, forKey: .lockEndedAt)
         }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
@@ -213,7 +217,8 @@ public struct HaStateStore: Sendable {
                 alarmRevision: alarmRevision, alarmOperation: alarmOperation, failures: failures,
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
-                lockHold: lockHold, garageHold: garageHold, armNotices: armNotices, alarmEndedAt: alarmEndedAt)
+                lockHold: lockHold, garageHold: garageHold, armNotices: armNotices, alarmEndedAt: alarmEndedAt,
+                lockEndedAt: lockEndedAt)
         }
         var holds: AlarmKeyHolds {
             get {
@@ -721,7 +726,8 @@ public struct HaStateStore: Sendable {
             var state = HaCommandState(scope: stored.scope, config: stored.config, readings: stored.readings,
                 failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
-                collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt, armHold: stored.armHold)
+                collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt,
+                lockEndedAt: stored.lockEndedAt, armHold: stored.armHold)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
@@ -729,6 +735,7 @@ public struct HaStateStore: Sendable {
                 stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
                 stored.collectionReads = state.collectionReads
                 stored.armNotices = state.armNotices; stored.alarmEndedAt = state.alarmEndedAt; stored.armHold = state.armHold
+                stored.lockEndedAt = state.lockEndedAt
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -900,11 +907,12 @@ public struct HaStateStore: Sendable {
     }
 
     public func finishAlarmOperation(expectedScope: String, operationID: String,
-                                     error: String?) throws -> HaStoreSnapshot? {
+                                     error: String?, now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             guard stored.scope == expectedScope, var operation = stored.alarmOperation,
                   operation.id == operationID, operation.pending else { return nil }
+            if operation.stepAction != nil { stored.lockEndedAt = now }
             if let error {
                 operation.error = error.isEmpty ? "Couldn't confirm · Refresh to check" : error
                 stored.alarmOperation = operation
@@ -928,6 +936,7 @@ public struct HaStateStore: Sendable {
                 operation.outcome = outcome
                 operation.endedAt = now
                 operation.error = widgetHeldLine(step, outcome).forms[0]
+                stored.lockEndedAt = now
                 stored.alarmOperation = operation
                 stored.alarmRevision = UUID().uuidString
                 try write(stored)

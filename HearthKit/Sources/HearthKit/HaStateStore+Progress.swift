@@ -13,6 +13,7 @@ struct HaCommandState {
     var collectionReads: [String: String]
     var armNotices: [ArmNotice]
     var alarmEndedAt: Date?
+    var lockEndedAt: Date?
     var armHold: KeyHold?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
@@ -202,6 +203,7 @@ extension HaStateStore {
             } else {
                 state.alarmOperation = nil
             }
+            state.lockEndedAt = now
             state.alarmRevision = UUID().uuidString
             return (true, true)
         })
@@ -218,6 +220,7 @@ extension HaStateStore {
                 operation.outcome = .noAnswer
                 operation.endedAt = now
                 operation.error = widgetHeldLine(step, .noAnswer).forms[0]
+                state.lockEndedAt = now
             }
             operation.recheckAt = now
             state.alarmOperation = operation
@@ -338,6 +341,7 @@ extension HaStateStore {
             state.keep(reading)
             if observed.state == (step == .lock ? "locked" : "unlocked") {
                 state.alarmOperation = nil
+                state.lockEndedAt = now
                 state.alarmRevision = UUID().uuidString
             } else if now >= operation.startedAt.addingTimeInterval(step.timing.deadline) {
                 let outcome = lockWindowOutcome(step, reading: reading, entityID: operation.entityID,
@@ -346,6 +350,7 @@ extension HaStateStore {
                 operation.endedAt = now
                 operation.heldSince = observed.lastChanged
                 operation.error = widgetHeldLine(step, outcome).forms[0]
+                state.lockEndedAt = now
                 state.alarmOperation = operation
                 state.alarmRevision = UUID().uuidString
             }
