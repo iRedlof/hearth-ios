@@ -5,8 +5,8 @@ import Foundation
 /// as entries of one timeline: the line at 3 s and every 10 s, no answer at the deadline (drawn even if
 /// the extension's own wait was ended first), a duplicate tap's note going after 4 s, and a failed
 /// Unlock's Try again giving way to the row's own key when its window closes. A key's ring
-/// moves by itself between entries. The front door's card is also drawn again shortly after the tap and
-/// after the end, so it doesn't depend on the end of the key's action alone.
+/// moves by itself between entries. The card is also drawn again shortly after a door's tap and
+/// after the front door's end, so it doesn't depend on the end of the key's action alone.
 public struct AlarmProgressTimeline: Equatable, Sendable {
     /// When the card is drawn again, after `now`, in order.
     public let redraws: [Date]
@@ -23,13 +23,13 @@ func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
     return now < expected ? expected : progress.deadline.addingTimeInterval(widgetStepExpiryGrace + 1)
 }
 
-/// The front door's step: its card is drawn once more shortly after its start, and four times after the step's end. They are
-/// entries of the timeline handed over anyway: no command, no reading and no reload of their own.
+/// A door's step: its card is drawn once more shortly after its start, and the front door's four times after the step's end.
+/// They are entries of the timeline handed over anyway: no command, no reading and no reload of their own.
 /// The first leaves iOS time to have the card itself: one already past would draw nothing.
 let doorStepRunningRedraw: TimeInterval = 0.75
 let doorStepRedraws: [TimeInterval] = [0.75, 1, 2, 4]
 
-/// The times after the step's end. None while a command runs, and none from an end more than a minute ahead (a clock set back).
+/// The times after the front door's end. None while a command runs, and none from an end more than a minute ahead (a clock set back).
 private func doorStepEndRedraws(_ context: HaStoreSnapshot, now: Date) -> [Date] {
     guard context.alarmOperation?.pending != true, let ended = context.lockEndedAt,
           ended.timeIntervalSince(now) <= 60 else { return [] }
@@ -42,6 +42,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
     if let door = context.doorOperation, let step = door.stepAction, door.pending {
         let progress = WidgetProgress(action: step, startedAt: door.startedAt, name: "")
         dates += progress.redrawDates(now: now)
+        dates.append(door.startedAt.addingTimeInterval(doorStepRunningRedraw))
         if let tap = door.duplicateTapAt { dates.append(tap.addingTimeInterval(garageDuplicateTapShownFor)) }
         reload = widgetStepReloadAt(progress, now: now)
     }

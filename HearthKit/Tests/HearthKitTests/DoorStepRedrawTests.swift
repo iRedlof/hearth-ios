@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import HearthKit
 
-/// The front door's card is drawn again a few times around its step (`doorStepRedraws`), as part of the timeline handed over
-/// anyway: nothing is sent, read or held because of it (QA-750).
+/// The card is drawn again a few times around the front door's step (`doorStepRedraws`), and once in the garage's, as part of
+/// the timeline handed over anyway: nothing is sent, read or held because of it (QA-750).
 struct DoorStepRedrawTests {
     enum End: CaseIterable { case confirmed, held, settled, settledHeld, expired, rechecked, notStarted }
     private static let id = ArmHoldHome.lock
@@ -109,7 +109,7 @@ struct DoorStepRedrawTests {
         #expect(try again.tap("unlock", at: 9.5, on: Self.id) == nil)
     }
 
-    @Test("While the next command runs the last end's are gone; the alarm's and the garage's own times don't change")
+    @Test("While the next command runs the last end's are gone; the alarm's own times don't change")
     func onlyTheDoor() throws {
         let (home, step) = try begun("lock")
         _ = try finish(home, step, "lock", .confirmed)
@@ -120,6 +120,31 @@ struct DoorStepRedrawTests {
         _ = try home.store.finishAlarmOperation(expectedScope: "fixture", operationID: arm, error: "x", now: ArmHoldHome.at(300))
         #expect(try home.store.snapshot().lockEndedAt == ArmHoldHome.at(5))
         #expect(try timeline(home, 300).redraws.isEmpty)
+    }
+
+    @Test("The garage's step, with and without Stop: once more 0.75 s after its start, none after the end, one command",
+          arguments: ["open", "close"], [true, false])
+    func garage(action: String, stops: Bool) throws {
+        let home = ArmHoldHome()
+        home.garageStops = stops
+        home.set(ArmHoldHome.garage, action == "open" ? "closed" : "open")
+        try home.draw(at: -400)
+        try home.draw(at: -1)
+        let begun = try home.store.beginDoorOperation(expectedScope: home.card.requestScope,
+            expectedRevision: home.card.garage?.actionRevision ?? "", entityID: ArmHoldHome.garage, action: action, now: ArmHoldHome.at(0))
+        let step = try #require(begun?.doorOperation?.id)
+        #expect(try home.store.claimGarageStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.1)) == .claimed)
+        let sent = try home.store.snapshot().doorOperation
+        try home.draw(at: 0.2)
+        #expect(home.cards.map(\.at) == dates([0.2, 0.75, 3, 10, 20, 30, 40, 50, 60]))
+        for (at, card) in home.cards where at < ArmHoldHome.at(60) {
+            #expect(card.garage?.progress != nil && card.garage?.action == (stops ? .stop : nil))
+        }
+        #expect(try timeline(home, 0.2).reloadAt == ArmHoldHome.at(31))
+        #expect(try home.store.snapshot().doorOperation == sent && sent?.dispatchedAt == ArmHoldHome.at(0.1))
+        _ = try #require(try home.store.finishGarageStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil,
+                                                         now: ArmHoldHome.at(0.5)))
+        #expect(try timeline(home, 0.5) == AlarmProgressTimeline(redraws: [], reloadAt: nil))
     }
 
     @Test("A stored file without the end's time, or with one that can't be read, keeps the home; one far ahead plans nothing",
