@@ -59,12 +59,13 @@ struct WidgetTapCatcherTests {
         #expect(home.card.tapBesideKeysOpensHearth == opens)
     }
 
-    @Test("While the garage's key reads Check again the Alarm card doesn't lie on it; with its own key back it does", arguments: [
+    @Test("While the garage's key reads Check again, with Disarm live under it, the Alarm card lies on it; with its own key back too", arguments: [
         ("close", "open", DoorAction.close), ("open", "open", .close), ("open", "opening", .stop),
     ])
     func garageCheckAgain(action: String, found: String, next: DoorAction) throws {
         let home = ArmHoldHome(), garage = ArmHoldHome.garage
         home.set(garage, action == "close" ? "open" : "closed")
+        home.set(ArmHoldHome.panel, "armed_home")
         try home.draw(at: 0)
         #expect(!home.card.tapBesideKeysOpensHearth)
         let revision = try #require(home.card.garage).actionRevision
@@ -74,7 +75,9 @@ struct WidgetTapCatcherTests {
         #expect(try home.store.finishGarageStep(expectedScope: "fixture", operationID: id, outcome: .noAnswer,
                                                 heldSince: ArmHoldHome.at(0), now: ArmHoldHome.at(62)) != nil)
         try home.draw(at: 63)
-        #expect(home.card.garage?.held?.key == .checkAgain && home.card.tapBesideKeysOpensHearth)
+        #expect(home.card.garage?.held?.key == .checkAgain)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true && !home.card.commandPending)
+        #expect(!home.card.tapBesideKeysOpensHearth)
 
         // Close: the door still reads open. Open: it has moved since (08:01:04 is 64 s).
         let changed = action == "close" ? "2027-01-15T08:00:00+00:00" : "2027-01-15T08:01:04+00:00"

@@ -76,9 +76,10 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     }
 
     /// A tap beside the keys opens Hearth, so the card doesn't lie on the tap catcher: while it can't reach the home, and
-    /// while an Arm's or the garage's key reads "Check again". There only a key starts a reading.
+    /// while an Arm's key reads "Check again". There only a key starts a reading. Not for the garage's "Check again":
+    /// Disarm can stand live under it, and a tap beside Disarm must do nothing.
     public var tapBesideKeysOpensHearth: Bool {
-        checksAgainForHome || checksAgainAfterArm || garage?.held?.key == .checkAgain
+        checksAgainForHome || checksAgainAfterArm
     }
 
     public init(name: String, checkedAt: String, stateWord: String, detail: String, tone: BeaconTone,
