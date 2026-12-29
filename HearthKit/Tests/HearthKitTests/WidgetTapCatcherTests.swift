@@ -93,7 +93,19 @@ struct WidgetTapCatcherTests {
     @Test("Nothing waits inside its ↻, or the ↻ loses its taps to it")
     func refreshKey() throws {
         let stamp = try Self.source("Shared/BeaconFreshness.swift")
-        #expect(stamp.contains("private var onTapCatcher: Bool { isChargePoint || HomeWidgetKind(widgetKitKind: kind)?.liesOnTapCatcher == true }"))
+        #expect(stamp.contains("private var onTapCatcher: Bool { isChargePoint || hasCatcherBelow || HomeWidgetKind(widgetKitKind: kind)?.liesOnTapCatcher == true }"))
         #expect(stamp.contains("if onTapCatcher { refreshRing } else { refreshRing.invalidatableContent() }"))
+    }
+
+    @Test("The medium Lights card lies on it, and nothing on that card takes a tap away from it")
+    func lightsRooms() throws {
+        let body = try CpWidgetRefreshArrowTests.lines(try Self.source("Shared/Panels/LightRooms/LightsRoomPanelView.swift"),
+                                                       from: "var body: some View {\n", to: "\n    }\n")
+        #expect(body.first == "ZStack {" && body.dropFirst().first?.hasPrefix("WidgetTapCatcher()") == true)
+        #expect(try Self.source("Shared/Panels/LightRooms/LightsRoomHeader.swift").contains("hasCatcherBelow: true"))
+        for file in ["LightsRoomPanelView", "LightsRoomHeader", "LightsRoomTileView", "LightsRoomPager"] {
+            let text = try Self.source("Shared/Panels/LightRooms/\(file).swift")
+            for word in [".widgetURL(", ".disabled(", ".allowsHitTesting(", "invalidatableContent", "waitingLook"] { #expect(!text.contains(word), "\(file) \(word)") }
+        }
     }
 }

@@ -32,6 +32,8 @@ struct BeaconFreshness: View {
     var showsStamp: Bool = true
     /// A command is running: "Checking" over the time, and the reload ring dimmed.
     var inFlight: Bool = false
+    /// This drawing lies on a `WidgetTapCatcher` though its kind doesn't in every size (Lights: medium only).
+    var hasCatcherBelow: Bool = false
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.panelSize) private var panelSize
@@ -39,7 +41,7 @@ struct BeaconFreshness: View {
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
     private var isChargePoint: Bool { kind == CpWidgetRefreshIntent.kind }
     /// The card lies on a full-bleed control, which would take the ↻'s taps if anything in the ↻ waited.
-    private var onTapCatcher: Bool { isChargePoint || HomeWidgetKind(widgetKitKind: kind)?.liesOnTapCatcher == true }
+    private var onTapCatcher: Bool { isChargePoint || hasCatcherBelow || HomeWidgetKind(widgetKitKind: kind)?.liesOnTapCatcher == true }
 
     var body: some View {
         HStack(spacing: PanelMetrics.stampSpacing) {

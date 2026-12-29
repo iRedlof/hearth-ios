@@ -19,7 +19,7 @@ struct WidgetBlankTapIntent: AppIntent {
     }
 }
 
-/// The full-bleed control under a widget's card (`CardStyledContent`, for the kinds of `liesOnTapCatcher`; ChargePoint's has
+/// The full-bleed control under a widget's card (`CardStyledContent`, for the kinds of `liesOnTapCatcher`, and medium Lights; ChargePoint's has
 /// its own, `CpWidgetTapCatcher`). VoiceOver reads the card, never this.
 struct WidgetTapCatcher: View {
     var body: some View {

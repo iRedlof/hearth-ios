@@ -24,7 +24,8 @@ struct LightsRoomHeader: View {
             if fit.status != nil || fit.detail != nil { counts.padding(.leading, metrics.titleGap) }
             Spacer(minLength: 0)
             if panel.showsReload {
-                BeaconFreshness(checkedAt: panel.checked ?? "", kind: LightsPageStore.widgetKind, ink: ink, showsStamp: fit.showsStamp)
+                BeaconFreshness(checkedAt: panel.checked ?? "", kind: LightsPageStore.widgetKind, ink: ink, showsStamp: fit.showsStamp,
+                                hasCatcherBelow: true)
             }
         }
         .frame(height: metrics.headerHeight)

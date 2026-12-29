@@ -14,9 +14,12 @@ struct LightsRoomPanelView: View {
     private var look: BeaconLook { beaconLook(cardStyle) }
 
     var body: some View {
-        GeometryReader { geometry in
-            card(LightsDrawing(input, card: geometry.size, textScale: textScale, dynamicType: dynamicType,
-                               smallPrint: cardStyle.smallPrint, now: date))
+        ZStack {
+            WidgetTapCatcher()   // a tap beside the keys does nothing (QA-94)
+            GeometryReader { geometry in
+                card(LightsDrawing(input, card: geometry.size, textScale: textScale, dynamicType: dynamicType,
+                                   smallPrint: cardStyle.smallPrint, now: date))
+            }
         }
         .background(CardSurfaceView(look.body))
     }
