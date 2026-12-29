@@ -158,4 +158,150 @@ struct DoorStepRedrawTests {
         #expect(stored.config != nil && !stored.readings.isEmpty)
         #expect(alarmProgressTimeline(stored, now: ArmHoldHome.at(0)).redraws.isEmpty)
     }
+
+    /// The step ends 1/32 s after the tap, before iOS has asked for any card: no "Locking…" or "Unlocking…" was ever handed over.
+    private func endedAtOnce(_ action: String) throws -> ArmHoldHome {
+        let (home, step) = try begun(action), target = action == "lock" ? "locked" : "unlocked"
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.015625)) == .claimed)
+        _ = try #require(try home.store.observeAlarmOperation(expectedScope: "fixture", operationID: step,
+                                                              reading: ArmHoldHome.reading(Self.id, target, at: 0.03125)))
+        _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil,
+                                                       now: ArmHoldHome.at(0.03125)))
+        home.set(Self.id, target)
+        return home
+    }
+    private func finished(_ card: AlarmSnapshot, _ action: String) -> Bool {
+        card.lockProgress == nil && !card.commandPending && card.doorAction == (action == "lock" ? .unlock : .lock)
+    }
+
+    @Test("No running card came first: each of two timelines right after the end still has all four, all finished, and no command",
+          arguments: ["lock", "unlock"])
+    func noRunningCard(action: String) throws {
+        let home = try endedAtOnce(action)
+        for asked in [0.0625, 0.125] {
+            try home.draw(at: asked)
+            let planned = home.cards.map(\.at)
+            #expect(planned.first == ArmHoldHome.at(asked))
+            #expect(dates([0.78125, 1.03125, 2.03125, 4.03125]).allSatisfy { planned.contains($0) })
+            #expect(home.cards.allSatisfy { finished($0.card, action) })
+            #expect(try home.store.snapshot().alarmOperation == nil)
+        }
+    }
+
+    @Test("The step ends between the first card and the plan: the first still says it runs, every later one is finished",
+          arguments: ["lock", "unlock"])
+    func endsWhileAsked(action: String) throws {
+        let (home, step) = try begun(action), now = ArmHoldHome.at(0.0625), target = action == "lock" ? "locked" : "unlocked"
+        let first = alarmStoredSnapshot(try home.store.snapshot(), now: now)
+        #expect(first.lockProgress != nil)
+        _ = try #require(try home.store.settleLockStep(expectedScope: "fixture", operationID: step,
+                                                       reading: ArmHoldHome.reading(Self.id, target, at: 0.09375), now: ArmHoldHome.at(0.09375)))
+        let cards = alarmWidgetCards(first, try home.store.snapshot(), now: now, handedOver: ArmHoldHome.at(0.125))
+        #expect(cards.map(\.at) == [now] + dates([0.84375, 1.09375, 2.09375, 4.09375]))
+        #expect(cards.dropFirst().allSatisfy { finished($0.card, action) })
+    }
+
+    /// A limit, not a wish: the plan counts from before the reading.
+    @Test("The reading took longer than the last of them: all four are past when the card is handed over", arguments: ["lock", "unlock"])
+    func slowReading(action: String) throws {
+        let home = try endedAtOnce(action), handed = 4.5
+        try home.draw(at: 0.0625, handedOver: handed)
+        let planned = home.cards.map(\.at), four = dates([0.78125, 1.03125, 2.03125, 4.03125])
+        #expect(four.allSatisfy { planned.contains($0) } && four.allSatisfy { $0 < ArmHoldHome.at(handed) })
+    }
+
+    @Test("A door's step while the panel is arming: its cards and Was arming stand in one list, in order, none lost",
+          arguments: ["lock", "unlock"])
+    func whileArming(action: String) throws {
+        let home = ArmHoldHome(), target = action == "lock" ? "locked" : "unlocked"
+        home.set(ArmHoldHome.panel, "arming")
+        home.set(Self.id, action == "lock" ? "unlocked" : "locked")
+        try home.draw(at: -400)
+        try home.draw(at: -1)
+        #expect(try timeline(home, -1).redraws == dates([119]))
+        let step = try #require(try home.tap(action, at: 0, on: Self.id))
+        // While the door's command runs the card doesn't plan Was arming; its next reading stays where it was.
+        #expect(try timeline(home, 0.25) == AlarmProgressTimeline(redraws: dates([0.75, 3, 10, 20, 30]), reloadAt: ArmHoldHome.at(9)))
+        _ = try finish(home, step, action, .confirmed)
+        #expect(try timeline(home, 5).redraws == dates([5.75, 6, 7, 9, 119]))
+        home.set(Self.id, target)
+        try home.draw(at: 5)
+        // After a Lock also Unlock's wait: 2, 10, 30, 60 and 120 s after it began, and its end.
+        #expect(home.cards.map(\.at) == dates(action == "lock" ? [5, 5.75, 6, 7, 9, 15, 35, 65, 125, 185] : [5, 5.75, 6, 7, 9, 125]))
+        for (at, card) in home.cards {
+            #expect(card.stateWord == (at < ArmHoldHome.at(125) ? "Arming…" : "Was arming") && card.actions == [.disarm])
+            #expect(finished(card, action))
+        }
+    }
+
+    @Test("A door's step right after a Disarm: the alarm's cards rest while it runs, then both lists are there, a shared time once",
+          arguments: ["lock", "unlock"])
+    func afterDisarm(action: String) throws {
+        let home = ArmHoldHome()
+        home.set(ArmHoldHome.panel, "armed_home")
+        home.set(Self.id, action == "lock" ? "unlocked" : "locked")
+        try home.draw(at: -400)
+        try home.draw(at: -1)
+        let disarm = try #require(try home.tap("disarm", at: 0))
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: disarm, end: .confirmed, now: ArmHoldHome.at(4)))
+        home.set(ArmHoldHome.panel, "disarmed")
+        try home.draw(at: 4.25)
+        #expect(try timeline(home, 4.25).redraws == dates([6, 14, 34, 64, 124]))
+        let step = try #require(try home.tap(action, at: 5, on: Self.id))
+        #expect(try timeline(home, 5.25) == AlarmProgressTimeline(redraws: dates([5.75, 8, 15, 25, 35]), reloadAt: ArmHoldHome.at(14)))
+        _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil,
+                                                       now: ArmHoldHome.at(10)))
+        // 14 is both the door's end + 4 s and the Disarm's end + 10 s.
+        #expect(try timeline(home, 10).redraws == dates([10.75, 11, 12, 14, 34, 64, 124]))
+    }
+
+    @Test("The garage's step beside a running Arm: both lists in one, in order, a shared time once, and the earlier reading")
+    func garageBesideArm() throws {
+        let home = ArmHoldHome()
+        try home.draw(at: -400)
+        try home.draw(at: -1)
+        _ = try #require(try home.tap("armHome", at: 0))
+        try home.draw(at: 0.5)
+        _ = try #require(try home.store.beginDoorOperation(expectedScope: home.card.requestScope,
+            expectedRevision: home.card.garage?.actionRevision ?? "", entityID: ArmHoldHome.garage, action: "open", now: ArmHoldHome.at(1)))
+        // The Arm's 2, 4, 7, 10, 30, 60; the garage's 1.75, 4, 11, 21, 31, 41, 51, 61.
+        #expect(try timeline(home, 1) == AlarmProgressTimeline(redraws: dates([1.75, 2, 4, 7, 10, 11, 21, 30, 31, 41, 51, 60, 61]),
+                                                              reloadAt: ArmHoldHome.at(6)))
+    }
+
+    /// The panel is arming since -82 with an exit delay of 60 s, read at -22: "Was arming" is due at 8. An Unlock runs from 0 to 5.
+    /// `failed`: the panel's next reading fails. A good one would put "Was arming" off to 30 s after it.
+    @Test("Was arming falls between the door's cards at 2 and 4 s after an Unlock's end: exactly those four and it, each once",
+          arguments: [false, true])
+    func wasArmingBetween(failed: Bool) throws {
+        let home = ArmHoldHome(), store = home.store, changed = ArmHoldHome.at(-82).ISO8601Format(), panel = ArmHoldHome.panel
+        home.set(panel, "arming")
+        try home.draw(at: -23)
+        let arming = HaStateReading(entityID: panel, json: """
+            {"entity_id":"\(panel)","state":"arming","last_changed":"\(changed)","attributes":{"supported_features":7,"exit_delay":60}}
+            """, checkedAt: ArmHoldHome.at(-22))
+        _ = try #require(try store.merge([panel: arming], expectedScope: "fixture", checkedAt: ArmHoldHome.at(-22)))
+        #expect(try store.snapshot().alarmWasArmingAt == ArmHoldHome.at(8))
+
+        let step = try #require(try home.tap("unlock", at: 0, on: Self.id))
+        #expect(try store.claimLockStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.125)) == .claimed)
+        #expect(try timeline(home, 0.25) == AlarmProgressTimeline(redraws: dates([0.75, 3, 10, 20, 30]), reloadAt: ArmHoldHome.at(9)))
+        _ = try #require(try store.observeAlarmOperation(expectedScope: "fixture", operationID: step,
+                                                         reading: ArmHoldHome.reading(Self.id, "unlocked", at: 4.5)))
+        _ = try #require(try store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil,
+                                                  now: ArmHoldHome.at(5)))
+        if failed {
+            _ = try #require(try store.merge([:], expectedScope: "fixture", failures: [panel: "Can't reach home"], checkedAt: ArmHoldHome.at(5)))
+        }
+
+        let context = try home.store.snapshot(), now = ArmHoldHome.at(5)     // `home`: its folder must stay until here
+        #expect(alarmProgressTimeline(context, now: now) == AlarmProgressTimeline(redraws: dates([5.75, 6, 7, 8, 9]), reloadAt: ArmHoldHome.at(65)))
+        let cards = alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now)
+        #expect(cards.map(\.at) == dates([5, 5.75, 6, 7, 8, 9]))
+        for (at, card) in cards {
+            #expect(card.stateWord == (at < ArmHoldHome.at(8) ? "Arming…" : "Was arming"), "at \(at)")
+            #expect(card.actions == (failed ? [] : [.disarm]))
+            #expect(finished(card, "unlock") && card.doorState == "Unlocked")
+        }
+    }
 }
