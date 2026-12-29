@@ -1,0 +1,1061 @@
+{
+  "schema": 1,
+  "now": "2026-12-22T10:00:00-08:00",
+  "houses": {
+    "big": {
+      "hidden": [],
+      "expected": [
+        {
+          "area": "Barn Attic",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Dancer Room",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Flower Room",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Front Tower",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Grand Pavilion",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Kitchen",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Lounge Room",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Painted Theatre",
+          "on": 2,
+          "working": 12,
+          "offline": 2
+        },
+        {
+          "area": "Garage",
+          "on": 0,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Hallway",
+          "on": 0,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Library Room",
+          "on": 0,
+          "working": 3,
+          "offline": 0
+        },
+        {
+          "area": "Office",
+          "on": 0,
+          "working": 3,
+          "offline": 0
+        }
+      ],
+      "template": [
+        {
+          "entity_id": "light.painted_theatre_arctic_strip",
+          "state": "off",
+          "name": "Arctic Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_cascade",
+          "state": "on",
+          "name": "Cascade",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_copper_rail",
+          "state": "unavailable",
+          "name": "Copper Rail",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_cube_lights",
+          "state": "off",
+          "name": "Cube Lights",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_drummer_lamp",
+          "state": "off",
+          "name": "Drummer Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_flora_lamp",
+          "state": "off",
+          "name": "Flora Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_ivy_go",
+          "state": "off",
+          "name": "Ivy Go",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_left_cabinet_lamp",
+          "state": "on",
+          "name": "Left Cabinet Lamp",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.sample_4",
+          "state": "off",
+          "name": "Painter Loft Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_right_cabinet_lamp",
+          "state": "off",
+          "name": "Right Cabinet Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_velvet_mirror",
+          "state": "unavailable",
+          "name": "Velvet Mirror",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.painted_theatre_winter_candles",
+          "state": "off",
+          "name": "Winter Candles",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Painted Theatre",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.office_arctic_strip",
+          "state": "off",
+          "name": "Arctic Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.office_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.office_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.lounge_room_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Lounge Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.lounge_room_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Lounge Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.lounge_room_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Lounge Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.library_room_arctic_strip",
+          "state": "off",
+          "name": "Arctic Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Library Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.library_room_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Library Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.library_room_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Library Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.kitchen_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Kitchen",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.kitchen_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Kitchen",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.kitchen_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Kitchen",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.hallway_arctic_strip",
+          "state": "off",
+          "name": "Arctic Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Hallway",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.hallway_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Hallway",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.hallway_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Hallway",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.grand_pavilion_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Grand Pavilion",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.grand_pavilion_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Grand Pavilion",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.grand_pavilion_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Grand Pavilion",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.garage_arctic_strip",
+          "state": "off",
+          "name": "Arctic Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Garage",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.garage_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Garage",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.garage_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Garage",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.front_tower_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Front Tower",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.front_tower_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Front Tower",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.front_tower_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Front Tower",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.flower_room_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Flower Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.flower_room_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Flower Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.flower_room_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Flower Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.dancer_room_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Dancer Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.dancer_room_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Dancer Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.dancer_room_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Dancer Room",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.barn_attic_arctic_strip",
+          "state": "on",
+          "name": "Arctic Strip",
+          "brightness": 153,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Barn Attic",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.barn_attic_big_uplight_left",
+          "state": "off",
+          "name": "Big Uplight Left",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Barn Attic",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.barn_attic_big_uplight_right",
+          "state": "off",
+          "name": "Big Uplight Right",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Barn Attic",
+          "dimmable": true
+        }
+      ]
+    },
+    "one_room": {
+      "hidden": [],
+      "expected": [
+        {
+          "area": "Studio",
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        }
+      ],
+      "template": [
+        {
+          "entity_id": "light.studio_cascade",
+          "state": "on",
+          "name": "Cascade",
+          "brightness": 179,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Studio",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.studio_deco_lamp",
+          "state": "off",
+          "name": "Deco Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Studio",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.studio_flora_lamp",
+          "state": "off",
+          "name": "Flora Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Studio",
+          "dimmable": true
+        }
+      ]
+    },
+    "no_rooms": {
+      "hidden": [],
+      "expected": [
+        {
+          "area": null,
+          "on": 1,
+          "working": 3,
+          "offline": 0
+        }
+      ],
+      "template": [
+        {
+          "entity_id": "light.hall_lamp",
+          "state": "on",
+          "name": "Hall Lamp",
+          "brightness": 179,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": null,
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.desk_strip",
+          "state": "off",
+          "name": "Desk Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": null,
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.shelf_glow",
+          "state": "off",
+          "name": "Shelf Glow",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": null,
+          "dimmable": true
+        }
+      ]
+    },
+    "mixed": {
+      "hidden": [
+        "light.closet_strip",
+        "light.status_led"
+      ],
+      "expected": [
+        {
+          "area": "Kitchen",
+          "on": 1,
+          "working": 2,
+          "offline": 0
+        },
+        {
+          "area": "Other",
+          "on": 0,
+          "working": 1,
+          "offline": 0
+        },
+        {
+          "area": "Porch",
+          "on": 0,
+          "working": 1,
+          "offline": 1
+        },
+        {
+          "area": "Shed",
+          "on": 0,
+          "working": 0,
+          "offline": 1
+        },
+        {
+          "area": null,
+          "on": 1,
+          "working": 2,
+          "offline": 0
+        }
+      ],
+      "template": [
+        {
+          "entity_id": "light.sample_2",
+          "state": "on",
+          "name": "Kitchen Cascade",
+          "brightness": 204,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Kitchen",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.kitchen_pendant",
+          "state": "off",
+          "name": "Kitchen Pendant",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Kitchen",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.status_led",
+          "state": "on",
+          "name": "Status LED",
+          "brightness": 255,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Kitchen",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.closet_strip",
+          "state": "on",
+          "name": "Closet Strip",
+          "brightness": 255,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Closet",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.attic_lamp",
+          "state": "off",
+          "name": "Attic Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Other",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.hall_lamp",
+          "state": "on",
+          "name": "Hall Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": null,
+          "dimmable": false
+        },
+        {
+          "entity_id": "light.box_lamp",
+          "state": "off",
+          "name": "Box Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "  ",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.sample_3",
+          "state": "off",
+          "name": "Porch Globe",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Porch",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.porch_sensor_light",
+          "state": "unknown",
+          "name": "Porch Sensor Light",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Porch",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.shed_lamp",
+          "state": "unavailable",
+          "name": "Shed Lamp",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Shed",
+          "dimmable": true
+        }
+      ]
+    },
+    "groups": {
+      "hidden": [],
+      "expected": [
+        {
+          "area": "Office",
+          "on": 1,
+          "working": 2,
+          "offline": 0
+        }
+      ],
+      "template": [
+        {
+          "entity_id": "light.sample_1",
+          "state": "on",
+          "name": "Deco Lamp",
+          "brightness": 128,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.shelf_strip",
+          "state": "off",
+          "name": "Shelf Strip",
+          "brightness": null,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.office_room",
+          "state": "on",
+          "name": "Office",
+          "brightness": 128,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": true,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.downstairs_zone",
+          "state": "on",
+          "name": "Downstairs",
+          "brightness": 128,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": true,
+          "members": false,
+          "rgb": null,
+          "area": null,
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.lamp_group",
+          "state": "on",
+          "name": "Lamp Group",
+          "brightness": 128,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": false,
+          "hue_group": false,
+          "members": true,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        },
+        {
+          "entity_id": "light.ha_group",
+          "state": "on",
+          "name": "All Office Lights",
+          "brightness": 128,
+          "since": "2026-12-22T09:00:00-08:00",
+          "group": true,
+          "hue_group": false,
+          "members": false,
+          "rgb": null,
+          "area": "Office",
+          "dimmable": true
+        }
+      ]
+    }
+  }
+}

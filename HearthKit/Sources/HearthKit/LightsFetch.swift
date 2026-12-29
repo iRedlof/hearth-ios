@@ -1,15 +1,26 @@
 import Foundation
 
+/// The lights in Home Assistant's last good reply, and when they were asked for.
+public struct LightsLastReading: Sendable, Equatable {
+    public let lights: [Light]
+    public let askedAt: Date
+
+    public init(lights: [Light], askedAt: Date) { self.lights = lights; self.askedAt = askedAt }
+}
+
 /// The Lights widget's payload. `lights` is the list `summary` was built from (last known after a
 /// failed read).
 public struct LightsSnapshot: Sendable, Equatable {
     public let summary: LightsSummary; public let checkedAt: String
     public let state: TileSnapshotState; public let error: String?
     public let lights: [Light]
+    /// The reading behind this snapshot, on/off and all; after a failed read, the last good one. Only for
+    /// what may say "was on": `lights` never shows an old state as the state now.
+    public let lastReading: LightsLastReading?
     public init(summary: LightsSummary, checkedAt: String, state: TileSnapshotState = .ready, error: String? = nil,
-                lights: [Light] = []) {
+                lights: [Light] = [], lastReading: LightsLastReading? = nil) {
         self.summary = summary; self.checkedAt = checkedAt; self.state = state; self.error = error
-        self.lights = lights
+        self.lights = lights; self.lastReading = lastReading
     }
     public static let loading = LightsSnapshot(summary: lightsSummary([], now: .now), checkedAt: "", state: .loading)
 
@@ -68,11 +79,13 @@ public func mapLightsSnapshot(_ config: HaConfig?, reply: Result<String, HaError
         let rows = try lightsReadingRows(json)
         let lights = lightsFromTemplate(json)
         return LightsSnapshot(summary: lightsSummary(lights, now: now, pinned: config.lightPins),
-                              checkedAt: widgetClock(now), state: rows.isEmpty ? .empty : .ready, lights: lights)
+                              checkedAt: widgetClock(now), state: rows.isEmpty ? .empty : .ready, lights: lights,
+                              lastReading: LightsLastReading(lights: lights, askedAt: now))
     } catch {
         let lights = lightsLastKnown(previous)
         return LightsSnapshot(summary: lightsSummary(lights, now: now, pinned: config.lightPins),
-                              checkedAt: "", state: .failed, error: tileReadError(error), lights: lights)
+                              checkedAt: "", state: .failed, error: tileReadError(error), lights: lights,
+                              lastReading: previous?.lastReading)
     }
 }
 
