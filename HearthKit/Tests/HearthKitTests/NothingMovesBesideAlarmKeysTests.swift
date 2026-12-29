@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import HearthKit
 
 /// iOS gives a tap on its own timers and on its waiting look to a key close by (QA-370). So a card whose keys arm, disarm, lock,
 /// unlock, open or close draws nothing that moves outside a key. Read from the source: only taps on the Simulator show where iOS
@@ -48,13 +49,12 @@ struct NothingMovesBesideAlarmKeysTests {
         #expect(overlays.isEmpty)
     }
 
-    /// "Locking…", "Unlocking…" and the word of a garage that can't stop are labels, no controls: they say it in words only.
-    @Test("Only Stop, a real key, asks for the ring")
-    func ringOnlyInStop() throws {
+    /// The word of a garage that can't stop is a label, no control: it says it in words only.
+    @Test("Only a real key asks for the ring: Stop, and the front door's while its step runs")
+    func ringOnlyInKeys() throws {
         let alarm = ["AlarmBeaconView", "AlarmCompactDoorRow", "AlarmGarageRowView", "AlarmHouseRail"]
         let drawing = try alarm.filter { name in try Self.code("Shared/\(name).swift").contains { $0.contains("WidgetProgressRing(") } }
-        #expect(drawing == ["AlarmCompactDoorRow"])
-        #expect(try Self.code("Shared/AlarmBeaconView.swift").filter { $0.contains("ring:") } == [])
+        #expect(drawing == ["AlarmBeaconView", "AlarmCompactDoorRow"])
         let garage = try Self.code("Shared/AlarmGarageRowView.swift")
         let asks = garage.indices.filter { garage[$0].contains("progress") && garage[$0].contains("ring") }
         #expect(asks.count == 1)
@@ -63,6 +63,40 @@ struct NothingMovesBesideAlarmKeysTests {
         // Inside the button's own label: no other branch begins between the two.
         let key = try #require(garage[..<ask].lastIndex { $0.contains("Button(intent: DoorActionIntent(") })
         #expect(!garage[key..<ask].contains { $0.contains("} else") })
+    }
+
+    @Test("\"Locking…\" and \"Unlocking…\" with their ring lie in a key that does nothing, only while the step runs")
+    func doorStepKey() throws {
+        let card = try Self.code("Shared/AlarmBeaconView.swift").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let control = try #require(card.firstIndex { $0.contains("func doorControl(") })
+        let begin = try #require(card[control...].firstIndex(of: "if let progress = snap.lockProgress {"))
+        #expect(begin == control + 1)
+        #expect(card[(begin + 1)...].prefix(5) == ["Button(intent: WidgetBlankTapIntent()) {",
+                                                   "doorLabel(progress.action.keyWord, size: size, ring: progress.ring)",
+                                                   "}.buttonStyle(.plain)", ".accessibilityRemoveTraits(.isButton)",
+                                                   "} else if let held = snap.lockHeld, held.key != .rowAction {"])
+        // No other label of the card asks for it, and nowhere else does a key do nothing.
+        #expect(card.filter { $0.contains("progress.ring") }.count == 1)
+        #expect(card.filter { $0.contains("WidgetBlankTapIntent") }.count == 1)
+    }
+
+    @Test("The step's ring is there from the tap to the end, and not after it", arguments: ["lock", "unlock"])
+    func doorStepRing(action: String) throws {
+        let home = ArmHoldHome(), lock = ArmHoldHome.lock
+        home.set(lock, action == "lock" ? "unlocked" : "locked")
+        try home.draw(at: 0)
+        #expect(home.card.lockProgress == nil)
+        let id = try #require(try home.tap(action, at: 1, on: lock))
+        try home.draw(at: 1)
+        let deadline = ArmHoldHome.at(31)
+        #expect(home.card.lockProgress?.ring == ArmHoldHome.at(1)...deadline)
+        #expect(home.cards.allSatisfy { ($0.card.lockProgress != nil) == ($0.at < deadline) })
+        home.set(lock, action == "lock" ? "locked" : "unlocked")
+        #expect(try home.store.finishLockStep(expectedScope: "fixture", operationID: id, outcome: nil, heldSince: nil,
+                                              now: ArmHoldHome.at(2)) != nil)
+        try home.draw(at: 2)
+        #expect(home.cards.allSatisfy { $0.card.lockProgress == nil })
+        #expect(home.card.doorAction == (action == "lock" ? .unlock : .lock))
     }
 
     // MARK: Reading the source
