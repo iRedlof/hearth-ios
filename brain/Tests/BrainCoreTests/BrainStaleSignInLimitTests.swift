@@ -80,7 +80,8 @@ import Testing
         #expect(h.stub.count(.chargingDetail) >= 4 + 100, "the restarted brain read the empty numbers again")
         #expect(h.stub.count(.login) == logins + 1, "the account's mark survived the restart")
         #expect(try await S.unavailableShown(again))
-        #expect(await S.watchLines(again).last?.outcome == "unavailable")
+        let outcomes = await S.watchLines(again).map(\.outcome)
+        #expect(outcomes.last == "unavailable", "\(outcomes)")
     }
 
     @Test func aNewSpellOnANewSession30MinutesLaterSignsInNoMore() async throws {
