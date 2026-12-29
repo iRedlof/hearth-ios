@@ -183,8 +183,10 @@ struct RuntimeHarness {
     }
 
     /// The brain restarted: a new process (fresh registry, store, credential store and runtime)
-    /// on the same files, the same stub and the same clock.
+    /// on the same files, the same stub and the same clock. The old one's journal lines are written
+    /// first: two brains never write one journal, and a late line would land after the new one's.
     func restarted(directorySync: OwnerOnlyFile.DirectorySync? = nil) async throws -> RuntimeHarness {
+        await runtime.journal.flush()
         let secrets = SecretRegistry()
         let credentials = CredentialStore(path: file("credentials.json"), secrets: secrets)
         return try await Self.open(dir: dir, stub: stub, clock: clock, sync: sync, secrets: secrets,
