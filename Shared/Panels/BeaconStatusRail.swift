@@ -104,6 +104,7 @@ struct BeaconRailDetailLine: View {
     /// The start of the line drawn as a door table's open value: heavier, underlined, full ink
     /// ("Deck" in "Deck · 8:36 AM"). nil, or not the line's start: the line in one style.
     var highlight: String? = nil
+    var opacity: Double = PanelMetrics.railDetailOpacity
     @Environment(\.cardTextScale) private var textScale
 
     var body: some View {
@@ -122,7 +123,7 @@ struct BeaconRailDetailLine: View {
     private func text(scale: CGFloat) -> some View {
         styled(scale: scale)
             .font(emphasized ? font(scale).weight(.semibold) : font(scale))
-            .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+            .foregroundStyle(ink.opacity(opacity))
             .multilineTextAlignment(alignment)
     }
 

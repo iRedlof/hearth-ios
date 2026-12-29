@@ -24,6 +24,8 @@ struct AlarmHouseRail: View {
     let house: AlarmHouseTable?
     let fillARGB: UInt32
     let inkARGB: UInt32
+    /// The strength of the ink in the detail lines and the door names.
+    let detailOpacity: Double
     /// The card's own step (the front door's Lock / Unlock): its line in place of the detail,
     /// fitted whole on one line or two (progress transparency). Nil: the detail.
     var stepLine: WidgetLineForms? = nil
@@ -103,7 +105,7 @@ struct AlarmHouseRail: View {
                             pointSize: HearthFont.footnote.pointSize(scale: textScale), relativeTo: .footnote,
                             wrapLines: fit.detailLines >= Self.stepLines ? Self.stepLines : 1,
                             alignment: detailTrailing ? .trailing : .leading)
-                .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+                .foregroundStyle(ink.opacity(detailOpacity))
                 .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
                 .padding(.top, PanelMetrics.railDetailGap)
         } else {
@@ -123,7 +125,8 @@ struct AlarmHouseRail: View {
                     BeaconRailDetailLine(line: line, wrapLines: house == nil ? fit.detailLines - shown.count + 1 : 1,
                                          ink: ink, emphasized: detailEmphasized, shrinksBeforeWrapping: true,
                                          alignment: detailTrailing ? .trailing : .leading,
-                                         highlight: index == 0 ? detailHighlight : nil)
+                                         highlight: index == 0 ? detailHighlight : nil,
+                                         opacity: detailOpacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
@@ -140,7 +143,7 @@ struct AlarmHouseRail: View {
             ForEach(fit.rowType.andSmaller, id: \.self) { type in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(house.rows.enumerated()), id: \.offset) { _, row in
-                        AlarmHouseRowView(row: row, dimmed: house.stale, ink: ink, font: type.font,
+                        AlarmHouseRowView(row: row, dimmed: house.stale, ink: ink, detailOpacity: detailOpacity, font: type.font,
                                           height: fit.rowHeight ?? 0)
                     }
                 }
@@ -157,6 +160,7 @@ private struct AlarmHouseRowView: View {
     let row: AlarmHouseRow
     let dimmed: Bool
     let ink: Color
+    let detailOpacity: Double
     let font: HearthFont
     let height: CGFloat
     @Environment(\.cardTextScale) private var textScale
@@ -164,12 +168,12 @@ private struct AlarmHouseRowView: View {
     var body: some View {
         HStack(spacing: PanelMetrics.railRowGap) {
             Text(row.name).font(font.font(scale: textScale))
-                .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+                .foregroundStyle(ink.opacity(detailOpacity))
                 .lineLimit(1).minimumScaleFactor(Self.shrink)
             Spacer(minLength: 0)
             Text(row.value).font(font.font(scale: textScale).weight(row.open ? .heavy : .bold))
                 .underline(row.open)
-                .foregroundStyle(dimmed ? ink.opacity(PanelMetrics.railDetailOpacity) : ink)
+                .foregroundStyle(dimmed ? ink.opacity(detailOpacity) : ink)
                 .lineLimit(1).minimumScaleFactor(Self.shrink)
                 .layoutPriority(1)
         }

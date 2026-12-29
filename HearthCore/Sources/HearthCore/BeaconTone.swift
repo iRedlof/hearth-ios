@@ -13,8 +13,8 @@ public enum BeaconTone: String, Sendable, CaseIterable, Codable {
         case .red:       return 0xFFF2A0A4
         case .yellow:    return 0xFFF6D58A
         case .offline:   return 0xFFBCC2B9
-        case .triggered: return 0xFFF49283   // the alarm's distinct "triggered" red (BeaconMetrics.kt)
-        case .violet:    return 0xFFC5C3F3   // climate auto / heat_cool
+        case .triggered: return 0xFFC4291F   // the triggered alarm's strong red, the Alarm card's alone
+        case .violet:    return 0xFFC5C3F3   // climate auto / heat_cool; the armed alarm
         case .slate:     return 0xFFC6C5BD   // climate off / fan_only / dry
         case .orange:    return 0xFFF68A2B   // ChargePoint's fixed brand rail (CpRail)
         }
@@ -27,7 +27,7 @@ public enum BeaconTone: String, Sendable, CaseIterable, Codable {
         case .red:       return 0xFF4D2029
         case .yellow:    return 0xFF493614
         case .offline:   return 0xFF29342D
-        case .triggered: return 0xFF491D21
+        case .triggered: return 0xFFFFFFFF
         case .violet:    return 0xFF343251
         case .slate:     return 0xFF363A35
         case .orange:    return 0xFF2C210F

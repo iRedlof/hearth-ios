@@ -28,8 +28,8 @@ WIDGETS = [
     ]),
     ("Alarm", "alarm", "at parity", "b-parity", [
         ("disarmed", "Disarmed — blue rail, shield-off glyph, Arm home / Arm away"),
-        ("armed_home", "Armed home — red rail, home glyph, Disarm"),
-        ("armed_away", "Armed away — red rail, lock glyph, Disarm"),
+        ("armed_home", "Armed home — violet rail, home glyph, Disarm"),
+        ("armed_away", "Armed away — violet rail, lock glyph, Disarm"),
         ("armed_night", "Armed night — red, home glyph"),
         ("armed_vacation", "Armed vacation — red, lock glyph"),
         ("armed_custom_bypass", "Armed (bypass) — custom-bypass label"),
