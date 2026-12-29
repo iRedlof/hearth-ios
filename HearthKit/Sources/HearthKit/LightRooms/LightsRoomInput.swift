@@ -80,6 +80,24 @@ public struct LightsRoomTimeline: Equatable, Sendable {
     public let waiting: [String: LightPending]
 }
 
+/// Whether a tap asks a light for what an earlier one is still waiting for: it sends nothing.
+public func lightTapIsWaiting(_ pending: [String: LightPending], id: String, turnOn: Bool, now: Date) -> Bool {
+    guard let earlier = pending[id], earlier.turnOn == turnOn else { return false }
+    return (0..<lightPendingTTL).contains(now.timeIntervalSince(earlier.at))
+}
+
+/// How long after a tap that only moved around its drawing may still come, and how long after a command every drawing asks
+/// Home Assistant.
+private let lightsMoveLimit: TimeInterval = 10, lightsCommandLimit: TimeInterval = 30
+
+/// Whether the drawing after a tap that only moved around (at `movedAt`) may come from the stored reading, at once. Not
+/// when a command went out just before (`sentAt`), or since that reading was asked for: it could show the light as it was.
+public func lightsStoredReadingIsEnough(askedAt: Date?, movedAt: Date, sentAt: Date?, now: Date) -> Bool {
+    guard let askedAt, askedAt <= now, (0..<lightsMoveLimit).contains(now.timeIntervalSince(movedAt)) else { return false }
+    guard let sentAt, sentAt <= now else { return true }
+    return askedAt > sentAt && now.timeIntervalSince(sentAt) >= lightsCommandLimit
+}
+
 /// Between readings, and after a drawing from the stored reading.
 private let lightsReload: TimeInterval = 15 * 60, lightsStoredReload: TimeInterval = 30
 

@@ -53,6 +53,26 @@ struct PanelTextMeasurer {
         return (text as NSString).size(withAttributes: [.font: font, .kern: tracking]).width.rounded(.up) + Self.slack
     }
 
+    /// One line's height in the system font at a fixed `size` (`Font.system(size:weight:)`).
+    func systemLineHeight(size: CGFloat, weight: Font.Weight) -> CGFloat {
+        UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight)).lineHeight.rounded(.up)
+    }
+
+    /// An SF Symbol's width in the system font at a fixed `size` (`Image(systemName:)` with `.font(.system(size:weight:))`).
+    func symbolWidth(_ name: String, size: CGFloat, weight: Font.Weight) -> CGFloat {
+        symbolWidth(name, font: UIFont.systemFont(ofSize: size, weight: UIFont.Weight(weight)))
+    }
+
+    /// The same in a token's font, without the card's text scale.
+    func symbolWidth(_ name: String, token: HearthFont, weight: Font.Weight) -> CGFloat {
+        symbolWidth(name, font: uiFont(token, weight: weight, scale: textScale == 0 ? 1 : 1 / textScale))
+    }
+
+    private func symbolWidth(_ name: String, font: UIFont) -> CGFloat {
+        let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(font: font))
+        return (image?.size.width ?? font.pointSize).rounded(.up)
+    }
+
     private func uiFont(_ token: HearthFont, weight: Font.Weight, scale: CGFloat) -> UIFont {
         let size = token.pointSize(scale: textScale * scale)
         return PanelFontCache.shared.font(PanelFontKey(token: token, weight: weight, size: size, dynamicType: dynamicType)) {

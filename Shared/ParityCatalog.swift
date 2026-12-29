@@ -167,7 +167,8 @@ struct ParityWidgetSelection: Sendable {
             + TileParityInputs.pagedLightStates.map { state in
                 let input = TileParityInputs.pagedLights(state)
                 return ("lights-" + state, AnyView(LightsPanelView(input.snap, hidden: input.hidden, page: input.page,
-                                                                        pending: input.pending, now: input.now)))
+                                                                        pending: input.pending, place: TileParityInputs.openRoom(state),
+                                                                        now: input.now)))
             }
     }
 

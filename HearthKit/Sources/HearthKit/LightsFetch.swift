@@ -25,11 +25,13 @@ public struct LightsSnapshot: Sendable, Equatable {
     public static let loading = LightsSnapshot(summary: lightsSummary([], now: .now), checkedAt: "", state: .loading)
 
     private static let sampleLights = [
-        Light(id: "light.kitchen", name: "Kitchen", on: true, percent: 80, since: nil, rgb: 0xFFFF_D27F),
-        Light(id: "light.living", name: "Living Room", on: true, percent: 45, since: nil, rgb: 0xFF7F_B0FF),
-        Light(id: "light.desk", name: "Desk Lamp", on: true, percent: 100, since: nil, rgb: nil),
-        Light(id: "light.porch", name: "Porch", on: false, percent: nil, since: nil, rgb: nil),
-        Light(id: "light.hall", name: "Hallway", on: false, percent: nil, since: nil, rgb: nil),
+        Light(id: "light.kitchen", name: "Kitchen Ceiling", on: true, percent: 80, since: nil, rgb: 0xFFFF_D27F, area: "Kitchen"),
+        Light(id: "light.pantry", name: "Pantry", on: false, percent: nil, since: nil, area: "Kitchen"),
+        Light(id: "light.living", name: "Floor Lamp", on: true, percent: 45, since: nil, rgb: 0xFF7F_B0FF, area: "Living Room"),
+        Light(id: "light.desk", name: "Desk Lamp", on: true, percent: 100, since: nil, area: "Office"),
+        Light(id: "light.bedroom", name: "Bedside Lamp", on: false, percent: nil, since: nil, area: "Bedroom"),
+        Light(id: "light.hall", name: "Hallway", on: false, percent: nil, since: nil, area: "Hallway"),
+        Light(id: "light.porch", name: "Porch", on: false, percent: nil, since: nil, area: "Porch"),
     ]
     public static let sample = LightsSnapshot(summary: lightsSummary(sampleLights, now: Date(), pinned: ["light.porch"]),
                                               checkedAt: "9:41 AM", lights: sampleLights)

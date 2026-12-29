@@ -85,7 +85,8 @@ enum TileParityInputs {
     /// scenario A's six suggested lights hidden: page 1, page 2, and every light off (the three that
     /// stopped reporting stay unavailable). Android draws the same three states. `parity41-pending`
     /// is page 1 with two taps waiting on Home Assistant ("Turning on…", "Turning off…"; iOS only).
-    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff", "parity41-pending"]
+    /// Medium shows rooms (iOS only): `parity41-room` has the Kitchen open, `parity41-down` can't reach Home Assistant.
+    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff", "parity41-pending", "parity41-room", "parity41-down"]
     /// `parity41-pending`'s taps: Bedroom Ceiling (off) being turned on, Desk Lamp (on) being turned off.
     static let parityPendingTaps: [String: LightPending] = [
         "light.bedroom_ceiling": LightPending(turnOn: true, at: parityNow),
@@ -104,9 +105,16 @@ enum TileParityInputs {
         precondition(pagedLightStates.contains(state))
         let template = try! LightsParityFixture.templateJSON()
         let json = state == "parity41-alloff" ? allOff(template) : template
-        let snap = mapLightsSnapshot(base, reply: .success(json), now: parityNow)
+        let ready = mapLightsSnapshot(base, reply: .success(json), now: parityNow)
+        let snap = state == "parity41-down" ? mapLightsSnapshot(base, reply: .failure(HaError(unreachable)), previous: ready, now: parityNow) : ready
         let pending = state == "parity41-pending" ? parityPendingTaps : [:]
         return (snap, parityHiddenLights, state == "parity41-p2" ? 1 : 0, pending, parityNow)
+    }
+
+    /// The room `state` has open on medium.
+    static func openRoom(_ state: String) -> LightsPlace? {
+        guard state == "parity41-room" else { return nil }
+        return LightsPlace(view: .room(.area("Kitchen")), page: 0, roomsPage: 0, roomOrder: [], touchedAt: parityNow)
     }
 
     /// The template rows with every light that is on turned off.

@@ -170,6 +170,34 @@ struct LightsRoomTimelineTests {
         #expect(done.dates.first == roomsAt(1))
     }
 
+    @Test("A tap that asks for what an earlier one waits for sends nothing; the opposite does, and so does one after 10 seconds")
+    func waitingTap() {
+        func isWaiting(_ name: String, on: Bool, at seconds: TimeInterval) -> Bool {
+            lightTapIsWaiting(waiting, id: "light.\(name)", turnOn: on, now: roomsAt(seconds))
+        }
+        #expect(isWaiting("b", on: true, at: 0) && isWaiting("b", on: true, at: 9.9))
+        #expect(!isWaiting("b", on: true, at: 10) && !isWaiting("b", on: true, at: -1))
+        #expect(!isWaiting("b", on: false, at: 1) && !isWaiting("k", on: true, at: 1))
+    }
+
+    @Test("Right after a tap that only moved around the stored reading is enough, unless a command went out since it, or just before")
+    func storedReading() {
+        func isEnough(asked: TimeInterval?, sent: TimeInterval? = nil, at seconds: TimeInterval = 101) -> Bool {
+            lightsStoredReadingIsEnough(askedAt: asked.map(roomsAt), movedAt: roomsAt(100), sentAt: sent.map(roomsAt), now: roomsAt(seconds))
+        }
+        #expect(isEnough(asked: 0) && isEnough(asked: 0, at: 109.9))
+        #expect(!isEnough(asked: nil) && !isEnough(asked: 0, at: 110) && !isEnough(asked: 0, at: 99))
+        #expect(!isEnough(asked: 90, sent: 80) && !isEnough(asked: 40, sent: 50) && isEnough(asked: 60, sent: 50))
+        // A clock set back.
+        #expect(!isEnough(asked: 200) && isEnough(asked: 0, sent: 200))
+    }
+
+    @Test("The gallery's sample shows rooms")
+    func sample() {
+        let names = LightsRoomContent(LightsRoomInput(snapshot: .sample), now: .now).panel(perPage: 8).tiles.map(\.name)
+        #expect(names == ["Kitchen", "Living Room", "Office", "Bedroom", "Hallway", "Porch"])
+    }
+
     @Test("A tap made while Home Assistant was read is drawn")
     func tapWhileReading() throws {
         let record = try placeRecord()

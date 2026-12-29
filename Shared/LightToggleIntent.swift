@@ -15,15 +15,21 @@ struct LightToggleIntent: AppIntent {
     @Parameter(title: "Turn on") var turnOn: Bool
     /// The drawing the tile belongs to (`LightsDrawn`); empty on a tile from before the update.
     @Parameter(title: "Drawn", default: "") var drawn: String
+    /// `LightsControl` on a tile of an open room; empty on any other.
+    @Parameter(title: "Control", default: "") var control: String
+
+    /// Not empty, so its tap is still known as a room's.
+    static let unreadableControl = "-"
 
     init() {}
     init(_ id: String, on turnOn: Bool, drawn: String) { self.id = id; self.turnOn = turnOn; self.drawn = drawn }
+    init(_ id: String, on turnOn: Bool, control: String) { self.id = id; self.turnOn = turnOn; drawn = ""; self.control = control }
 
     func perform() async throws -> some IntentResult {
         // Before anything is sent: the order and page stay as they were tapped, so a second tap here means the same light. A
         // double tap is one command, though the light may have answered in between. If another light got there all the same,
         // nothing is sent, and the redraw after this shows the held order (QA-367).
-        if let refusal = LightsPageStore.refusal(id, drawn: drawn, now: .now) {
+        if let refusal = whyNotSent(now: .now) {
             Self.logger.notice("light tap sends nothing: \(refusal, privacy: .public)")
             return .result()
         }
@@ -35,6 +41,7 @@ struct LightToggleIntent: AppIntent {
         // Pending (never flipped) until a reload shows HA agreeing or the entry expires.
         let pending = LightPending(turnOn: turnOn, at: .now)
         LightsPendingStore.set(id, pending)
+        LightsRecords.sent(at: pending.at)
         do {
             try await client.callService(domain: "light", service: turnOn ? "turn_on" : "turn_off", entityId: id)
         } catch {
@@ -45,6 +52,10 @@ struct LightToggleIntent: AppIntent {
         await waitForHomeAssistant(client, pending: pending)
         WidgetCenter.shared.reloadTimelines(ofKind: LightsPageStore.widgetKind)
         return .result()
+    }
+
+    private func whyNotSent(now: Date) -> String? {
+        control.isEmpty ? LightsPageStore.refusal(id, drawn: drawn, now: now) : LightsRecords.refusal(id, turnOn: turnOn, control: control, now: now)
     }
 
     /// Re-reads the light every `lightTogglePollInterval` until it shows the requested state (the

@@ -120,11 +120,15 @@ struct ActivityWidget: Widget {
 
 // MARK: - Lights
 
-struct LightsEntry: TimelineEntry { let date: Date; let panel: LightsPagedPanel }
+struct LightsEntry: TimelineEntry {
+    enum Content { case rooms(LightsRoomInput), page(LightsPagedPanel) }
+    let date: Date
+    let content: Content
+}
 
-/// One page of lights for the widget's family: the lights Home Assistant reported, less the hidden
-/// ones, with the taps still pending and the page stored for this family (`LightsPageStore`). A
-/// timeline stores the page it resolved and drops the pending taps it found confirmed or expired.
+/// The lights Home Assistant reported, less the hidden ones, with the taps still pending. Medium shows its rooms, or the one
+/// that is open (`LightsRecords`); large one page of lights (`LightsPageStore`). A timeline stores the page it resolved and
+/// drops the pending taps it found confirmed or expired.
 struct LightsProvider: TimelineProvider {
     /// How often the widget re-reads Home Assistant when no tap is pending.
     private static let reloadInterval: TimeInterval = 15 * 60
@@ -134,12 +138,19 @@ struct LightsProvider: TimelineProvider {
         let size = Self.size(context.family)
         if context.isPreview { completion(Self.sample(size)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(await Self.render(size: size, persists: false).entries[0]) }
+        Task {
+            completion(size == .medium ? await Self.rooms(persists: false).entries[0] : await Self.render(size: size, persists: false).entries[0])
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LightsEntry>) -> Void) {
         let size = Self.size(context.family)
         nonisolated(unsafe) let completion = completion
         Task {
+            if size == .medium {
+                let (entries, next) = await Self.rooms(persists: true)
+                completion(Timeline(entries: entries, policy: .after(next)))
+                return
+            }
             let (entries, remaining) = await Self.render(size: size, persists: true)
             let now = entries[0].date
             let next = lightsNextReload(remaining: remaining, now: now) ?? now.addingTimeInterval(Self.reloadInterval)
@@ -150,11 +161,28 @@ struct LightsProvider: TimelineProvider {
     private static func size(_ family: WidgetFamily) -> PanelSize { family == .systemLarge ? .large : .medium }
 
     private static func sample(_ size: PanelSize) -> LightsEntry {
+        if size == .medium { return LightsEntry(date: .now, content: .rooms(LightsRoomInput(snapshot: .sample))) }
         let panel = lightsPagedPanel(.sample, hidden: [], pending: [:], stored: nil, size: size, now: .now).panel
-        return LightsEntry(date: .now, panel: panel)
+        return LightsEntry(date: .now, content: .page(panel))
     }
 
-    /// The page now, and again when a held order ends (`lightsDrawings`).
+    /// The rooms now, and again at each later moment that changes them (`lightsEntryDates`). Right after a tap that only moved
+    /// around they come from the stored reading, so a slow Home Assistant doesn't hold them up.
+    private static func rooms(persists: Bool) async -> (entries: [LightsEntry], next: Date) {
+        let stored = persists ? CollectionLiveSnapshots.lastLights() : nil
+        let isStored = persists && LightsRecords.takesStoredReading(askedAt: stored?.lastReading?.askedAt, now: .now)
+        let snap: LightsSnapshot
+        if isStored, let stored { snap = stored } else { snap = await fetch() }
+        let shown = lightsRoomTimeline(snap, isFresh: !isStored, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], pending: LightsPendingStore.load,
+                                       record: snap.state == .loading ? nil : LightsRecords.place)
+        // Only what Home Assistant just said ends a tap's wait.
+        if persists, !isStored, snap.state == .ready || snap.state == .empty {
+            LightsPendingStore.drop(Set(shown.input.pending.keys).subtracting(shown.waiting.keys), evaluated: shown.input.pending)
+        }
+        return (shown.dates.map { LightsEntry(date: $0, content: .rooms(shown.input)) }, shown.nextReload)
+    }
+
+    /// Large: the page now, and again when a held order ends (`lightsDrawings`).
     private static func render(size: PanelSize, persists: Bool)
         async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
         let snap = await fetch()
@@ -166,7 +194,7 @@ struct LightsProvider: TimelineProvider {
             LightsPageStore.save(result.page, ifStill: result.stored, kind: LightsPageStore.widgetKind, size: size)
             LightsPendingStore.drop(Set(result.pending.keys).subtracting(result.remaining.keys), evaluated: result.pending)
         }
-        return (result.drawings.map { LightsEntry(date: $0.date, panel: $0.panel) }, result.remaining)
+        return (result.drawings.map { LightsEntry(date: $0.date, content: .page($0.panel)) }, result.remaining)
     }
 
     private static func fetch() async -> LightsSnapshot {
@@ -181,11 +209,16 @@ struct LightsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: LightsPageStore.widgetKind, provider: LightsProvider()) { entry in
             CardStyledContent(beacon: .lights) {
-                ParityWidgetContent(prefix: "lights") { LightsPanelView(entry.panel) }
+                ParityWidgetContent(prefix: "lights") {
+                    switch entry.content {
+                    case .rooms(let input): LightsPanelView(input, date: entry.date)
+                    case .page(let panel): LightsPanelView(panel)
+                    }
+                }
             }
         }
         .configurationDisplayName("Lights")
-        .description("Your lights, on first. Tap to switch, page with the arrows.")
+        .description("Medium: your rooms. Tap one to see and switch its lights. Large: your lights, the ones that are on first.")
         .supportedFamilies(WidgetPreviewKind.lights.widgetKitFamilies)
         .contentMarginsDisabled()
     }
