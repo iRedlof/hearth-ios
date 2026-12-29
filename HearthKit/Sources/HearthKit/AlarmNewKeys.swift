@@ -143,8 +143,7 @@ private func panelKeyCommands(_ card: AlarmSnapshot) -> [String] {
     let recovery = card.error.map { beaconNeedsSettings($0) || beaconNeedsSignIn($0) } == true
     guard !recovery, !card.actionSlots.isEmpty else { return [AlarmDrawnKeys.sendsNothing] }
     return card.actionSlots.map { action in
-        let checks = card.operation?.action == action.rawValue
-            && (card.operation?.sendUncertain == true || card.operation?.notSent == true)
+        let checks = card.operation?.action == action.rawValue && card.operation?.onlyChecks == true
         return card.commandPending || checks || !card.actions.contains(action) ? AlarmDrawnKeys.sendsNothing : action.rawValue
     }
 }
