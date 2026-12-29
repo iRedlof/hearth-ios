@@ -23,10 +23,11 @@ func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
     return now < expected ? expected : progress.deadline.addingTimeInterval(widgetStepExpiryGrace + 1)
 }
 
-/// The front door's step: its card is drawn once more a second after the tap, and three times after the step's end. They are
+/// The front door's step: its card is drawn once more shortly after its start, and four times after the step's end. They are
 /// entries of the timeline handed over anyway: no command, no reading and no reload of their own.
-let doorStepRunningRedraw: TimeInterval = 1
-let doorStepRedraws: [TimeInterval] = [1, 2, 4]
+/// The first leaves iOS time to have the card itself: one already past would draw nothing.
+let doorStepRunningRedraw: TimeInterval = 0.75
+let doorStepRedraws: [TimeInterval] = [0.75, 1, 2, 4]
 
 /// The times after the step's end. None while a command runs, and none from an end more than a minute ahead (a clock set back).
 private func doorStepEndRedraws(_ context: HaStoreSnapshot, now: Date) -> [Date] {

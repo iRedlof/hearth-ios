@@ -49,14 +49,14 @@ struct DoorStepRedrawTests {
         }
     }
 
-    @Test("While it runs: once more a second after the tap, and the next reading stays where it was", arguments: ["lock", "unlock"])
+    @Test("While it runs: once more 0.75 s after its start, and the next reading stays where it was", arguments: ["lock", "unlock"])
     func running(action: String) throws {
         let (home, _) = try begun(action)
-        #expect(try timeline(home, 0.2) == AlarmProgressTimeline(redraws: dates([1, 3, 10, 20, 30]), reloadAt: ArmHoldHome.at(9)))
+        #expect(try timeline(home, 0.2) == AlarmProgressTimeline(redraws: dates([0.75, 3, 10, 20, 30]), reloadAt: ArmHoldHome.at(9)))
         #expect(try timeline(home, 1).redraws == dates([3, 10, 20, 30]))
     }
 
-    @Test("After each end: 1, 2 and 4 s later, then never again, and no reading for it",
+    @Test("After each end: 0.75, 1, 2 and 4 s later, then never again, and no reading for it",
           arguments: ["lock", "unlock"], End.allCases)
     func ended(action: String, end: End) throws {
         let (home, step) = try begun(action), at = try finish(home, step, action, end)
@@ -65,7 +65,8 @@ struct DoorStepRedrawTests {
         func early(_ seconds: TimeInterval) throws -> [Date] {
             try timeline(home, seconds).redraws.filter { $0 <= ArmHoldHome.at(at + 10) }
         }
-        #expect(try early(at) == dates([at + 1, at + 2, at + 4]))
+        #expect(try early(at) == dates([at + 0.75, at + 1, at + 2, at + 4]))
+        #expect(try early(at + 0.8) == dates([at + 1, at + 2, at + 4]))
         #expect(try early(at + 1.5) == dates([at + 2, at + 4]))
         #expect(try early(at + 4).isEmpty)
         #expect(try timeline(home, at).reloadAt == nil)
@@ -78,7 +79,7 @@ struct DoorStepRedrawTests {
         #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.1)) == .claimed)
         let sent = try home.store.snapshot().alarmOperation
         try home.draw(at: 0.2)
-        #expect(home.cards.map(\.at) == dates([0.2, 1, 3, 10, 20, 30]))
+        #expect(home.cards.map(\.at) == dates([0.2, 0.75, 3, 10, 20, 30]))
         for (at, card) in home.cards where at < ArmHoldHome.at(30) {
             #expect(card.lockProgress?.action.keyWord == (action == "lock" ? "Locking…" : "Unlocking…"))
             #expect(card.commandPending)
