@@ -127,6 +127,72 @@ struct DoorHoldTests {
         #expect(try home.tap("unlock", at: tapped, on: ArmHoldHome.lock, jammedRetry: jammed) == nil)
     }
 
+    /// An Unlock from 0 whose Check again, planned for its deadline, is tapped 1 s after it; the lock is `state` by then.
+    private func checkedAgain(_ state: String) throws -> ArmHoldHome {
+        let home = ArmHoldHome(), tapped = Self.unlockDeadline + 1
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.front, "unlock", at: 0))
+        try home.draw(at: 1)
+        #expect(home.cards.contains { $0.at == ArmHoldHome.at(Self.unlockDeadline) && $0.card.lockHeld?.key == .checkAgain })
+        home.set(ArmHoldHome.lock, state)
+        _ = try #require(try home.store.recheckLockOperation(expectedScope: home.card.requestScope, operationID: id,
+                                                             now: ArmHoldHome.at(tapped)))
+        try home.draw(at: tapped + 0.2)
+        return home
+    }
+
+    @Test("Unlock in the place of a tapped Check again is held, then free")
+    func afterTappedCheckAgain() throws {
+        let home = try checkedAgain("locked"), handed = Self.unlockDeadline + 1.2
+        #expect(home.card.lockHeld?.key == .tryAgain && home.card.lockRetry == "unlock" && home.card.unlockDimmed == true)
+        #expect(try home.tap("unlock", at: handed + 0.5, on: ArmHoldHome.lock) == nil)
+        #expect(try home.tap("unlock", at: handed + Self.holds - 0.1, on: ArmHoldHome.lock) == nil)
+        #expect(try home.tap("unlock", at: handed + Self.holds + Self.more, on: ArmHoldHome.lock) != nil)
+    }
+
+    @Test("Lock in the place of a tapped Check again is free, also on a jammed lock", arguments: ["unlocked", "jammed"])
+    func lockAfterTappedCheckAgain(state: String) throws {
+        let home = try checkedAgain(state)
+        #expect(home.key(.front) == "lock" && home.card.lockRetry == nil)
+        #expect(try home.tap(.front, "lock", at: Self.unlockDeadline + 1.7) != nil)
+    }
+
+    /// The same with an Open from 0. `ended`: its own wait had ended first, with the door closed again. `stops`: a garage with Stop.
+    private func garageCheckedAgain(_ state: String, ended: Bool, stops: Bool) throws -> ArmHoldHome {
+        let home = ArmHoldHome(), deadline = WidgetProgressAction.garageOpen.timing.deadline
+        home.garageStops = stops
+        try home.draw(at: -600)
+        let id = try #require(try home.tap(.garage, "open", at: 0))
+        try home.draw(at: 1)
+        #expect(home.cards.contains { $0.at == ArmHoldHome.at(deadline) && $0.card.garage?.held?.key == .checkAgain })
+        if ended {
+            _ = try #require(try home.store.finishGarageStep(expectedScope: home.card.requestScope, operationID: id, outcome: .wrongEnd,
+                                                             heldSince: nil, now: ArmHoldHome.at(deadline + 0.2)))
+            try home.draw(at: deadline + 0.2)
+        }
+        home.set(ArmHoldHome.garage, state)
+        _ = try #require(try home.store.recheckDoorOperation(expectedScope: home.card.requestScope, operationID: id,
+                                                             now: ArmHoldHome.at(deadline + 1)))
+        try home.draw(at: deadline + 1.2)
+        return home
+    }
+
+    @Test("Open in the place of a tapped Check again is held, then free", arguments: [true, false])
+    func openAfterTappedCheckAgain(ended: Bool) throws {
+        let home = try garageCheckedAgain("closed", ended: ended, stops: false), handed = WidgetProgressAction.garageOpen.timing.deadline + 1.2
+        #expect(home.key(.garage) == "open" && home.card.garage?.openDimmed == true)
+        #expect(try home.tap(.garage, "open", at: handed + 0.5) == nil)
+        #expect(try home.tap(.garage, "open", at: handed + Self.holds - 0.1) == nil)
+        #expect(try home.tap(.garage, "open", at: handed + Self.holds + Self.more) != nil)
+    }
+
+    @Test("Close and Stop in the place of a tapped Check again are free", arguments: [("open", "close"), ("opening", "stop")])
+    func closeAndStopAfterTappedCheckAgain(state: String, key: String) throws {
+        let home = try garageCheckedAgain(state, ended: false, stops: true)
+        #expect(home.key(.garage) == key)
+        #expect(try home.tap(.garage, key, at: WidgetProgressAction.garageOpen.timing.deadline + 1.3) != nil)
+    }
+
     @Test("The garage's Try again: free after an Open that ended at its deadline, held when Check again had stood there longer",
           arguments: [(0.2, false), (KeyHold.plannedCountsBeforeRetry, true)])
     func garageEnded(after: TimeInterval, held: Bool) throws {

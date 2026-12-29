@@ -15,6 +15,8 @@ struct HaCommandState {
     var alarmEndedAt: Date?
     var lockEndedAt: Date?
     var armHold: KeyHold?
+    var lockHold: KeyHold?
+    var garageHold: KeyHold?
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -142,7 +144,7 @@ extension HaStateStore {
     }
 
     /// Check again on a held garage line: the next reading after `now` ends the hold. A step
-    /// still pending past its deadline is ended as no answer first. Never a send.
+    /// still pending past its deadline is ended as no answer first. Never a send. An Open that takes this key's place is held.
     public func recheckDoorOperation(expectedScope: String, operationID: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.doorOperation, operation.id == operationID,
@@ -154,6 +156,7 @@ extension HaStateStore {
                 operation.error = widgetHeldLine(step, .noAnswer).forms[0]
             }
             operation.recheckAt = now
+            state.garageHold = (state.garageHold ?? KeyHold()).oldTapped()
             state.doorOperation = operation
             state.collectionReads.removeValue(forKey: "doors")
             return (true, true)
@@ -210,7 +213,8 @@ extension HaStateStore {
     }
 
     /// Check again on a held lock line: the next reading after `now` decides it
-    /// (`lockHeldDecision`). A step still pending past its deadline is ended as no answer first.
+    /// (`lockHeldDecision`). A step still pending past its deadline is ended as no answer first. An Unlock that takes
+    /// this key's place is held.
     public func recheckLockOperation(expectedScope: String, operationID: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
@@ -223,6 +227,7 @@ extension HaStateStore {
                 state.lockEndedAt = now
             }
             operation.recheckAt = now
+            state.lockHold = (state.lockHold ?? KeyHold()).oldTapped()
             state.alarmOperation = operation
             state.alarmRevision = UUID().uuidString
             return (true, true)

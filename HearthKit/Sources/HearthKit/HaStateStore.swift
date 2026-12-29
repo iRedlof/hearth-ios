@@ -728,7 +728,8 @@ public struct HaStateStore: Sendable {
                 failures: stored.failures, doorOperation: stored.doorOperation, doorActionRevision: stored.doorActionRevision,
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
                 collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt,
-                lockEndedAt: stored.lockEndedAt, armHold: stored.armHold)
+                lockEndedAt: stored.lockEndedAt, armHold: stored.armHold, lockHold: stored.lockHold,
+                garageHold: stored.garageHold)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
@@ -736,7 +737,7 @@ public struct HaStateStore: Sendable {
                 stored.alarmOperation = state.alarmOperation; stored.alarmRevision = state.alarmRevision
                 stored.collectionReads = state.collectionReads
                 stored.armNotices = state.armNotices; stored.alarmEndedAt = state.alarmEndedAt; stored.armHold = state.armHold
-                stored.lockEndedAt = state.lockEndedAt
+                stored.lockEndedAt = state.lockEndedAt; stored.lockHold = state.lockHold; stored.garageHold = state.garageHold
                 try write(stored)
             }
             return (stored.snapshot, result.value)
