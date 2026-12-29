@@ -66,7 +66,9 @@ final class CpCardFitAuditTests: XCTestCase {
         // Every filled node read: charging 4, Done 5, overdue 5, on each of the two looks.
         XCTAssertEqual(Self.value(report, "trackerSamples"), 28, report)
         XCTAssertEqual(Self.value(report, "trackerDoneSamples"), 6, report)
-        for field in ["trackerDoneDelta", "trackerCurrentDelta", "trackerDoneRunDelta", "trackerOverdueDoneDelta",
+        // The line between two filled nodes is the same full run colour: charging's three, on each look.
+        XCTAssertEqual(Self.value(report, "trackerLineSamples"), 6, report)
+        for field in ["trackerLineDelta", "trackerDoneDelta", "trackerCurrentDelta", "trackerDoneRunDelta", "trackerOverdueDoneDelta",
                       "trackerOverdueCurrentDelta", "trackerGlyphDelta"] {
             XCTAssertLessThanOrEqual(Self.value(report, field), Self.trackerTolerance, "\(field): \(report)")
             XCTAssertGreaterThanOrEqual(Self.value(report, field), 0, "\(field) missing: \(report)")

@@ -244,7 +244,7 @@ struct CpCardTracker: View {
                 .frame(width: x(count - 1) - x(0), height: fit.track)
                 .position(x: (x(0) + x(count - 1)) / 2, y: y)
             if currentIndex > 0 {
-                Capsule().fill(monochrome ? Color.primary.opacity(0.8) : accent.opacity(0.85))
+                Capsule().fill(monochrome ? Color.primary.opacity(0.8) : accent)
                     .frame(width: x(currentIndex) - x(0), height: fit.track)
                     .position(x: (x(0) + x(currentIndex)) / 2, y: y)
             }

@@ -34,6 +34,7 @@ import HearthKit
         let overdue = looks.flatMap { samples(CpTrackerState(current: .done, marker: .overdue), look: $0) }
         let chargingDone = charging.filter { $0.node == .done }
         let filled = charging + done + overdue
+        let lines = looks.flatMap { lineColours(CpTrackerState(current: .charging, marker: nil), look: $0) }
         func worst(_ list: [Sample], _ colour: KeyPath<Sample, UInt32>, _ wanted: UInt32) -> Int {
             list.map { distance($0[keyPath: colour], wanted) }.max() ?? 255
         }
@@ -44,7 +45,8 @@ import HearthKit
             + "trackerDoneRunDelta=\(worst(done, \.fill, orange)) "
             + "trackerOverdueDoneDelta=\(worst(overdue.filter { $0.node == .done }, \.fill, orange)) "
             + "trackerOverdueCurrentDelta=\(worst(overdue.filter { $0.node == .current }, \.fill, red)) "
-            + "trackerGlyphDelta=\(worst(filled, \.glyph, white))"
+            + "trackerGlyphDelta=\(worst(filled, \.glyph, white)) "
+            + "trackerLineSamples=\(lines.count) trackerLineDelta=\(lines.map { distance($0, orange) }.max() ?? 255)"
     }
 
     // MARK: F-102: circles never merge into a bar
@@ -103,6 +105,19 @@ import HearthKit
             NSLog("[CpTrackerPixelAudit] cannot write the narrowest renders: %@", error.localizedDescription)
         }
         return "trackerNarrowest=\(written)"
+    }
+
+    /// The filled line's colour midway between each two filled nodes of `state`'s tracker on `look`.
+    static func lineColours(_ state: CpTrackerState, look: BeaconLook) -> [UInt32] {
+        let fit = CpTrackerFit(width: CpCardFitAuditScreen.cardSizes[1].width / 2)
+        let renderer = ImageRenderer(content: CpCardTracker(state: state, fit: fit, look: look,
+                                                            accentARGB: BeaconTone.orange.fillARGB))
+        renderer.scale = scale
+        guard let current = state.current, let image = renderer.cgImage, let pixels = Pixels(image) else { return [] }
+        return (0..<current.rawValue).map { index in
+            let from = fit.centre(index), to = fit.centre(index + 1)
+            return pixels.at(x: (from.x + to.x) / 2 * scale, y: (from.y + to.y) / 2 * scale)
+        }
     }
 
     /// The tracker for `state` on `look`, drawn, and each filled node read.
