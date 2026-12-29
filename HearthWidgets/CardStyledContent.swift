@@ -16,11 +16,10 @@ struct CardStyledContent<Content: View>: View {
     private let catchesTaps: Bool
     @Environment(\.widgetFamily) private var family
 
-    /// `catchesTaps`: false while a tap beside this card's keys should open Hearth, although its kind lies on the catcher.
-    init(beacon kind: HomeWidgetKind, catchesTaps: Bool = true, @ViewBuilder content: () -> Content) {
+    init(beacon kind: HomeWidgetKind, @ViewBuilder content: () -> Content) {
         self.style = CardStyleStore.effectiveStyle(for: kind)
         self.content = content()
-        self.catchesTaps = catchesTaps && kind.liesOnTapCatcher
+        self.catchesTaps = kind.liesOnTapCatcher
     }
 
     var body: some View {
