@@ -5,8 +5,8 @@ import Foundation
 /// as entries of one timeline: the line at 3 s and every 10 s, no answer at the deadline (drawn even if
 /// the extension's own wait was ended first), a duplicate tap's note going after 4 s, and a failed
 /// Unlock's Try again giving way to the row's own key when its window closes. A key's ring
-/// moves by itself between entries. The card is also drawn again shortly after a door's tap and
-/// after the front door's end, so it doesn't depend on the end of the key's action alone.
+/// moves by itself between entries. The card is also drawn again shortly after a door's tap, after the front door's
+/// end and after Check again on the garage, so it doesn't depend on the end of the key's action alone.
 public struct AlarmProgressTimeline: Equatable, Sendable {
     /// When the card is drawn again, after `now`, in order.
     public let redraws: [Date]
@@ -34,6 +34,14 @@ private func doorStepEndRedraws(_ context: HaStoreSnapshot, now: Date) -> [Date]
     guard context.alarmOperation?.pending != true, let ended = context.lockEndedAt,
           ended.timeIntervalSince(now) <= 60 else { return [] }
     return doorStepRedraws.map(ended.addingTimeInterval)
+}
+
+/// The same times after Check again on the garage: that step is over, so the answer's card would come only once. None while the
+/// alarm's or the front door's command runs, and none from a tap more than a minute ahead (a clock set back).
+private func garageCheckAgainRedraws(_ context: HaStoreSnapshot, now: Date) -> [Date] {
+    guard context.alarmOperation?.pending != true, let asked = context.doorOperation?.recheckAt,
+          asked.timeIntervalSince(now) <= 60 else { return [] }
+    return doorStepRedraws.map(asked.addingTimeInterval)
 }
 
 public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
@@ -67,6 +75,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
         }
     }
     dates += doorStepEndRedraws(context, now: now)
+    dates += garageCheckAgainRedraws(context, now: now)
     if let read = armNoticeReadAt(context.armNotices, now: now) { reload = min(reload ?? read, read) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()
     return AlarmProgressTimeline(redraws: redraws, reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })
