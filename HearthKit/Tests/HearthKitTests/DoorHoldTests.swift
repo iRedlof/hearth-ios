@@ -431,6 +431,21 @@ struct DoorHoldTests {
         #expect(try home.tap("unlock", at: handed + Self.holds + Self.more, on: ArmHoldHome.lock) != nil)
     }
 
+    @Test("After a tapped Check again the front door's key is dimmed on every planned card, as Try again and then as Unlock, and bright by its own card at the end")
+    func plannedAfterTappedCheckAgain() throws {
+        let home = try checkedAgain("locked"), tapped = Self.unlockDeadline + 1, ends = ArmHoldHome.at(tapped + 0.2 + Self.holds)
+        let retryEnds = ArmHoldHome.at(tapped + unlockRetryWindow)      // the tap ended the Unlock
+        let bright = try #require(home.cards.last), dimmed = home.cards.dropLast()
+        #expect(abs(bright.at.timeIntervalSince(ends)) < 0.01)
+        #expect(bright.card.unlockDimmed != true && bright.card.lockHeld?.key == .rowAction && bright.card.doorAction == .unlock)
+        #expect(dimmed.contains { $0.at <= retryEnds } && dimmed.contains { $0.at > retryEnds && $0.at <= retryEnds.addingTimeInterval(1) })
+        for (at, card) in dimmed {
+            #expect(card.unlockDimmed == true, "at \(at)")
+            let key: WidgetHeldKey = at <= retryEnds ? .tryAgain : .rowAction, retry: String? = at <= retryEnds ? "unlock" : nil
+            #expect(card.lockHeld?.key == key && card.lockRetry == retry && card.doorAction == .unlock, "at \(at)")
+        }
+    }
+
     @Test("Lock in the place of a tapped Check again is free, also on a jammed lock", arguments: ["unlocked", "jammed"])
     func lockAfterTappedCheckAgain(state: String) throws {
         let home = try checkedAgain(state)
