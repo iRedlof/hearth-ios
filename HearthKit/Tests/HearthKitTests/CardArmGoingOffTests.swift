@@ -89,6 +89,46 @@ struct CardArmGoingOffTests {
         #expect(try home.record() == nil)
     }
 
+    /// Seconds count from the card that has Disarm beside the Arm without an answer.
+    @Test("A late answer to an Arm, or the siren: the Disarm on the card from before it works, once, but not in its 5 s; Arm never does",
+          arguments: [("pending", "triggered"), ("armed_home", "triggered"), ("armed_home", "armed_away"), ("armed_home", "arming")])
+    func lateAnswerBehindOldCard(state: String, late: String) throws {
+        let home = ArmHoldHome(), panel = ArmHoldHome.panel, scope = "fixture"
+        try home.draw(at: -600)
+        let arm = try #require(try home.tap("armAway", at: -60))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: scope, operationID: arm, now: ArmHoldHome.at(-59)) == .claimed)
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: scope, operationID: arm, end: .noAnswer, now: ArmHoldHome.at(-40)))
+        try home.draw(at: -39)
+        home.set(panel, state)
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm] && home.card.alarmKeyTitle(for: "disarm") == nil)
+        _ = try #require(try home.store.settleAlarmStep(expectedScope: scope, operationID: arm,
+            reading: ArmHoldHome.reading(panel, late, at: 3), requestedAt: ArmHoldHome.at(3), now: ArmHoldHome.at(3)))
+        #expect(try home.store.snapshot().alarmOperation == nil)
+        // No new card was drawn.
+        #expect(try home.tap("armAway", at: 3.5) == nil)
+        if late != "triggered" { #expect(try home.tap("disarm", at: 4) == nil) }
+        #expect(try home.tap("disarm", at: late == "triggered" ? 4 : 5.5) != nil)
+        #expect(try home.tap("disarm", at: 6) == nil)
+    }
+
+    @Test("In the entry delay the alarm is read again 15 s and 65 s after the Arm's end, until it says something else")
+    func readsAgain() async throws {
+        let home = Home("disarmed", fault: .armingThen("pending"))
+        _ = try await home.run(try home.begin("armAway"))
+        let end = home.seconds
+        func next(_ seconds: TimeInterval) throws -> TimeInterval? {
+            alarmProgressTimeline(try home.store.snapshot(), now: home.tap.addingTimeInterval(end + seconds)).reloadAt?
+                .timeIntervalSince(home.tap.addingTimeInterval(end))
+        }
+        #expect(try next(0) == 15)
+        try home.read("pending", at: end + 15)
+        #expect(try next(15) == 65)
+        #expect(try next(65) == nil && next(-600) == nil)
+        try home.read("triggered", at: end + 16)
+        #expect(try next(16) == nil)
+    }
+
     @Test("Its timed notice goes with that look, and nothing is told")
     func notice() async throws {
         let home = Home("disarmed", fault: .stays("triggered"), tap: .now)

@@ -91,6 +91,17 @@ struct LockRetryDisarmTests {
             entityID: alarm, action: "disarm", now: Home.at(5)) == nil)
     }
 
+    @Test("Another home, sign-in, alarm or door also forgets the repeat that a Disarm ended", arguments: ["home", "sign-in", "alarm", "door"])
+    func forgotten(changed: String) throws {
+        let home = Home(), lock = try home.retrying(alarm: "armed_home")
+        #expect(try home.tap("disarm", at: 5) != nil)
+        #expect(try home.store.snapshot().tellsLockFailure(lock))
+        let now = try home.store.saveConfig(HaConfig(baseUrl: changed == "home" ? "https://other.example" : "https://home.example",
+            token: changed == "sign-in" ? "other" : "fixture", entityId: changed == "alarm" ? "alarm_control_panel.other" : Home.panel,
+            lockId: changed == "door" ? "lock.other" : Home.lock, lockName: "Front Door"))
+        #expect(now.lockRetryLeft == nil && !now.tellsLockFailure(lock))
+    }
+
     @Test("Goodnight's Arm left meanwhile: the Disarm from the card before sends nothing, the newest card's does")
     func afterGoodnight() throws {
         let home = Home()

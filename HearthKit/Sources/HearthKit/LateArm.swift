@@ -6,20 +6,27 @@ let lateArmReadAfter: TimeInterval = 12
 let lateArmSecondRead: TimeInterval = 18
 /// Without it so long after it was due, "Disarmed" is drawn as old.
 let lateArmOldAfter: TimeInterval = 8
+/// It can come at most so long after its send, as long as an alarm that is arming is followed.
+let lateArmCounts = alarmArmingReadsFor
+/// Behind an Arm of the card's own the entry delay runs: so long after that Arm's end the alarm is read again, once for a siren
+/// that starts soon, once for one at the end of a delay of a minute.
+let entryDelayReads: [TimeInterval] = [15, 65]
 /// iOS may ask for a reading a little early; it still counts.
 private let lateArmSlack: TimeInterval = 2
 
-/// An Arm the home never answered: it may still arrive, also after a Disarm. Kept until an Arm is answered or the next one
-/// begins. Nothing is ever sent because of it; it only asks for a reading.
+/// An Arm the home never answered: it may still arrive, also after a Disarm. Kept until an Arm is answered, the next one
+/// begins, or a Disarm begins when it is over (`lateArmIsOver`). Nothing is ever sent because of it; it only asks for a reading.
 public struct LateArm: Codable, Sendable, Equatable {
+    /// When that Arm was sent.
+    let sentAt: Date
     /// When the reading is due. nil until a Disarm has ended.
     private(set) var readAt: Date?
 
     /// What stands after `operation` ended at `now`. `answered`: the home has answered it, or it never went out.
     static func after(_ operation: AlarmOperation, answered: Bool, at now: Date, _ before: LateArm?) -> LateArm? {
         guard let action = AlarmAction(rawValue: operation.action) else { return before }
-        if action.isArm { return answered ? nil : LateArm() }
-        return before.map { _ in LateArm(readAt: now.addingTimeInterval(lateArmReadAfter)) }
+        if action.isArm { return answered ? nil : LateArm(sentAt: operation.dispatchedAt ?? operation.startedAt) }
+        return before.map { LateArm(sentAt: $0.sentAt, readAt: now.addingTimeInterval(lateArmReadAfter)) }
     }
 }
 
@@ -31,6 +38,22 @@ extension HaStoreSnapshot {
               alarmObservation(reading, entityID: id)?.state == AlarmAction.disarm.target,
               reading.checkedAt < due.addingTimeInterval(-lateArmSlack) else { return nil }
         return due
+    }
+
+    /// It can't come any more: too long ago, or the reading that was due has come and says how the alarm is.
+    func lateArmIsOver(at now: Date) -> Bool {
+        guard let late = lateArm else { return false }
+        if abs(now.timeIntervalSince(late.sentAt)) > lateArmCounts { return true }
+        guard let due = late.readAt, let id = config?.entityId, let reading = readings[id],
+              let panel = alarmObservation(reading, entityID: id) else { return false }
+        return reading.checkedAt >= due.addingTimeInterval(-lateArmSlack) && !["unavailable", "unknown"].contains(panel.state)
+    }
+
+    /// The next reading while the entry delay runs shortly after the end of the card's Arm: nothing else would show the siren soon.
+    func entryDelayRead(after now: Date) -> Date? {
+        guard alarmOperation == nil, let ended = alarmEndedAt, now >= ended.addingTimeInterval(-lateArmSlack), let id = config?.entityId,
+              readings[id].flatMap({ alarmObservation($0, entityID: id) })?.state == "pending" else { return nil }
+        return entryDelayReads.map(ended.addingTimeInterval).first { $0 > now.addingTimeInterval(lateArmSlack) }
     }
 
     /// The next of its at most two readings. None far ahead (a clock set back).

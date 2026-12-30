@@ -144,6 +144,56 @@ struct LateArmTests {
         #expect(try home.store.snapshot().lateArm == nil)
     }
 
+    /// An Arm tapped at 0, sent at 1, without an answer at 20; the alarm is on all the same, drawn at `seen`.
+    private func unanswered(seen: TimeInterval) throws -> ArmHoldHome {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        let arm = try #require(try home.tap("armAway", at: 0))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: arm, now: ArmHoldHome.at(1)) == .claimed)
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: arm, end: .noAnswer, now: ArmHoldHome.at(20)))
+        try home.draw(at: 30)
+        home.set(ArmHoldHome.panel, "armed_home")
+        try home.draw(at: seen)
+        return home
+    }
+    /// The card's Disarm works 2 s after its tap.
+    private func disarm(_ home: ArmHoldHome, at seconds: TimeInterval) throws {
+        let id = try #require(try home.tap("disarm", at: seconds))
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: id, end: .confirmed, now: ArmHoldHome.at(seconds + 2)))
+        home.set(ArmHoldHome.panel, "disarmed")
+    }
+
+    @Test("Only a Disarm tapped within 5 minutes of that Arm's send asks for it; a later one forgets the Arm", arguments: [(301.0, true), (302.0, false)])
+    func daysLater(tapped: TimeInterval, asks: Bool) throws {
+        let home = try unanswered(seen: tapped - 10)
+        try disarm(home, at: tapped)
+        #expect(try home.store.snapshot().lateArm?.readAt == (asks ? ArmHoldHome.at(tapped + 14) : nil))
+    }
+
+    @Test("Once its reading has come it is over: armed at the keypad and disarmed again, no more reading and no \"Not checked recently\"")
+    func readingCame() throws {
+        let home = try unanswered(seen: 40)
+        try disarm(home, at: 50)
+        #expect(try home.store.snapshot().lateArm?.readAt == ArmHoldHome.at(64))
+        try home.draw(at: 64)
+        home.set(ArmHoldHome.panel, "armed_home")
+        try home.draw(at: 100)
+        try disarm(home, at: 110)
+        #expect(try home.store.snapshot().lateArm == nil)
+        try home.draw(at: 113)
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: ArmHoldHome.at(113)).reloadAt == nil)
+        #expect(home.cards.allSatisfy { $0.card.error == nil && $0.card.actions == [.armHome, .armAway] })
+    }
+
+    @Test("A 408 says no but proves nothing: that Arm may still arrive")
+    func unclearNo() async throws {
+        let home = Home("disarmed", fault: .unclearNo)
+        _ = try await home.run(try home.begin("armAway"))
+        #expect(try home.store.snapshot().lateArm != nil)
+        try await disarm(home)
+        #expect(try reload(home) == home.date.addingTimeInterval(12))
+    }
+
     @Test("A clock set back asks for no reading far ahead")
     func clockSetBack() async throws {
         let (home, _) = try await disarmedBehindArm()

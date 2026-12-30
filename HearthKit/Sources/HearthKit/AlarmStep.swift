@@ -115,7 +115,7 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
         if Task.isCancelled, facts.handedOver, !facts.refused { return false }
         end = alarmStepEnd(error, facts: facts)
     }
-    if try store.finishAlarmStep(expectedScope: scope, operationID: id, end: end, now: now()) != nil { await redraw() }
+    if try store.finishAlarmStep(expectedScope: scope, operationID: id, end: end, mayHaveLanded: facts.refused && !facts.clearNo, now: now()) != nil { await redraw() }
     await notices.ended(id, armNoticeEnd(end, facts: facts), store: store)
     return end == .confirmed
 }
@@ -246,14 +246,15 @@ extension AlarmOperation {
 
 extension HaStateStore {
     /// Writes an Arm's or Disarm's end once, with a new card number, so a key of the card before it sends nothing.
-    public func finishAlarmStep(expectedScope: String, operationID: String, end: AlarmStepEnd,
+    /// `mayHaveLanded`: the home said no, but not so that it is certain (`armRefused`).
+    public func finishAlarmStep(expectedScope: String, operationID: String, end: AlarmStepEnd, mayHaveLanded: Bool = false,
                                 now: Date = .now) throws -> HaStoreSnapshot? {
         let done = try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending, operation.isAlarmStep else { return (false, false) }
             let answered = switch end {
             case .confirmed, .arming, .notSent: true
-            case .goingOff, .failed: operation.sendUncertain != true
+            case .goingOff, .failed: operation.sendUncertain != true && !mayHaveLanded
             case .noAnswer: false
             }
             state.lateArm = LateArm.after(operation, answered: answered, at: now, state.lateArm)
@@ -307,7 +308,9 @@ extension HaStateStore {
             state.lateArm = LateArm.after(operation, answered: observed.state != "triggered", at: now, state.lateArm)
             state.alarmOperation = nil
             state.alarmEndedAt = reading.checkedAt
-            state.alarmRevision = UUID().uuidString
+            // Beside an Arm without an answer the card may already have a working Disarm: tapped at this moment it still counts.
+            // Only a Disarm does, and its wait goes on, so a second tap on Arm sends nothing.
+            if AlarmAction(rawValue: operation.action)?.isArm == true { state.renumberKeepingDisarm() } else { state.alarmRevision = UUID().uuidString }
             return (true, true)
         }
         return done.value ? done.snapshot : nil
@@ -359,6 +362,7 @@ extension AlarmProgressTimeline {
         }
         if let read = context.lateArmRead(after: now) { reload = min(reload ?? read, read) }
         if let old = context.lateArmOldAt { dates.append(old) }
+        if let read = context.entryDelayRead(after: now) { reload = min(reload ?? read, read) }
         if let operation = context.alarmOperation, operation.isAlarmStep, operation.pending {
             let after = { (seconds: TimeInterval) in operation.startedAt.addingTimeInterval(seconds) }
             dates += alarmStepRedraws.map(after)

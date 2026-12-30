@@ -351,6 +351,7 @@ public struct HaStateStore: Sendable {
             || config == nil || !haSameConnection(stored.config, config) {
             stored.alarmRevision = UUID().uuidString
             stored.alarmOperation = nil
+            stored.lockRetryLeft = nil
             stored.lateArm = nil
         }
         if config == nil || haCollectionSelectionChanged(stored.config, config) {
@@ -881,7 +882,7 @@ public struct HaStateStore: Sendable {
                 operation.jammedRetryUntil = stored.alarmOperation?.endedAt?.addingTimeInterval(unlockRetryWindow)
             }
             if let panelAction {
-                if panelAction.isArm { stored.lateArm = nil }
+                if panelAction.isArm || stored.snapshot.lateArmIsOver(at: now) { stored.lateArm = nil }
                 stored.armNotices = stored.armNotices.map { $0.overtaken(at: now) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
