@@ -22,7 +22,7 @@ struct RoutinesPage: View {
                     icon: "sparkle",
                     hue: .purple,
                     title: "Learn my routines",
-                    subtitle: "Shows a one-tap suggestion on your widget near the usual time"
+                    subtitle: "Shows here what you often do at about the same time"
                 ) {
                     HearthSwitch(isOn: Binding(
                         get: { enabled },
@@ -82,7 +82,7 @@ struct RoutinesPage: View {
                     .font(HearthFont.cardHeading.font)
                     .foregroundStyle(HearthColor.ink(scheme))
 
-                Text("A suggestion appears once you've done two or more of the same things together, at about the same time, on 4 of the last 7 weekdays (or 4 of the last 7 weekend days).")
+                Text("A routine appears here once you've used the alarm, the front door lock or Goodnight at about the same time on 4 of the last 7 days.")
                     .font(HearthFont.subtitle.font)
                     .foregroundStyle(HearthColor.sub(scheme))
                     .multilineTextAlignment(.center)
@@ -105,9 +105,7 @@ struct RoutinesPage: View {
     }
 
     private func routineCard(_ routine: RoutineEntry) -> some View {
-        let (surfaceName, _) = surfaceForRoutine(routine)
-
-        return HearthGroup {
+        HearthGroup {
             VStack(alignment: .leading, spacing: HearthMetrics.groupInset * 0.75) {
                 // Header: the time in bold, its pattern right under it, and the X button.
                 HStack(alignment: .top) {
@@ -138,17 +136,6 @@ struct RoutinesPage: View {
 
                 // Action pills
                 actionPillsRow(routine.entityIDs)
-
-                // Appears on row: it names a widget, so the widget glyph.
-                HStack(spacing: 8) {
-                    Image(systemName: "paintpalette")
-                        .font(HearthFont.iconSmall.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                    Text("Appears on \(surfaceName) around \(formatTime(routine.medianTime))")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                }
-                .padding(.top, 4)
 
                 // Same as Goodnight key row (if applicable)
                 if routine.matchesGoodnightKey {
@@ -189,19 +176,18 @@ struct RoutinesPage: View {
     }
 
     private func actionPillsRow(_ entityIDs: [String]) -> some View {
-        let names = entityIDs.map { entityName(from: $0) }
         // Each chip on one line; chips that do not fit start the next row.
         return HearthFlowLayout(spacing: 8) {
-            ForEach(Array(names.enumerated()), id: \.offset) { _, name in
-                actionPill(name)
+            ForEach(Array(entityIDs.enumerated()), id: \.offset) { _, entityID in
+                actionPill(entityID)
             }
         }
     }
 
-    private func actionPill(_ name: String) -> some View {
+    private func actionPill(_ entityID: String) -> some View {
         HStack(spacing: 6) {
-            iconForAction(name)
-            Text(name)
+            iconForAction(entityID)
+            Text(RoutineStepText.name(entityID))
                 .font(HearthFont.pill.font.weight(.medium))
                 .lineLimit(1)
                 .fixedSize()
@@ -213,34 +199,12 @@ struct RoutinesPage: View {
         .clipShape(Capsule())
     }
 
-    private func iconForAction(_ name: String) -> some View {
-        let iconName = iconNameForAction(name)
-        return Image(systemName: iconName)
+    private func iconForAction(_ entityID: String) -> some View {
+        Image(systemName: RoutineStepText.symbol(entityID))
             .font(HearthFont.iconSmall.font)
     }
 
     // MARK: - Helpers
-
-    /// Derives the surface name and icon from the routine's actions (I3 fix).
-    /// Returns (surfaceName, iconName) based on the dominant entity domain.
-    private func surfaceForRoutine(_ routine: RoutineEntry) -> (String, String) {
-        let domains = routine.entityIDs.compactMap { entityID -> String? in
-            entityID.split(separator: ".").first.map(String.init)
-        }
-
-        // Priority: lights > alarm > lock > garage
-        if domains.contains("light") {
-            return ("Lights", "lightbulb")
-        } else if domains.contains("alarm_control_panel") {
-            return ("Home alarm", "shield")
-        } else if domains.contains("lock") {
-            return ("Locks", "lock")
-        } else if domains.contains("cover") {
-            return ("Garage", "door.garage.closed")
-        } else {
-            return ("Home", "house")
-        }
-    }
 
     private func loadRoutines() {
         let history = ActionHistoryStore.load()
@@ -262,47 +226,6 @@ struct RoutinesPage: View {
 
     private func formatTime(_ date: Date) -> String {
         HearthTimeFormatter.shortTime(date)
-    }
-
-    private func entityName(from entityID: String) -> String {
-        // Simple name extraction: "light.kitchen" → "Kitchen off", "cover.garage_1" → "Close Garage"
-        let parts = entityID.split(separator: ".")
-        guard parts.count >= 2 else { return entityID }
-
-        let domain = String(parts[0])
-        let rawName = String(parts[1])
-        // Strip numeric suffix for cleaner names (garage_1 → Garage)
-        let cleanName = rawName.replacingOccurrences(of: "_\\d+$", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
-
-        switch domain {
-        case "light":
-            return "\(cleanName) off"
-        case "cover":
-            return "Close \(cleanName)"
-        case "lock":
-            return "Lock \(cleanName)"
-        case "alarm_control_panel":
-            return "Arm night"
-        default:
-            return cleanName
-        }
-    }
-
-    private func iconNameForAction(_ name: String) -> String {
-        let lower = name.lowercased()
-        if lower.contains("off") {
-            return "lightbulb.fill"  // Mock shows lightbulb for off
-        } else if lower.contains("close") {
-            return "door.garage.closed"
-        } else if lower.contains("lock") {
-            return "lock.fill"
-        } else if lower.contains("arm") {
-            return "shield.fill"  // Mock shows filled shield for arm
-        } else {
-            return "square.fill"
-        }
     }
 }
 
@@ -394,7 +317,7 @@ private struct RoutinesPagePreview: View {
                         icon: "arrow.triangle.2.circlepath",
                         hue: .purple,
                         title: "Learn my routines",
-                        subtitle: "Shows a one-tap suggestion on your widget near the usual time"
+                        subtitle: "Shows here what you often do at about the same time"
                     ) {
                         HearthSwitch(isOn: $enabled)
                     }
@@ -418,7 +341,7 @@ private struct RoutinesPagePreview: View {
                                     .font(HearthFont.cardHeading.font)
                                     .foregroundStyle(HearthColor.ink(scheme))
 
-                                Text("A suggestion appears after Hearth sees you do the same steps several times.")
+                                Text("A routine appears here once you've used the alarm, the front door lock or Goodnight at about the same time on 4 of the last 7 days.")
                                     .font(HearthFont.subtitle.font)
                                     .foregroundStyle(HearthColor.sub(scheme))
                                     .multilineTextAlignment(.center)
@@ -454,9 +377,7 @@ private struct RoutinesPagePreview: View {
 
     /// Preview-compatible routine card rendering (N4 fix: reuses real card structure).
     private func routineCardPreview(_ routine: RoutineEntry) -> some View {
-        let (surfaceName, surfaceIcon) = surfaceForRoutinePreview(routine)
-
-        return HearthGroup {
+        HearthGroup {
             VStack(alignment: .leading, spacing: HearthMetrics.groupInset * 0.75) {
                 // Header: big time + X button
                 HStack {
@@ -479,17 +400,6 @@ private struct RoutinesPagePreview: View {
                 // Action pills
                 actionPillsRowPreview(routine.entityIDs)
 
-                // Appears on row
-                HStack(spacing: 8) {
-                    Image(systemName: surfaceIcon)
-                        .font(HearthFont.iconSmall.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                    Text("Appears on \(surfaceName) around \(formatTime(routine.medianTime))")
-                        .font(HearthFont.subtitle.font)
-                        .foregroundStyle(HearthColor.sub(scheme))
-                }
-                .padding(.top, 4)
-
                 // Same as Goodnight key row
                 if routine.matchesGoodnightKey {
                     HStack(spacing: 8) {
@@ -503,24 +413,6 @@ private struct RoutinesPagePreview: View {
                 }
             }
             .padding(HearthMetrics.groupInset)
-        }
-    }
-
-    private func surfaceForRoutinePreview(_ routine: RoutineEntry) -> (String, String) {
-        let domains = routine.entityIDs.compactMap { entityID -> String? in
-            entityID.split(separator: ".").first.map(String.init)
-        }
-
-        if domains.contains("light") {
-            return ("Lights", "lightbulb")
-        } else if domains.contains("alarm_control_panel") {
-            return ("Home alarm", "shield")
-        } else if domains.contains("lock") {
-            return ("Locks", "lock")
-        } else if domains.contains("cover") {
-            return ("Garage", "door.garage.closed")
-        } else {
-            return ("Home", "house")
         }
     }
 
@@ -544,18 +436,17 @@ private struct RoutinesPagePreview: View {
     }
 
     private func actionPillsRowPreview(_ entityIDs: [String]) -> some View {
-        let names = entityIDs.map { entityNamePreview(from: $0) }
-        return HStack(spacing: 8) {
-            ForEach(Array(names.enumerated()), id: \.offset) { _, name in
-                actionPillPreview(name)
+        HStack(spacing: 8) {
+            ForEach(Array(entityIDs.enumerated()), id: \.offset) { _, entityID in
+                actionPillPreview(entityID)
             }
         }
     }
 
-    private func actionPillPreview(_ name: String) -> some View {
+    private func actionPillPreview(_ entityID: String) -> some View {
         HStack(spacing: 6) {
-            iconForActionPreview(name)
-            Text(name)
+            iconForActionPreview(entityID)
+            Text(RoutineStepText.name(entityID))
                 .font(HearthFont.pill.font)
         }
         .foregroundStyle(HearthColor.ink(scheme))
@@ -565,48 +456,8 @@ private struct RoutinesPagePreview: View {
         .clipShape(Capsule())
     }
 
-    private func iconForActionPreview(_ name: String) -> some View {
-        let iconName = iconNameForActionPreview(name)
-        return Image(systemName: iconName)
+    private func iconForActionPreview(_ entityID: String) -> some View {
+        Image(systemName: RoutineStepText.symbol(entityID))
             .font(HearthFont.iconSmall.font)
-    }
-
-    private func entityNamePreview(from entityID: String) -> String {
-        let parts = entityID.split(separator: ".")
-        guard parts.count >= 2 else { return entityID }
-
-        let domain = String(parts[0])
-        let rawName = String(parts[1])
-        let cleanName = rawName.replacingOccurrences(of: "_\\d+$", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
-
-        switch domain {
-        case "light":
-            return "\(cleanName) off"
-        case "cover":
-            return "Close \(cleanName)"
-        case "lock":
-            return "Lock \(cleanName)"
-        case "alarm_control_panel":
-            return "Arm night"
-        default:
-            return cleanName
-        }
-    }
-
-    private func iconNameForActionPreview(_ name: String) -> String {
-        let lower = name.lowercased()
-        if lower.contains("off") {
-            return "lightbulb.fill"
-        } else if lower.contains("close") {
-            return "door.garage.closed"
-        } else if lower.contains("lock") {
-            return "lock.fill"
-        } else if lower.contains("arm") {
-            return "shield.fill"
-        } else {
-            return "square.fill"
-        }
     }
 }

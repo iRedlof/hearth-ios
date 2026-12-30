@@ -50,6 +50,7 @@ struct SafetyAlertsPage: View {
             // Description sections (always show)
             failureDescriptionSection
             retryDescriptionSection
+            goodnightDescriptionSection
         }
         .task {
             notificationStatus = await HouseNotify.authorizationStatus()
@@ -79,6 +80,11 @@ struct SafetyAlertsPage: View {
 
     private var retryDescriptionSection: some View {
         HearthFootnote("For a lock, Hearth tries again before it tells you.", icon: "arrow.clockwise")
+    }
+
+    private var goodnightDescriptionSection: some View {
+        HearthFootnote("A lock or garage that fails during Goodnight is only named in Goodnight's own closing message.",
+                       icon: "moon.stars")
     }
 
     // MARK: - Helpers
