@@ -67,9 +67,13 @@ func activityPanelParts(_ item: ActivityItem) -> ActivityDisplayParts {
     return ActivityDisplayParts(name: parts.name, action: "shut")
 }
 
-/// A door that opened is drawn open.
+/// A door that opened and a lock that was unlocked are drawn open. The car's own symbol has no open form.
 func activityPanelIcon(_ item: ActivityItem, verb: String) -> String {
-    item.kind == .door && verb == "opened" ? "door.left.hand.open" : activityIcon(item.kind)
+    switch (item.kind, verb) {
+    case (.door, "opened"): "door.left.hand.open"
+    case (.lock, "unlocked"), (.lock, "open"): "lock.open.fill"
+    default: activityIcon(item.kind)
+    }
 }
 
 /// "by Ring Armed & Home routine", or nil when nothing says who.

@@ -32,7 +32,7 @@ struct ActivityPanelTests {
                                          detail: "shut · 9:55 AM\nby Ring Armed & Home routine", tone: .unknown))
         #expect(result.rows.map(\.name) == ["Back Door", "Front Door", "Home Alarm", "Tesla"])
         #expect(result.rows.map(\.lines) == [["Opened 8:15 AM"], ["Unlocked 9:00 AM"], ["Disarmed 9:30 AM"], ["Plugged in 7:30 AM"]])
-        #expect(result.rows.map(\.icon) == ["door.left.hand.open", "lock.fill", "shield.fill", "bolt.fill"])
+        #expect(result.rows.map(\.icon) == ["door.left.hand.open", "lock.open.fill", "shield.fill", "bolt.fill"])
         #expect(result.prompt == nil)
         #expect(result.note == nil)
         #expect(result.checked == "10:00 AM")
@@ -108,6 +108,20 @@ struct ActivityPanelTests {
         #expect(result.rail.word == "Front Door")
         #expect(result.rail.detail == "locked · 9:55 AM")
         #expect(result.rows.map(\.name) == ["Back Door"] && result.rows.map(\.lines) == [["Shut 9:50 AM"]])
+    }
+
+    @Test("A lock that was unlocked last has the open lock, in its row and on the rail; any other the closed one")
+    func unlockedGlyph() {
+        let glyphs = { (kind: ActivityKind, action: String) -> [String] in
+            let lock = self.item(5, kind, "Gate", action)
+            let row = self.panel(ActivitySnapshot(items: [self.item(1, .alarm, "Home Alarm", "disarmed"), lock], checkedAt: "")).rows
+            return row.map(\.icon) + [self.panel(ActivitySnapshot(items: [lock], checkedAt: "")).rail.icon]
+        }
+        #expect(glyphs(.lock, "unlocked") == ["lock.open.fill", "lock.open.fill"])
+        #expect(glyphs(.lock, "open") == ["lock.open.fill", "lock.open.fill"])
+        #expect(glyphs(.lock, "locked") == ["lock.fill", "lock.fill"])
+        #expect(glyphs(.lock, "jammed") == ["lock.fill", "lock.fill"])
+        #expect(glyphs(.carLock, "unlocked") == ["car.fill", "car.fill"])
     }
 
     @Test("Each kind of event has its glyph")
