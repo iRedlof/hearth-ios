@@ -256,9 +256,10 @@ struct GoodnightGarageReadTests {
 
     @Test("A request for this door is in flight: nothing is sent, and Lock and Arm don't wait for it")
     func inFlight() async throws {
-        let house = GoodnightTestHouse(garages: [Self.garage: ["open", "closed"]])
+        let house = GoodnightTestHouse(garages: [Self.garage: ["open", "closed"]]), began = Date()
         let result = try await house.store.doorServiceGate(entityID: Self.garage).dispatch(isAuthorized: { true }) {
-            await goodnight(house)
+            try keepDoorHeld(in: house.directory, since: began)
+            return await goodnight(house, garageRead: GoodnightTestHouse.patientRead)
         }
         #expect(house.services == Self.rest)
         #expect(result.closing == "Goodnight completed successfully.")
