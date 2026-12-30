@@ -3,9 +3,9 @@ import Testing
 @testable import HearthKit
 
 /// A Disarm that wasn't sent (QA-717): the first good reading asked for after "Check again" shows the
-/// alarm's keys again; Disarm then takes no tap for 10 s.
+/// alarm's keys again; Disarm then takes no tap for 5 s (`DisarmRestTests`: after every other "Check again" too).
 /// Times are seconds since the tap on Disarm.
-@Suite("After Disarm wasn't sent, Check again shows the alarm's keys again, and Disarm waits 10 s")
+@Suite("After Disarm wasn't sent, Check again shows the alarm's keys again, and Disarm waits 5 s")
 struct UnsentDisarmTests {
     typealias Home = AlarmStepHome
     private static let panel = ArmHoldHome.panel, scope = "fixture"
@@ -107,13 +107,13 @@ struct UnsentDisarmTests {
 
     @Test("The front door's command stays as it is, and writes a running wait back unchanged")
     func frontDoor() throws {
-        let home = try checked(at: 20), waiting = try home.store.snapshot().armHold, card = try home.card()
+        let home = try checked(at: 20), waiting = try home.store.snapshot().disarmHold, card = try home.card()
         let started = try #require(try home.store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: card.alarmRevision,
             entityID: "lock.front", action: "lock", now: ArmHoldHome.at(22))?.alarmOperation)
         try home.store.recheckDisarm(now: ArmHoldHome.at(23))
         #expect(try home.record() == started)
         #expect(try home.store.claimLockStepDispatch(expectedScope: Self.scope, operationID: started.id, now: ArmHoldHome.at(23)) == .claimed)
-        #expect(try home.store.snapshot().armHold == waiting && waiting?.disarmFrom == ArmHoldHome.at(20))
+        #expect(try home.store.snapshot().disarmHold == waiting && waiting?.from == ArmHoldHome.at(20) && waiting?.until == ArmHoldHome.at(25))
     }
 
     @Test("After the check, a key from before the failed command and its old task send nothing")
@@ -129,16 +129,17 @@ struct UnsentDisarmTests {
         #expect(try home.record() == nil)
     }
 
-    // MARK: The 10 seconds
+    // MARK: The 5 seconds
 
-    @Test("A tap in the 10 s sends nothing, isn't remembered and doesn't make them longer; the first one after them is accepted, once")
+    @Test("A tap in the 5 s sends nothing, isn't remembered and doesn't make them longer; the first one after them is accepted, once")
     func waits() throws {
         let home = try checked(at: 20), card = try home.card(), before = try home.store.snapshot()
-        for seconds in [20, 21, 25, 29, 29.9] { #expect(try tap(home, on: card, at: seconds) == false) }
+        for seconds in [20, 21, 23, 24.9] { #expect(try tap(home, on: card, at: seconds) == false) }
         let after = try home.store.snapshot()
-        #expect(after.armHold == before.armHold && after.alarmRevision == before.alarmRevision && after.alarmOperation == nil)
-        #expect(try tap(home, on: card, at: 31))
-        #expect(try tap(home, on: card, at: 31.5) == false)
+        #expect(after.armHold == before.armHold && after.disarmHold == before.disarmHold)
+        #expect(after.alarmRevision == before.alarmRevision && after.alarmOperation == nil)
+        #expect(try tap(home, on: card, at: 25))
+        #expect(try tap(home, on: card, at: 25.5) == false)
     }
 
     @Test("A slow reading: they begin with its answer, and the card is drawn again, not dimmed, when they end")
@@ -147,12 +148,12 @@ struct UnsentDisarmTests {
         try home.store.recheckDisarm(now: ArmHoldHome.at(-1))
         #expect(try settle(home.store, id, "armed_home", asked: 0, answered: 8))
         try home.draw(at: 0, handedOver: 8)
-        let end = ArmHoldHome.at(18), first = try #require(home.cards.first { $0.at >= end })
+        let end = ArmHoldHome.at(13), first = try #require(home.cards.first { $0.at >= end })
         #expect(first.at == end && first.card.disarmDimmed != true && first.card.actions == [.disarm])
         #expect(home.cards.filter { $0.at < end }.allSatisfy { $0.card.disarmDimmed == true && $0.card.armDimmed != true })
         #expect(home.cards.filter { $0.at >= end }.allSatisfy { $0.card.disarmDimmed != true })
-        #expect(try home.tap("disarm", at: 17) == nil)
-        #expect(try home.tap("disarm", at: 19) != nil)
+        #expect(try home.tap("disarm", at: 12.9) == nil)
+        #expect(try home.tap("disarm", at: 13) != nil)
     }
 
     @Test("A check that couldn't read: they begin with the later good reading")
@@ -164,17 +165,23 @@ struct UnsentDisarmTests {
         #expect(try settle(home.store, id, "armed_home", asked: 300))
         home.seconds = 300
         let card = try home.card()
-        #expect(try tap(home, on: card, at: 309) == false)
-        #expect(try tap(home, on: card, at: 311))
+        #expect(try tap(home, on: card, at: 304.9) == false)
+        #expect(try tap(home, on: card, at: 305))
     }
 
-    @Test("Arm wasn't sent, then armed at the keypad: Disarm there doesn't wait")
+    @Test("Arm wasn't sent, then armed at the keypad: Disarm there waits too, 5 s")
     func afterUnsentArm() throws {
-        let (home, id) = try unsent("armHome")
-        try home.read("armed_home", at: 20)
-        try home.store.recheckDisarm(now: ArmHoldHome.at(21))
-        #expect(try settle(home.store, id, "armed_home", asked: 22) == false)
-        #expect(try tap(home, on: try home.card(), at: 22.5))
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap("armHome", at: -120))
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: .notSent, now: ArmHoldHome.at(-104)))
+        try home.draw(at: -60)
+        #expect(home.card.alarmKeyTitle(for: "armHome") == AlarmKeyText.checkAgain)
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
+        #expect(try home.tap("disarm", at: 4.9) == nil)
+        #expect(try home.tap("disarm", at: 5) != nil)
     }
 
     @Test("A clock set back blocks nothing")
@@ -183,7 +190,7 @@ struct UnsentDisarmTests {
         #expect(try tap(home, on: try home.card(), at: 19))
     }
 
-    @Test("Another alarm chosen meanwhile: its Disarm works 10 s after the check at the latest")
+    @Test("Another alarm chosen meanwhile: its Disarm works 5 s after the check at the latest")
     func otherAlarm() throws {
         let home = try checked(at: 20), other = "alarm_control_panel.other"
         let chosen = try home.store.saveConfig(HaConfig(baseUrl: "https://home.example", token: "fixture", entityId: other,
@@ -192,8 +199,8 @@ struct UnsentDisarmTests {
             try home.store.beginAlarmOperation(expectedScope: chosen.scope, expectedRevision: chosen.alarmRevision, entityID: other,
                                                action: "disarm", now: ArmHoldHome.at(seconds)) != nil
         }
-        #expect(try tap(at: 25) == false)
-        #expect(try tap(at: 30))
+        #expect(try tap(at: 24) == false)
+        #expect(try tap(at: 25))
     }
 
     // MARK: They begin with the card that has Disarm, whoever read the alarm
@@ -207,12 +214,12 @@ struct UnsentDisarmTests {
         #expect(try settle(home.store, id, "armed_home", asked: 0))
         for seconds in 1...10 { #expect(try settle(home.store, id, "armed_home", asked: TimeInterval(seconds)) == false) }
         try home.draw(at: card)
-        let end = ArmHoldHome.at(card + 10), first = try #require(home.cards.first { $0.at >= end })
+        let end = ArmHoldHome.at(card + 5), first = try #require(home.cards.first { $0.at >= end })
         #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
         #expect(first.at == end && first.card.disarmDimmed != true)
         #expect(try home.tap("disarm", at: card + 1) == nil)
-        #expect(try home.tap("disarm", at: card + 9.9) == nil)
-        #expect(try home.tap("disarm", at: card + 10) != nil)
+        #expect(try home.tap("disarm", at: card + 4.9) == nil)
+        #expect(try home.tap("disarm", at: card + 5) != nil)
     }
 
     @Test("No card since the tap could read the home: they still begin with the card that has Disarm", arguments: [false, true])
@@ -229,8 +236,8 @@ struct UnsentDisarmTests {
         #expect(try settle(home.store, id, "armed_home", asked: 0))
         try home.draw(at: 60)
         #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 69) == nil)
-        #expect(try home.tap("disarm", at: 70) != nil)
+        #expect(try home.tap("disarm", at: 64.9) == nil)
+        #expect(try home.tap("disarm", at: 65) != nil)
     }
 
     @Test("The same card handed over again and again doesn't make them longer or start them again")
@@ -238,12 +245,12 @@ struct UnsentDisarmTests {
         let home = ArmHoldHome(), id = try unsentOnTheCard(home)
         try home.store.recheckDisarm(now: ArmHoldHome.at(-50))
         #expect(try settle(home.store, id, "armed_home", asked: 0))
-        for seconds in [60, 63, 69] as [TimeInterval] {
+        for seconds in [60, 62, 64.9] as [TimeInterval] {
             try home.draw(at: seconds)
             #expect(home.card.disarmDimmed == true)
         }
-        #expect(try home.store.snapshot().armHold?.disarmFrom == ArmHoldHome.at(60))
-        for seconds in [70, 75, 900] as [TimeInterval] {
+        #expect(try home.store.snapshot().disarmHold?.from == ArmHoldHome.at(60))
+        for seconds in [65, 70, 900] as [TimeInterval] {
             try home.draw(at: seconds)
             #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true)
         }
@@ -255,16 +262,15 @@ struct UnsentDisarmTests {
         let home = ArmHoldHome()
         home.set(ArmHoldHome.lock, "unlocked")
         _ = try unsentOnTheCard(home)
-        let door = try #require(try home.tap("lock", at: -50, on: ArmHoldHome.lock))
-        try home.draw(at: -49)
+        let door = try #require(try home.tap("lock", at: -10, on: ArmHoldHome.lock))
+        try home.draw(at: -9)
         #expect(home.card.commandPending)
-        #expect(try home.store.snapshot().armHold?.disarmFrom == nil)
         home.set(ArmHoldHome.lock, "locked")
         try home.end(door)
         try home.draw(at: 0)
         #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 5) == nil)
-        #expect(try home.tap("disarm", at: 10) != nil)
+        #expect(try home.tap("disarm", at: 4.9) == nil)
+        #expect(try home.tap("disarm", at: 5) != nil)
     }
 
     @Test("Arm stood there in between: Disarm doesn't wait")
@@ -284,17 +290,15 @@ struct UnsentDisarmTests {
     func olderFile() throws {
         let home = ArmHoldHome(), id = try unsentOnTheCard(home)
         try home.editFile { stored in
-            var hold = try #require(stored["armHold"] as? [String: Any])
-            let mark = hold.removeValue(forKey: "checkStood") as? Bool
-            #expect(mark == true)
-            stored["armHold"] = hold
+            let hold = stored.removeValue(forKey: "disarmHold") as? [String: Any]
+            #expect(hold?["oldStood"] as? Bool == true)
         }
         try home.draw(at: -40)
         try home.store.recheckDisarm(now: ArmHoldHome.at(-30))
         #expect(try settle(home.store, id, "armed_home", asked: 0))
         try home.draw(at: 60)
         #expect(home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 69) == nil)
+        #expect(try home.tap("disarm", at: 64) == nil)
     }
 
     // MARK: Arm in Disarm's place
@@ -307,38 +311,36 @@ struct UnsentDisarmTests {
         #expect(try settle(home.store, id, "disarmed", asked: 0))
         try home.draw(at: 0)
         #expect(home.card.actions == [.armHome, .armAway] && home.card.armDimmed == true && home.card.disarmDimmed != true)
-        #expect(try home.store.snapshot().armHold?.disarmFrom == nil)
+        #expect(try home.store.snapshot().disarmHold?.holds(at: ArmHoldHome.at(1)) != true)
         #expect(try home.tap("armHome", at: 5) == nil)
         #expect(try home.tap("armAway", at: 5) == nil)
     }
 
-    @Test("Turned off and on again within the 10 s: what is left of them still counts, and Arm's three minutes are the same")
+    @Test("Turned off and on again within the 5 s: what is left of them still counts, and Arm's three minutes are the same")
     func offAndOn() throws {
         let home = ArmHoldHome(), id = try unsentOnTheCard(home)
         try home.store.recheckDisarm(now: ArmHoldHome.at(-1))
         #expect(try settle(home.store, id, "armed_home", asked: 0))
         try home.draw(at: 0)
         home.set(Self.panel, "disarmed")
-        try home.draw(at: 3)
-        let hold = try #require(try home.store.snapshot().armHold)
-        #expect(hold.from == ArmHoldHome.at(3) && hold.until == ArmHoldHome.at(183) && hold.disarmFrom == ArmHoldHome.at(0))
+        try home.draw(at: 1)
+        let hold = try #require(try home.store.snapshot().armHold), disarm = try #require(try home.store.snapshot().disarmHold)
+        #expect(hold.from == ArmHoldHome.at(1) && hold.until == ArmHoldHome.at(181))
+        #expect(disarm.from == ArmHoldHome.at(0) && disarm.until == ArmHoldHome.at(5))
         #expect(home.card.armDimmed == true && home.card.disarmDimmed != true)
         home.set(Self.panel, "armed_home")
-        try home.draw(at: 6)
+        try home.draw(at: 3)
         #expect(home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 9) == nil)
-        #expect(try home.tap("disarm", at: 11) != nil)
+        #expect(try home.tap("disarm", at: 4.9) == nil)
+        #expect(try home.tap("disarm", at: 5) != nil)
     }
 
     @Test("A wait of Disarm alone holds no Arm; one stored before this version is read")
     func storedHold() throws {
-        var hold = KeyHold()
-        hold.disarmFrom = ArmHoldHome.at(0)
-        #expect(hold.disarmWaits(at: ArmHoldHome.at(5)) && !hold.holds(at: ArmHoldHome.at(5)))
-        #expect(hold.newTapped(at: ArmHoldHome.at(5), unnoted: KeyHold.armHolds) == nil && hold.redraws(after: ArmHoldHome.at(5)).isEmpty)
-        let old = try JSONDecoder().decode(KeyHold.self, from: Data(#"{"oldStood":true,"from":1,"until":181}"#.utf8))
-        #expect(old.oldStood && old.disarmFrom == nil && old.checkStood == nil && !old.disarmWaits(at: Date(timeIntervalSinceReferenceDate: 5)))
-        #expect(old.holds(at: Date(timeIntervalSinceReferenceDate: 5)))
+        let home = try checked(at: 20), stored = try home.store.snapshot()
+        #expect(stored.disarmRests(at: ArmHoldHome.at(22)) && stored.armHold?.holds(at: ArmHoldHome.at(22)) != true)
+        let old = try JSONDecoder().decode(KeyHold.self, from: Data(#"{"oldStood":true,"from":1,"until":181,"disarmFrom":1,"checkStood":true}"#.utf8))
+        #expect(old.oldStood && old.holds(at: Date(timeIntervalSinceReferenceDate: 5)))
     }
 
     // MARK: Only in the source

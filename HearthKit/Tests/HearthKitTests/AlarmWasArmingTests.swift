@@ -128,18 +128,18 @@ struct AlarmWasArmingTests {
         #expect(!Self.cards(context, at: 101).contains { $0.card.stateWord == "Was arming" })
     }
 
-    @Test("Within the 10 s after Check again answered, Disarm stays dimmed until their end")
+    @Test("Within the 5 s after Check again answered, Disarm stays dimmed until their end")
     func disarmWaits() throws {
         let home = Home("armed_home"), step = try home.begin("disarm"), id = step.operation.id
         #expect(try home.store.finishAlarmStep(expectedScope: Home.scope, operationID: id, end: .notSent, now: home.date) != nil)
         try home.store.recheckDisarm(now: Self.at(50))
         // Asked for at 50 s, so due at 170 s; the answer came late.
         #expect(try home.store.settleAlarmStep(expectedScope: Home.scope, operationID: id,
-            reading: ArmHoldHome.reading(Self.panel, "arming", at: 50), requestedAt: Self.at(50), now: Self.at(165)) != nil)
-        let context = try home.store.snapshot(), first = Self.card(context, at: 165)
-        let holds = try home.store.noteAlarmKeys(alarmWidgetCards(first, context, now: Self.at(165)), now: Self.at(165))
-        let cards = alarmWidgetCards(first, context, holds: holds, now: Self.at(165))
-        let was = try #require(cards.first { $0.at == Self.at(170) }), free = try #require(cards.first { $0.at == Self.at(175) })
+            reading: ArmHoldHome.reading(Self.panel, "arming", at: 50), requestedAt: Self.at(50), now: Self.at(167)) != nil)
+        let context = try home.store.snapshot(), first = Self.card(context, at: 167)
+        let holds = try home.store.noteAlarmKeys(alarmWidgetCards(first, context, now: Self.at(167)), now: Self.at(167))
+        let cards = alarmWidgetCards(first, context, holds: holds, now: Self.at(167))
+        let was = try #require(cards.first { $0.at == Self.at(170) }), free = try #require(cards.first { $0.at == Self.at(172) })
         #expect(was.card.stateWord == "Was arming" && was.card.actions == [.disarm] && was.card.disarmDimmed == true)
         #expect(free.card.stateWord == "Was arming" && free.card.actions == [.disarm] && free.card.disarmDimmed != true)
     }
@@ -156,7 +156,7 @@ struct AlarmWasArmingTests {
             #expect(with.count == without.count + 1)
             var stood = AlarmKeyHolds()
             stood.arm = stood.arm.oldTapped(); stood.lock = stood.lock.oldTapped(); stood.garage = stood.garage.oldTapped()
-            stood.arm.disarmFrom = Self.at(6)
+            stood.disarm = stood.disarm.oldTapped()
             for holds in [AlarmKeyHolds(), stood] {
                 #expect(holds.drawing(with, now: Self.at(7)) == holds.drawing(without, now: Self.at(7)))
             }

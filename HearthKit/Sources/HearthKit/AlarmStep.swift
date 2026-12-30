@@ -277,7 +277,7 @@ extension HaStateStore {
                 state.keep(reading)
                 state.alarmOperation = nil      // the card's number stays: its other keys are right
                 state.alarmEndedAt = now
-                if alarmAvailableActions(observed).contains(.disarm) { state.armHold = state.armHold ?? KeyHold(); state.armHold?.disarmFrom = now }
+                if alarmAvailableActions(observed).contains(.disarm) { state.disarmHold = (state.disarmHold ?? KeyHold()).resting(from: now) }
                 return (true, true)
             }
             guard state.scope == expectedScope, let operation = state.alarmOperation, operation.id == operationID, operation.isAlarmStep,
@@ -295,6 +295,15 @@ extension HaStateStore {
 }
 
 extension HaStoreSnapshot {
+    /// The newest reading says entry delay or triggered: Disarm is live at once.
+    var disarmUrgent: Bool {
+        guard let id = config?.entityId, let panel = readings[id].flatMap({ alarmObservation($0, entityID: id) }) else { return false }
+        return ["pending", "triggered"].contains(panel.state)
+    }
+
+    /// Disarm just took the place of "Check again" and takes no tap yet.
+    public func disarmRests(at date: Date) -> Bool { disarmHold?.holds(at: date) == true && !disarmUrgent }
+
     /// From when on the card says "Was arming": the panel's exit delay has passed, and no newer reading came. Counted from its
     /// last change, but never sooner than `alarmArmingGrace` after the reading, nor later than one full count after it (the
     /// home's clock may be wrong). nil: it wasn't arming, or an Arm or Disarm of the card's own still has the word.

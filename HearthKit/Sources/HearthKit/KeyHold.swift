@@ -4,7 +4,7 @@ import Foundation
 /// for a while, and for at least `holdsAfterTap` after a tap that was held.
 public struct KeyHold: Codable, Sendable, Equatable {
     /// How long for Arm, and for Open and Unlock.
-    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 180, disarmHolds: TimeInterval = 10
+    static let armHolds: TimeInterval = 180, doorHolds: TimeInterval = 180
     static let holdsAfterTap: TimeInterval = 30
     /// Before Try again of this phone's own Unlock or Open, a planned old key counts once it has stood so long: such a step
     /// ends right at its deadline, for which Check again is planned.
@@ -13,6 +13,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// word and whatever stood there before: from its first hand-over on. One only planned waits from its time on, and
     /// again from that hand-over. A tap in that time doesn't make it longer.
     static let retryHolds: TimeInterval = 5
+    /// How long Disarm waits in the place of "Check again", counted the same way. Never in the entry delay or while the alarm is
+    /// triggered (`HaStoreSnapshot.disarmRests`).
+    static let disarmHolds = retryHolds
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let redraws: [TimeInterval] = [2, 10, 30, 60, 120]
 
@@ -23,18 +26,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
     private(set) var oldPlanned: Date?
     private(set) var from: Date?
     private(set) var until: Date?
-    /// When a "Check again" after "Disarm wasn't sent" was answered: Disarm takes no tap for `disarmHolds` from then on, and a
-    /// tap doesn't make that longer. All the rest here is Arm's.
-    var disarmFrom: Date?
-    /// The card handed over last with a key in Disarm's place had "Check again" there, after "Disarm wasn't sent". The first
-    /// one after it with Disarm starts Disarm's wait, whoever read the alarm in between. nil: no, also in an older file.
-    private(set) var checkStood: Bool?
     /// The failed command after which the key was handed over and waits or has waited: drawn again it doesn't wait anew.
     private(set) var retried: String?
-
-    public func disarmWaits(at date: Date) -> Bool {
-        disarmFrom.map { $0 <= date && date < $0.addingTimeInterval(Self.disarmHolds) } ?? false
-    }
 
     /// Before it began (the clock was set back) it never blocks.
     public func holds(at date: Date) -> Bool {
@@ -48,16 +41,18 @@ public struct KeyHold: Codable, Sendable, Equatable {
         return oldTapped()
     }
 
-    /// Another timeline is handed over at `now`: what the one before planned for later is gone.
-    func replaced(at now: Date) -> KeyHold {
+    /// Another timeline is handed over at `now`: what the one before planned for later is gone. `oldStays`: a 5 s wait that was
+    /// planned came from the old key, which still counts then.
+    func replaced(at now: Date, oldStays: Bool = false) -> KeyHold {
         var next = self
         if let planned = oldPlanned, planned > now { next.oldPlanned = nil }
-        if isShort, let from, from > now { next.from = nil; next.until = nil }
+        if isShort, let from, from > now { next.from = nil; next.until = nil; next.oldStood = oldStood || oldStays }
         return next
     }
 
     /// A card with the `old` or the `new` key is handed over at `now`, to be drawn at `date`. It holds from `now` on, as
-    /// another timeline can bring the new key sooner. `plans`: an old key planned for later doesn't count at once.
+    /// another timeline can bring the new key sooner; the 5 s only from `date` on. `plans`: an old key planned for later doesn't
+    /// count at once.
     /// `retry`: this phone's own command that failed and that the new key sends again. nil: the ordinary key.
     func showing(old: Bool, new: Bool, at date: Date, now: Date, holds: TimeInterval, plans: Bool = false,
                  retry: String? = nil) -> KeyHold {
@@ -74,8 +69,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
             }
             if date <= now { next.retried = retry }
         } else if new, oldStood || oldPlanned != nil {
-            next = KeyHold(oldStood: false, from: now, until: max(date, now).addingTimeInterval(holds), disarmFrom: disarmFrom,
-                           checkStood: checkStood, retried: retry)
+            let shown = max(date, now)
+            next = KeyHold(oldStood: false, from: holds < Self.holdsAfterTap ? shown : now, until: shown.addingTimeInterval(holds),
+                           retried: retry)
         }
         return next
     }
@@ -85,17 +81,22 @@ public struct KeyHold: Codable, Sendable, Equatable {
         var next = self
         next.oldStood = true
         next.oldPlanned = nil
-        next.checkStood = nil
         return next
     }
 
-    /// A card is handed over at `now` and drawn at once, with this in Disarm's place: `check` again after "Disarm wasn't
-    /// sent", `disarm`, or `arm`. None of them, as while a command runs: what stood there before still counts.
-    func checked(_ check: Bool, disarm: Bool, arm: Bool, now: Date) -> KeyHold {
-        guard check || disarm || arm else { return self }
+    /// Another key stood there since, or was tapped: the old one doesn't count any more. A wait that runs goes on.
+    func forgettingOld() -> KeyHold {
         var next = self
-        if disarm, !check, checkStood == true { next.disarmFrom = now }
-        next.checkStood = check ? true : nil
+        next.oldStood = false
+        next.oldPlanned = nil
+        return next
+    }
+
+    /// Disarm's wait from `now` on, before a card with it is handed over.
+    func resting(from now: Date) -> KeyHold {
+        var next = self
+        next.from = now
+        next.until = now.addingTimeInterval(Self.disarmHolds)
         return next
     }
 
@@ -123,17 +124,14 @@ public struct KeyHold: Codable, Sendable, Equatable {
         guard holds(at: date), let from, let until else { return [] }
         return Self.redraws.map(from.addingTimeInterval).filter { $0 > date && $0 < until } + [until]
     }
-
-    /// The same for Disarm's wait: once, when it ends.
-    func disarmRedraws(after date: Date) -> [Date] {
-        disarmWaits(at: date) ? [disarmFrom].compactMap { $0?.addingTimeInterval(Self.disarmHolds) } : []
-    }
 }
 
 /// The holds of the Alarm card, place by place.
 public struct AlarmKeyHolds: Sendable, Equatable {
     /// Arm in Disarm's place.
     var arm = KeyHold()
+    /// Disarm in the place of "Check again".
+    var disarm = KeyHold()
     /// Unlock, and the garage's Open, in the place of any other key that takes a tap there.
     var lock = KeyHold(), garage = KeyHold()
 
@@ -142,7 +140,8 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     /// After these cards of one timeline.
     func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmKeyHolds {
         var next = self
-        next.arm = arm.replaced(at: now); next.lock = lock.replaced(at: now); next.garage = garage.replaced(at: now)
+        next.arm = arm.replaced(at: now); next.disarm = disarm.replaced(at: now, oldStays: true)
+        next.lock = lock.replaced(at: now); next.garage = garage.replaced(at: now)
         let open = DoorAction.open.rawValue, unlock = LockAction.unlock.rawValue
         // A Disarm planned behind a running Arm or Disarm counts once its time has come.
         let runs = cards.first.map { $0.card.commandPending && $0.card.operation?.isAlarmStep == true } ?? false
@@ -150,19 +149,17 @@ public struct AlarmKeyHolds: Sendable, Equatable {
             let panel = panelKeys(card), door = lockKey(card), cover = garageKey(card)
             next.arm = next.arm.showing(old: panel.contains(.disarm), new: panel.contains(where: \.isArm),
                                         at: at, now: now, holds: KeyHold.armHolds, plans: runs)
+            // A card without a key there, as while a command runs, changes nothing: what stood there before still counts.
+            let check = checkAgainStands(card)
+            next.disarm = next.disarm.showing(old: check, new: panel.contains(.disarm) && !check,
+                                              at: at, now: now, holds: KeyHold.disarmHolds, plans: true)
+            if !check, at <= now, panel.contains(where: \.isArm) { next.disarm = next.disarm.forgettingOld() }
             next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
                                           at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                           retry: failedUnlock(card))
             next.garage = next.garage.showing(old: cover != nil && cover != open, new: cover == open,
                                               at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                               retry: card.garage?.held?.key == .rowAction ? nil : card.garage?.heldOperation)     // nil: a failed Close
-        }
-        // Only the first card is on screen now; one planned for later may never come.
-        if let card = cards.first?.card {
-            let panel = panelKeys(card), arm = panel.contains(where: \.isArm)
-            // By the record: after a failed reading the card has no actions, and still "Check again" in Disarm's place.
-            let check = card.operation?.isUnsentDisarm == true && !arm && !card.setup && !card.requestScope.isEmpty
-            next.arm = next.arm.checked(check, disarm: panel.contains(.disarm), arm: arm, now: now)
         }
         return next
     }
@@ -171,7 +168,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     fileprivate func dimming(_ card: AlarmSnapshot, at date: Date) -> AlarmSnapshot {
         var next = card
         if arm.holds(at: date), panelKeys(card).contains(where: \.isArm) { next.armDimmed = true }
-        if arm.disarmWaits(at: date), panelKeys(card).contains(.disarm) { next.disarmDimmed = true }
+        if disarm.holds(at: date), panelKeys(card).contains(.disarm), !checkAgainStands(card) { next.disarmDimmed = true }
         if lock.holds(at: date), lockKey(card) == LockAction.unlock.rawValue { next.unlockDimmed = true }
         if garage.holds(at: date), garageKey(card) == DoorAction.open.rawValue { next.garage?.openDimmed = true }
         return next
@@ -180,7 +177,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     /// When these cards are drawn again, handed over at `date`: for each place where a key is held.
     fileprivate func redraws(of cards: [AlarmSnapshot], after date: Date) -> [Date] {
         (cards.contains { panelKeys($0).contains(where: \.isArm) } ? arm.redraws(after: date) : [])
-            + (cards.contains { panelKeys($0).contains(.disarm) } ? arm.disarmRedraws(after: date) : [])
+            + (cards.contains { panelKeys($0).contains(.disarm) } ? disarm.redraws(after: date) : [])
             + (cards.contains { lockKey($0) == LockAction.unlock.rawValue } ? lock.redraws(after: date) : [])
             + (cards.contains { garageKey($0) == DoorAction.open.rawValue } ? garage.redraws(after: date) : [])
     }
@@ -191,6 +188,15 @@ private func panelKeys(_ card: AlarmSnapshot) -> [AlarmAction] {
     guard !card.requestScope.isEmpty, !card.alarmRevision.isEmpty, !card.setup, !card.commandPending,
           !beaconNeedsSettings(card.error) else { return [] }     // sign-in errors too
     return card.actions
+}
+
+/// Whether a "Check again" stands where the alarm's keys are, as `AlarmBeaconView.actionsRow` draws it: alone, or on the key
+/// whose command wasn't sent or had no answer.
+private func checkAgainStands(_ card: AlarmSnapshot) -> Bool {
+    guard !card.requestScope.isEmpty, !card.setup, !card.commandPending, !beaconNeedsSettings(card.error) else { return false }
+    if card.actionSlots.isEmpty { return card.stale || card.error != nil || card.tone == .offline }
+    guard let operation = card.operation, operation.sendUncertain == true || operation.notSent == true else { return false }
+    return card.actions.contains { $0.rawValue == operation.action }
 }
 
 /// "Settings", "Sign in" or the row that asks to choose a door: it opens Hearth.
@@ -230,6 +236,8 @@ private func failedUnlock(_ card: AlarmSnapshot) -> String? {
 public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot, holds: AlarmKeyHolds = AlarmKeyHolds(), now: Date,
                              handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
     let handed = max(handedOver ?? now, now)
+    var holds = holds
+    if context.disarmUrgent { holds.disarm = KeyHold() }     // live at once, also in the middle of a wait
     func cards(_ dates: [Date]) -> [(at: Date, card: AlarmSnapshot)] {
         [(at: now, card: first)] + dates.map { (at: $0, card: alarmCurrentFeedback(first, context: context, now: $0)) }
     }

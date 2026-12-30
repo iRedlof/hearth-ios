@@ -15,6 +15,7 @@ struct HaCommandState {
     var alarmEndedAt: Date?
     var lockEndedAt: Date?
     var armHold: KeyHold?
+    var disarmHold: KeyHold?
     var lockHold: KeyHold?
     var garageHold: KeyHold?
 
