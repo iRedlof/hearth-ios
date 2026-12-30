@@ -19,6 +19,7 @@ struct HaCommandState {
     var lockHold: KeyHold?
     var garageHold: KeyHold?
     var disarmRevisions: DisarmRevisions?
+    var lateArm: LateArm?
 
     /// A new card number; from the one before it a Disarm still counts.
     mutating func renumberKeepingDisarm() {

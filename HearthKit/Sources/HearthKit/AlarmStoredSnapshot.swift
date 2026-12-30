@@ -18,6 +18,7 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
             if !garageID.isEmpty { errors[garageID] = transientError }
             for id in houseIDs { errors[id] = transientError }
         }
+        if let old = context.lateArmOldAt, old <= now, errors[config.entityId] == nil { errors[config.entityId] = alarmOldDataError }
         result = AlarmFetchResult(entityID: config.entityId, lockID: config.hasLock ? config.lockId : "",
             lockName: config.lockName, garageID: garageID, readings: context.readings, errors: errors,
             garageCommandFailure: commandFailure, houseIDs: houseIDs)

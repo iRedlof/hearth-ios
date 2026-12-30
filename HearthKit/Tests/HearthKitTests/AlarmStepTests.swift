@@ -532,7 +532,7 @@ private final class AlarmStepWaits: @unchecked Sendable {
 final class AlarmStepHome: @unchecked Sendable {
     enum Fault: Sendable, Equatable {
         case none, lookFails, limitDuringLook, limitDuringSend, deliveryUnknown, refused, unclearNo, firstReadFails
-        case stays(String), armingFor(TimeInterval)
+        case stays(String), armingFor(TimeInterval), armingThen(String), deliveryUnknownThen(String)
         case lateBeforeClaim, lateAtRequest, limitBeforeClaim, cancelledBeforeRequest, signInFails, signInUnreachable, cancelledDuringLooks
         case otherAlarmBeforeSend, otherAlarmAfterSend, storeFailsAtEnd
     }
@@ -640,6 +640,7 @@ final class AlarmStepHome: @unchecked Sendable {
         case .limitDuringLook where looksAfterSend == 3: seconds = 91
         case .cancelledDuringLooks: withUnsafeCurrentTask { $0?.cancel() }
         case .otherAlarmAfterSend: try chooseOtherAlarm()
+        case .armingThen(let next): state = looksAfterSend < 3 ? "arming" : next
         case .armingFor(let delay): state = seconds - sentAt < delay ? "arming" : "armed_away"
         default: break
         }
@@ -664,9 +665,12 @@ final class AlarmStepHome: @unchecked Sendable {
         case .refused: throw HaError("Home Assistant replied 400", code: 400)
         case .unclearNo: throw HaError("Home Assistant replied 408", code: 408)
         case .deliveryUnknown: throw URLError(.timedOut)
+        case .deliveryUnknownThen(let other):
+            state = other
+            throw URLError(.timedOut)
         case .limitDuringSend: seconds = 91
         case .stays(let other): state = other
-        case .lookFails, .limitDuringLook, .cancelledDuringLooks, .otherAlarmAfterSend, .armingFor: break
+        case .lookFails, .limitDuringLook, .cancelledDuringLooks, .otherAlarmAfterSend, .armingFor, .armingThen: break
         default: state = command.target
         }
         // From the send on nothing can be written, the looks' readings neither; what is stored can still be read.
