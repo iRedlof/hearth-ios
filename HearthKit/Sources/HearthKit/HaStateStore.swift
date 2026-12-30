@@ -79,6 +79,8 @@ public struct HaStoreSnapshot: Sendable {
     /// When the front door's last step ended: its card is drawn again a few times (`doorStepRedraws`). Not set by the end of a
     /// Safety alerts' retry, nor when a command from the doors list ends a step older than 90 s.
     public let lockEndedAt: Date?
+    /// Safety alerts' Lock retry that a Disarm ended.
+    public let lockRetryLeft: LockRetryLeft?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -89,7 +91,8 @@ public struct HaStoreSnapshot: Sendable {
                 doorActionRevision: String = "initial", thermostatSelectionRevision: String? = nil, armHold: KeyHold? = nil,
                 disarmHold: KeyHold? = nil,
                 lockHold: KeyHold? = nil, garageHold: KeyHold? = nil,
-                armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil, lockEndedAt: Date? = nil) {
+                armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil, lockEndedAt: Date? = nil,
+                lockRetryLeft: LockRetryLeft? = nil) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
@@ -99,6 +102,7 @@ public struct HaStoreSnapshot: Sendable {
         self.thermostatSelectionRevision = thermostatSelectionRevision
         self.armHold = armHold; self.disarmHold = disarmHold; self.lockHold = lockHold; self.garageHold = garageHold
         self.armNotices = armNotices; self.alarmEndedAt = alarmEndedAt; self.lockEndedAt = lockEndedAt
+        self.lockRetryLeft = lockRetryLeft
     }
 }
 
@@ -155,6 +159,8 @@ public struct HaStateStore: Sendable {
         var armNotices: [ArmNotice] = []
         var alarmEndedAt: Date?
         var lockEndedAt: Date?
+        var lockRetryLeft: LockRetryLeft?
+        var disarmRevisions: DisarmRevisions?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -177,7 +183,7 @@ public struct HaStateStore: Sendable {
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
             case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, disarmHold, lockHold, garageHold, armNotices, alarmEndedAt, lockEndedAt
-            case goodnightCloses
+            case goodnightCloses, lockRetryLeft, disarmRevisions
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -216,6 +222,8 @@ public struct HaStateStore: Sendable {
             armNotices = (try? values.decodeIfPresent([ArmNotice].self, forKey: .armNotices)) ?? []
             alarmEndedAt = try? values.decodeIfPresent(Date.self, forKey: .alarmEndedAt)
             lockEndedAt = try? values.decodeIfPresent(Date.self, forKey: .lockEndedAt)
+            lockRetryLeft = try? values.decodeIfPresent(LockRetryLeft.self, forKey: .lockRetryLeft)
+            disarmRevisions = try? values.decodeIfPresent(DisarmRevisions.self, forKey: .disarmRevisions)
         }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
@@ -224,7 +232,7 @@ public struct HaStateStore: Sendable {
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
                 disarmHold: disarmHold, lockHold: lockHold, garageHold: garageHold, armNotices: armNotices, alarmEndedAt: alarmEndedAt,
-                lockEndedAt: lockEndedAt)
+                lockEndedAt: lockEndedAt, lockRetryLeft: lockRetryLeft)
         }
         var holds: AlarmKeyHolds {
             get {
@@ -735,7 +743,7 @@ public struct HaStateStore: Sendable {
                 alarmOperation: stored.alarmOperation, alarmRevision: stored.alarmRevision,
                 collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt,
                 lockEndedAt: stored.lockEndedAt, armHold: stored.armHold, disarmHold: stored.disarmHold, lockHold: stored.lockHold,
-                garageHold: stored.garageHold)
+                garageHold: stored.garageHold, disarmRevisions: stored.disarmRevisions)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
@@ -745,6 +753,7 @@ public struct HaStateStore: Sendable {
                 stored.armNotices = state.armNotices; stored.alarmEndedAt = state.alarmEndedAt; stored.armHold = state.armHold
                 stored.disarmHold = state.disarmHold
                 stored.lockEndedAt = state.lockEndedAt; stored.lockHold = state.lockHold; stored.garageHold = state.garageHold
+                stored.disarmRevisions = state.disarmRevisions
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -820,11 +829,16 @@ public struct HaStateStore: Sendable {
                                     now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
-            guard stored.scope == expectedScope, stored.alarmRevision == expectedRevision,
+            let isDisarm = action == AlarmAction.disarm.rawValue, isDoor = LockAction(rawValue: action) != nil
+            guard stored.scope == expectedScope,
+                  stored.alarmRevision == expectedRevision
+                    || (isDisarm && stored.disarmRevisions?.accepts(expectedRevision, newest: stored.alarmRevision) == true),
                   let config = stored.config, config.isComplete, stored.alarmOperation?.pending != true,
                   // Safety alerts' Lock retry runs: taps wait for it ("Still locking", F-59), at
                   // most `widgetSafetyRetryStaleAfter` (a retry iOS killed never blocks for good).
-                  !alarmRetryActive(stored.alarmOperation, now: now),
+                  // Only a Disarm takes its place: no Lock of it leaves after that.
+                  isDisarm || !alarmRetryActive(stored.alarmOperation, now: now),
+                  !isDoor || stored.lockRetryLeft?.holdsDoor(at: now) != true,
                   (AlarmAction(rawValue: action) != nil && config.entityId == entityID)
                     || (LockAction(rawValue: action) != nil && config.hasLock && config.lockId == entityID) else { return nil }
             if jammedRetry {
@@ -849,6 +863,11 @@ public struct HaStateStore: Sendable {
                 counterpart.error = "Update interrupted · Refresh to check"
                 stored.doorOperation = counterpart
                 stored.collectionReads.removeValue(forKey: "doors")
+            }
+            if isDoor {
+                stored.lockRetryLeft = nil
+            } else if let lock = stored.alarmOperation, alarmRetryActive(lock, now: now) {
+                stored.lockRetryLeft = LockRetryLeft(lock, at: now)
             }
             var operation = AlarmOperation(entityID: entityID, action: action, startedAt: now)
             if jammedRetry {
@@ -954,7 +973,9 @@ public struct HaStateStore: Sendable {
                 // A Safety retry that iOS ended mid-run: the card is the lock's again (N1).
                 operation.retrying = false
                 stored.alarmOperation = operation
+                let old = stored.alarmRevision
                 stored.alarmRevision = UUID().uuidString
+                stored.disarmRevisions = DisarmRevisions(newest: stored.alarmRevision, before: old)
                 try write(stored)
             } else if var operation = stored.alarmOperation, operation.pending,
                now.timeIntervalSince(operation.startedAt) > alarmStepLimit {

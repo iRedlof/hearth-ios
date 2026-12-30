@@ -18,6 +18,14 @@ struct HaCommandState {
     var disarmHold: KeyHold?
     var lockHold: KeyHold?
     var garageHold: KeyHold?
+    var disarmRevisions: DisarmRevisions?
+
+    /// A new card number; from the one before it a Disarm still counts.
+    mutating func renumberKeepingDisarm() {
+        let old = alarmRevision
+        alarmRevision = UUID().uuidString
+        disarmRevisions = DisarmRevisions(newest: alarmRevision, before: old)
+    }
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -271,7 +279,7 @@ extension HaStateStore {
 
     /// Safety alerts' Lock retry (F-59) begins on this held step: only a Lock held after a definite
     /// failure of a send whose delivery was known, with no newer command. While it runs the card
-    /// reads "Still locking" and the store refuses taps.
+    /// reads "Still locking" and the store refuses every tap but a Disarm, also one from the card before.
     public func beginLockSafetyRetry(expectedScope: String, operationID: String, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
@@ -281,7 +289,7 @@ extension HaStateStore {
             operation.retrying = true
             operation.retryAliveAt = now
             state.alarmOperation = operation
-            state.alarmRevision = UUID().uuidString
+            state.renumberKeepingDisarm()
             return (true, true)
         }.value
     }
@@ -317,7 +325,7 @@ extension HaStateStore {
                 operation.retrying = false
                 state.alarmOperation = operation
             }
-            state.alarmRevision = UUID().uuidString
+            state.renumberKeepingDisarm()       // a Disarm tapped at this moment is still meant
             return (true, true)
         }
     }

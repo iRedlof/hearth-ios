@@ -185,8 +185,8 @@ enum LockStepRuntime {
     /// Safety alerts (an automation, ruling F-59): after the card's Lock step ended in a definite
     /// failure, the background retry runs as it did before the steps (`lockSafetyRetry`), never
     /// beside the step and never for Unlock. It stops if a newer card command took over.
-    /// The store marks the held step `retrying` first (the card reads "Still locking" and refuses
-    /// taps), claims each of the retry's sends under its lock, and ends the mark when it is done.
+    /// The store marks the held step `retrying` first (the card reads "Still locking" and takes no
+    /// tap but a Disarm), claims each of the retry's sends under its lock, and ends the mark when it is done.
     private static func safetyRetry(_ outcome: WidgetHeldOutcome, operation: AlarmOperation, scope: String,
                                     client: HaClient, config: HaConfig, store: HaStateStore) async -> Bool {
         let entityID = operation.entityID, action = operation.action, id = operation.id
@@ -194,18 +194,20 @@ enum LockStepRuntime {
             return false
         }
         let began: Bool
+        let picture = LockRetryPicture(began: .now)
         do { began = try store.beginLockSafetyRetry(expectedScope: scope, operationID: id) } catch {
             logger.error("lock safety retry store write failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
         guard began else { return false }
-        await notify()   // "Still locking", taps refused, while the retry runs (at most 20 s)
-        let stillOurs: @Sendable () -> Bool = {
+        await notify()   // "Still locking" while the retry runs, and only Disarm works
+        let sameDoor: @Sendable () -> HaStoreSnapshot? = {
             guard let current = HaConfigStore.context(), current.scope == scope,
                   haSameConnection(current.config, config), current.config?.lockId == entityID,
-                  current.alarmOperation?.id == operation.id else { return false }
-            return Date().timeIntervalSince(operation.startedAt) <= 120
+                  Date().timeIntervalSince(operation.startedAt) <= 120 else { return nil }
+            return current
         }
+        let stillOurs: @Sendable () -> Bool = { sameDoor()?.alarmOperation?.id == id }
         let read: @Sendable () async throws -> HaStateReading = {
             let json = try await client.stateJson(entityID)
             return HaStateReading(entityID: entityID, json: json, checkedAt: .now)
@@ -221,6 +223,7 @@ enum LockStepRuntime {
                 do { try store.touchLockSafetyRetry(expectedScope: scope, operationID: id) } catch {
                     logger.error("lock safety retry store write failed: \(error.localizedDescription, privacy: .public)")
                 }
+                if stillOurs(), await picture.outlived(bySignAt: .now) { await notify() }
                 let attempt = WidgetDispatchClock()
                 _ = try await executeAlarmAction(entityID: entityID, action: action, isCurrent: stillOurs, read: read,
                     send: { command in
@@ -230,10 +233,20 @@ enum LockStepRuntime {
                               try store.claimLockSafetyRetrySend(expectedScope: scope, operationID: id) else {
                             throw WidgetNotSent()
                         }
-                        try await widgetSendClassifying({
-                            try await client.callService(domain: command.domain, service: command.service,
-                                entityId: command.entityID, isAuthorized: { stillOurs() && attempt.inTime(id: id) })
-                        }, unknown: { unknown.set() })
+                        let claimed = Date.now
+                        let redrawIfNeeded: @Sendable () async -> Void = {      // only after the call, so a redraw never holds the Lock up
+                            if stillOurs(), await picture.outlived(bySignAt: claimed) { await notify() }
+                        }
+                        do {
+                            try await widgetSendClassifying({
+                                try await client.callService(domain: command.domain, service: command.service,
+                                    entityId: command.entityID, isAuthorized: { stillOurs() && attempt.inTime(id: id) })
+                            }, unknown: { unknown.set() })
+                        } catch {
+                            await redrawIfNeeded()
+                            throw error
+                        }
+                        await redrawIfNeeded()
                     },
                     wait: { try await Task.sleep(for: .seconds(2)) }, confirmationAttempts: 1)
             },
@@ -243,7 +256,7 @@ enum LockStepRuntime {
                 return done
             },
             onFinalFailure: {
-                guard stillOurs() else { return }
+                guard sameDoor()?.tellsLockFailure(id) == true else { return }
                 let name = entityID.dropFirst("lock.".count).replacingOccurrences(of: "_", with: " ").capitalized
                 HouseNotify.postImmediate(id: "safety-\(entityID)-\(action)", title: "\(name) won't lock", body: "Tap to check")
             })
