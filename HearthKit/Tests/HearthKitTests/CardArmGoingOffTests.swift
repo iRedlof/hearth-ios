@@ -89,6 +89,28 @@ struct CardArmGoingOffTests {
         #expect(try home.record() == nil)
     }
 
+    /// `seconds`: when that reading is asked for, from the tap.
+    @Test("It ends an Arm that still ran: Disarm on the card drawn meanwhile sends nothing, on the new card it works",
+          arguments: [("armed_away", 6.0), ("arming", 26.0)])
+    func ownReadingBehindOldCard(state: String, seconds: TimeInterval) throws {
+        let home = ArmHoldHome(), panel = ArmHoldHome.panel, scope = "fixture"
+        try home.draw(at: -600)
+        let arm = try #require(try home.tap("armAway", at: 0))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: scope, operationID: arm, now: ArmHoldHome.at(0.4)) == .claimed)
+        _ = try #require(try home.store.observeAlarmOperation(expectedScope: scope, operationID: arm, reading: ArmHoldHome.reading(panel, "arming", at: 3)))
+        try home.draw(at: 4)
+        #expect(home.card.commandPending)
+        _ = try #require(try home.store.settleAlarmStep(expectedScope: scope, operationID: arm,
+            reading: ArmHoldHome.reading(panel, state, at: seconds), requestedAt: ArmHoldHome.at(seconds), now: ArmHoldHome.at(seconds)))
+        #expect(try home.store.snapshot().alarmOperation == nil)
+        // No new card was drawn.
+        #expect(try home.tap("disarm", at: seconds + 0.5) == nil)
+        home.set(panel, state)
+        try home.draw(at: seconds + 1)
+        #expect(home.card.actions == [.disarm])
+        #expect(try home.tap("disarm", at: seconds + 10) != nil)
+    }
+
     /// Seconds count from the card that has Disarm beside the Arm without an answer.
     @Test("A late answer to an Arm, or the siren: the Disarm on the card from before it works, once, but not in its 5 s; Arm never does",
           arguments: [("pending", "triggered"), ("armed_home", "triggered"), ("armed_home", "armed_away"), ("armed_home", "arming")])

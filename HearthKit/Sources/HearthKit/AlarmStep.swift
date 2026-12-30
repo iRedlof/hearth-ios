@@ -309,8 +309,9 @@ extension HaStateStore {
             state.alarmOperation = nil
             state.alarmEndedAt = reading.checkedAt
             // Beside an Arm without an answer the card may already have a working Disarm: tapped at this moment it still counts.
-            // Only a Disarm does, and its wait goes on, so a second tap on Arm sends nothing.
-            if AlarmAction(rawValue: operation.action)?.isArm == true { state.renumberKeepingDisarm() } else { state.alarmRevision = UUID().uuidString }
+            // Only a Disarm does, and its wait goes on, so a second tap on Arm sends nothing. While the Arm ran the card's Disarm
+            // was dimmed: that one sends nothing.
+            if !operation.pending, AlarmAction(rawValue: operation.action)?.isArm == true { state.renumberKeepingDisarm() } else { state.alarmRevision = UUID().uuidString }
             return (true, true)
         }
         return done.value ? done.snapshot : nil

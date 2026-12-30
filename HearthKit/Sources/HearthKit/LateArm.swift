@@ -41,13 +41,13 @@ extension HaStoreSnapshot {
     }
 
     /// It can't come any more: too long ago, or the reading that was due has come and says how the alarm is. The siren
-    /// doesn't say whether that Arm came.
+    /// and the entry delay don't say whether that Arm came.
     func lateArmIsOver(at now: Date) -> Bool {
         guard let late = lateArm else { return false }
         if abs(now.timeIntervalSince(late.sentAt)) > lateArmCounts { return true }
         guard let due = late.readAt, let id = config?.entityId, let reading = readings[id],
               let panel = alarmObservation(reading, entityID: id) else { return false }
-        return reading.checkedAt >= due.addingTimeInterval(-lateArmSlack) && !["unavailable", "unknown", "triggered"].contains(panel.state)
+        return reading.checkedAt >= due.addingTimeInterval(-lateArmSlack) && !["unavailable", "unknown", "triggered", "pending"].contains(panel.state)
     }
 
     /// The next reading while the entry delay runs shortly after the end of the card's Arm: nothing else would show the siren soon.

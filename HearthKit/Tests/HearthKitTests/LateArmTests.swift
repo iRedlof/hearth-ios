@@ -185,9 +185,10 @@ struct LateArmTests {
         #expect(home.cards.allSatisfy { $0.card.error == nil && $0.card.actions == [.armHome, .armAway] })
     }
 
-    @Test("Its reading says only that the siren sounds, behind a Disarm without an answer: the next Disarm still asks for one, which finds the late Arm")
-    func sirenAtItsReading() throws {
-        let home = try unanswered(seen: 40, alarm: "triggered")
+    @Test("Its reading says only siren or entry delay, behind a Disarm without an answer: the next Disarm still asks for one, which finds the late Arm",
+          arguments: ["triggered", "pending"])
+    func sirenAtItsReading(alarm: String) throws {
+        let home = try unanswered(seen: 40, alarm: alarm)
         let first = try #require(try home.tap("disarm", at: 50))
         #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: first, now: ArmHoldHome.at(51)) == .claimed)
         _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: first, end: .noAnswer, now: ArmHoldHome.at(70)))
