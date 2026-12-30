@@ -30,9 +30,9 @@ struct ActivityPanelTests {
         // A garage or door that closed is "shut", on one sub-line with its time; then who did it.
         #expect(result.rail == PanelRail(icon: "door.garage.closed", word: "Garage",
                                          detail: "shut · 9:55 AM\nby Ring Armed & Home routine", tone: .unknown))
-        #expect(result.rows.map(\.name) == ["Back Door", "Home Alarm", "Front Door", "Tesla"])
-        #expect(result.rows.map(\.lines) == [["Opened 8:15 AM"], ["Disarmed 9:30 AM"], ["Unlocked 9:00 AM"], ["Plugged in 7:30 AM"]])
-        #expect(result.rows.map(\.icon) == ["door.left.hand.open", "shield.fill", "lock.fill", "bolt.fill"])
+        #expect(result.rows.map(\.name) == ["Back Door", "Front Door", "Home Alarm", "Tesla"])
+        #expect(result.rows.map(\.lines) == [["Opened 8:15 AM"], ["Unlocked 9:00 AM"], ["Disarmed 9:30 AM"], ["Plugged in 7:30 AM"]])
+        #expect(result.rows.map(\.icon) == ["door.left.hand.open", "lock.fill", "shield.fill", "bolt.fill"])
         #expect(result.prompt == nil)
         #expect(result.note == nil)
         #expect(result.checked == "10:00 AM")

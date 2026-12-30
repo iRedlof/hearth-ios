@@ -77,11 +77,11 @@ Lights, Quick actions, Favourites, Activity and Batteries share one anatomy and 
 | Lights | "3 on" / "All off" over "of 3 lights" | up to four tiles that toggle |
 | Quick actions | "4 actions" over "Tap to run" | up to four chips that run a script |
 | Favourites | "2 on" / "All off" over "of 4" | up to four tiles that toggle or run |
-| Activity | the latest event: what, then what happened and when | one row per door, lock or other device: jammed first, then opened last, then the newest |
+| Activity | the latest event: what, then what happened and when | one row per door, lock or other device: an alarm going off first, then jammed, opened last, unlocked last, then the newest |
 | Batteries | "All good" over "4 tracked", or "2 low" over what is low | the three lowest |
 
 What is left out is counted: "+N more" (Activity also names what it hides: "+3 more · 1 jammed,
-1 open"). Not set up is "Set up" over "Tap to connect" on the rail
+1 open, 1 unlocked", shortened from the end where that has no room). Not set up is "Set up" over "Tap to connect" on the rail
 and "Connect Home Assistant" with Connect in the body. Unreachable is a neutral rail ("3 not
 reporting", "Can't run" over "Home is unreachable", or the last-known answer), a "Can't reach Home
 Assistant" line, and the last-known items: lights, favourites and actions as Unavailable and not
@@ -149,6 +149,7 @@ Options may be separated by `;` or `,` (a comma needs no shell quoting). Example
 The two-panel fixtures are `lights-`, `quick-`, `favourites-`, `activity-` and `battery-` followed
 by a state: `ready` (`battery-good`), a second state (`lights-off`, `favourites-off`,
 `quick-unavailable`, `activity-empty`, `battery-low`), `overflow`, `long_names`, `setup`, `failed`.
+Activity also has `jam_newest`, `hidden`, `two_alarms`, `opened_shut`, `solved_jam` and `busy`.
 
 Without the argument, or with a value that does not parse, fixtures draw in the default style.
 With `-parityWidgetKit` the same style reaches the fixture drawn inside the real widget.

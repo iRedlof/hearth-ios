@@ -2,7 +2,7 @@ import SwiftUI
 import HearthKit
 
 /// The Activity widget (medium, two-panel, read-only). Rail: the latest event of the last 24
-/// hours, what and when. Body: one row per device, what is jammed or was opened last first, then
+/// hours, what and when. Body: one row per device, what is jammed, open or unlocked first, then
 /// "+N more", which names what of that it hides. When Home Assistant can't be reached the
 /// last-known events stay under a notice.
 public struct ActivityPanelView: View {

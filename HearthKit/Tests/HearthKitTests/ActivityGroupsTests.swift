@@ -114,14 +114,53 @@ struct ActivityGroupsTests {
     func neverHidden() {
         let rows = groups([newest, item(2, .alarm, "Home Alarm", "disarmed"), item(3, .lock, "Front Door", "jammed"),
                            item(4, .lock, "Gate", "jammed"), item(50, .door, "Tool Room", "opened"),
-                           item(60, .door, "Side Door", "opened"), item(70, .charge, "Car", "plugged in")])
+                           item(60, .door, "Side Door", "opened"), item(70, .charge, "Car", "plugged in"),
+                           item(80, .lock, "Back Gate", "unlocked"), item(90, .carLock, "Van", "unlocked")])
         for limit in 1...rows.count {
             let shown = rows.prefix(limit), label = more(rows, after: limit).first ?? ""
-            for (standing, word) in [(ActivityStanding.jammed, "jammed"), (.open, "open")] {
+            for (standing, word) in [(ActivityStanding.jammed, "jammed"), (.open, "open"), (.unlocked, "unlocked")] {
                 let hidden = rows.filter { $0.standing == standing }.count - shown.filter { $0.standing == standing }.count
                 #expect(label.contains("\(hidden) \(word)") == (hidden > 0), "\(limit) rows: \(label)")
             }
         }
+    }
+
+    @Test("An unlocked lock stands above every quiet device, and the count names it")
+    func unlocked() {
+        let rows = groups([newest, item(2, .alarm, "Home Alarm", "disarmed"), item(3, .lock, "Gate", "locked"),
+                           item(50, .door, "Tool Room", "opened"), item(60, .lock, "Front Door", "unlocked"),
+                           item(300, .lock, "Shed", "jammed")])
+        #expect(rows.map(\.name) == ["Shed", "Tool Room", "Front Door", "Home Alarm", "Gate"])
+        #expect(rows.map(\.standing) == [.jammed, .open, .unlocked, .rest, .rest])
+        #expect(rows[2].urgent == false)
+        #expect(more(rows, after: 1) == ["+4 more · 1 open, 1 unlocked", "+4 more · 1 open"])
+        #expect(more(rows, after: 2) == ["+3 more · 1 unlocked"])
+        #expect(more(rows, after: 3) == ["+2 more"])
+    }
+
+    @Test("The count names an alarm still going off first, and gets shorter from the end")
+    func moreInOrder() {
+        let rows = groups([newest, item(2, .lock, "Front Door", "unlocked"), item(3, .door, "Side Door", "opened"),
+                           item(4, .lock, "Gate", "jammed"), item(5, .alarm, "Home Alarm", "alarm triggered"),
+                           item(6, .alarm, "Shed Alarm", "alarm triggered")])
+        #expect(more(rows, after: 1) == ["+4 more · 1 going off, 1 jammed, 1 open, 1 unlocked",
+                                         "+4 more · 1 going off, 1 jammed, 1 open", "+4 more · 1 going off, 1 jammed",
+                                         "+4 more · 1 going off"])
+        #expect(more(Array(rows.prefix(2)), after: 1) == ["+1 more · 1 going off"])
+    }
+
+    @Test("A door opened once and shut again, with nothing else, still says that it was open")
+    func openedAndShutAlone() {
+        for kind in [ActivityKind.door, .garage] {
+            let rows = groups([item(1, kind, "Side Door", "closed"), item(3, kind, "Side Door", "opened")])
+            #expect(rows.map(\.name) == ["Side Door"])
+            #expect(rows.map(\.lines) == [["Opened 9:57 AM · shut 9:59 AM"]])
+            #expect(rows.map(\.shortest) == ["Shut 9:59 AM"])
+            #expect(rows.map(\.standing) == [.rest])
+        }
+        // Still open, or never seen open: the rail has said it all.
+        #expect(groups([item(1, .door, "Side Door", "opened")]).isEmpty)
+        #expect(groups([item(1, .door, "Side Door", "closed")]).isEmpty)
     }
 
     @Test("Yesterday is written out; a device without a verb says it changed")
