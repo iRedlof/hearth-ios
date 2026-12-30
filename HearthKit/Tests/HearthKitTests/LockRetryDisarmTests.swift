@@ -221,6 +221,24 @@ struct LockRetryDisarmTests {
         #expect(home.card.doorLocked == true && home.card.doorDimmed != true)
     }
 
+    @Test("The repeat ends as locked behind the Disarm: the door's row says so only once a reading does")
+    func lockedOnlyByReading() throws {
+        let home = Home(), lock = try home.retrying(alarm: "armed_away")
+        func rows(at seconds: TimeInterval) throws -> [Bool?] {
+            let context = try home.store.snapshot(), now = Home.at(seconds)
+            return alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now).map(\.card.doorLocked)
+        }
+        #expect(try home.send(lock, at: 4.9))
+        let disarm = try #require(try home.tap("disarm", at: 5))
+        try home.endRetry(lock, locked: true)
+        #expect(try rows(at: 5.5).allSatisfy { $0 == false })
+        try home.disarmed(disarm, at: 6)
+        for seconds in [7.0, 16, 18, 60] { #expect(try rows(at: seconds).allSatisfy { $0 == false }) }
+        home.set(Home.lock, "locked")
+        try home.draw(at: 61)
+        #expect(home.card.doorLocked == true)
+    }
+
     @Test("The resting door key is read out as unavailable")
     func restingKeyIsSpoken() throws {
         let card = try CpWidgetRefreshArrowTests.source("Shared/AlarmBeaconView.swift")
