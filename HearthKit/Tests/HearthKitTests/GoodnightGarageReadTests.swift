@@ -225,18 +225,6 @@ struct GoodnightGarageReadTests {
         if ended { _ = try store.finishDoorOperation(expectedScope: "scope", operationID: operation.id, error: nil, now: at) }
     }
 
-    /// The one request in flight counts for 5 minutes more: how busy the Mac is decides nothing then, and a Goodnight that waits for
-    /// the door still ends.
-    private static func keepInFlight(_ house: GoodnightTestHouse) throws {
-        let marks = try FileManager.default.contentsOfDirectory(at: house.directory, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "inflight" }
-        let mark = try #require(marks.count == 1 ? marks.first : nil)
-        let parts = try String(contentsOf: mark, encoding: .utf8).split(separator: " ")
-        let token = try #require(parts.count == 2 ? parts.first : nil)
-        let since = try #require(parts.last.flatMap { Double($0) })
-        try Data("\(token) \(since + 300)".utf8).write(to: mark, options: .atomic)
-    }
-
     @Test("A card's command for this garage: nothing while it runs, or less than a minute after it",
           arguments: [(5.0, false, false), (59, true, false), (61, true, true), (89, false, false), (91, false, true)])
     func card(ago: Double, ended: Bool, sent: Bool) async throws {
@@ -268,9 +256,9 @@ struct GoodnightGarageReadTests {
 
     @Test("A request for this door is in flight: nothing is sent, and Lock and Arm don't wait for it")
     func inFlight() async throws {
-        let house = GoodnightTestHouse(garages: [Self.garage: ["open", "closed"]])
+        let house = GoodnightTestHouse(garages: [Self.garage: ["open", "closed"]]), began = Date()
         let result = try await house.store.doorServiceGate(entityID: Self.garage).dispatch(isAuthorized: { true }) {
-            try Self.keepInFlight(house)
+            try keepDoorHeld(in: house.directory, since: began)
             return await goodnight(house, garageRead: GoodnightTestHouse.patientRead)
         }
         #expect(house.services == Self.rest)
