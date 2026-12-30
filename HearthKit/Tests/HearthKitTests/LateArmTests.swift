@@ -144,15 +144,15 @@ struct LateArmTests {
         #expect(try home.store.snapshot().lateArm == nil)
     }
 
-    /// An Arm tapped at 0, sent at 1, without an answer at 20; the alarm is on all the same, drawn at `seen`.
-    private func unanswered(seen: TimeInterval) throws -> ArmHoldHome {
+    /// An Arm tapped at 0, sent at 1, without an answer at 20; the alarm is on or goes off all the same, drawn at `seen`.
+    private func unanswered(seen: TimeInterval, alarm: String = "armed_home") throws -> ArmHoldHome {
         let home = ArmHoldHome()
         try home.draw(at: -600)
         let arm = try #require(try home.tap("armAway", at: 0))
         #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: arm, now: ArmHoldHome.at(1)) == .claimed)
         _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: arm, end: .noAnswer, now: ArmHoldHome.at(20)))
         try home.draw(at: 30)
-        home.set(ArmHoldHome.panel, "armed_home")
+        home.set(ArmHoldHome.panel, alarm)
         try home.draw(at: seen)
         return home
     }
@@ -183,6 +183,23 @@ struct LateArmTests {
         try home.draw(at: 113)
         #expect(alarmProgressTimeline(try home.store.snapshot(), now: ArmHoldHome.at(113)).reloadAt == nil)
         #expect(home.cards.allSatisfy { $0.card.error == nil && $0.card.actions == [.armHome, .armAway] })
+    }
+
+    @Test("Its reading says only that the siren sounds, behind a Disarm without an answer: the next Disarm still asks for one, which finds the late Arm")
+    func sirenAtItsReading() throws {
+        let home = try unanswered(seen: 40, alarm: "triggered")
+        let first = try #require(try home.tap("disarm", at: 50))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: first, now: ArmHoldHome.at(51)) == .claimed)
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: first, end: .noAnswer, now: ArmHoldHome.at(70)))
+        #expect(try home.store.snapshot().lateArm?.readAt == ArmHoldHome.at(82))
+        try home.draw(at: 82)
+        try disarm(home, at: 90)
+        try home.draw(at: 93)
+        #expect(home.card.actions == [.armHome, .armAway])
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: ArmHoldHome.at(93)).reloadAt == ArmHoldHome.at(104))
+        home.set(ArmHoldHome.panel, "armed_away")
+        try home.draw(at: 104)
+        #expect(home.card.actions == [.disarm])
     }
 
     @Test("A 408 says no but proves nothing: that Arm may still arrive")
