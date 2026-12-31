@@ -127,7 +127,7 @@ struct ParityWidgetSelection: Sendable {
         let charging = cpLiveContent(chargingState, origin: "budget-fixture", checkedAt: now, portNote: unavailable)
         // QA-73 PR 4: the Lock Screen draws the one card (`CpCardView`), as the Live Activity does.
         func card(_ content: CpLiveContent) -> AnyView {
-            AnyView(CpCardView(card: CpCardModel.live(content, account: "alex", now: now), drawnFor: now)
+            AnyView(CpCardView(card: CpCardModel.lockScreen(content, account: "alex", now: now), drawnFor: now)
                 .frame(height: CpLiveLockScreenView.height)
                 .background(Color(argb: BeaconSurfaceColors.graphiteARGB)))
         }

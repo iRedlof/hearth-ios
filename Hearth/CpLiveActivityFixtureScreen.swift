@@ -53,7 +53,7 @@ struct CpLiveActivityFixtureScreen: View {
         switch fixture.surface {
         case .lockscreen:
             wallpaper(height: 186) {
-                CpCardView(card: CpCardModel.live(content, account: CpLiveFixture.account, now: drawnFor),
+                CpCardView(card: CpCardModel.lockScreen(content, account: CpLiveFixture.account, now: drawnFor),
                            drawnFor: drawnFor)
                     .frame(height: CpLiveLockScreenView.height)
                     .frame(width: Self.lockScreenWidth)
