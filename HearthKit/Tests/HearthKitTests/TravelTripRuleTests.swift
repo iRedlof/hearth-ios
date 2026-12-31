@@ -126,6 +126,13 @@ struct TravelTripRuleTests {
         #expect(scheduler.contains(" else { await HouseNotify.cancelAll(prefix: \"travel-\") } }"))
     }
 
+    @Test("A planning ends with a look at the switch: off by then, its travel reminders go again")
+    func switchedOffMeanwhile() throws {
+        let scheduler = try Self.source("Shared/HouseScheduler.swift")
+        let end = try #require(scheduler.range(of: "HouseNotify.schedule(planned)\n")).upperBound
+        #expect(scheduler[end...].prefix(400).contains("\n        if !HouseFeaturesStore.travelEnabled { await HouseNotify.cancelAll(prefix: \"travel-\") }\n    }\n"))
+    }
+
     @Test("Switching Travel days on plans at once, also when iOS had to be asked first")
     func switchedOn() throws {
         let page = try Self.source("Hearth/Settings/TravelDaysPage.swift")

@@ -9,7 +9,7 @@ import HearthKit
 /// is authorized. Cancels stale notifications before rescheduling to avoid duplicates.
 enum HouseScheduler {
     /// One after the other: a planning that began earlier can't undo a removal, and a removal can't take back what was
-    /// planned after it.
+    /// planned after it. Only as long as no step takes over 10 s: then those behind it no longer wait.
     @MainActor private static let work = InOrder()
 
     /// Scan the calendar and reschedule house notifications if features are enabled and authorized.
@@ -89,6 +89,8 @@ enum HouseScheduler {
 
         // Schedule the new notifications
         HouseNotify.schedule(planned)
+        // Switched off meanwhile, and the removal didn't wait because this planning hung.
+        if !HouseFeaturesStore.travelEnabled { await HouseNotify.cancelAll(prefix: "travel-") }
     }
 
     /// Cancel all leave-by and travel notifications
