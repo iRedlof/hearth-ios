@@ -9,7 +9,7 @@ public let alarmStepLimit: TimeInterval = 90
 let alarmStepReads: [TimeInterval] = [6, 41, alarmStepLimit + 2]
 /// While a command is pending its card is drawn again so long after the tap: entries of the one timeline, no read.
 let alarmStepRedraws: [TimeInterval] = [2, 4, 7, 10, 30, 60]
-/// While a command is pending, "arming" settles it only in a reading begun this long after its send: before, the task still
+/// While a command is pending, "arming" or "triggered" settles it only in a reading begun this long after its send: before, the task still
 /// looks, and draws the armed alarm as soon as it is.
 let alarmArmingSettlesAfter: TimeInterval = 25
 /// How soon the card reads again while the panel is arming.
@@ -100,18 +100,22 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
             },
             observe: { reading in
                 let state = alarmObservation(reading, entityID: operation.entityID)?.state
-                guard try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading) != nil,
-                      facts.saw(state), state != AlarmAction(rawValue: operation.action)?.target else { return }
+                guard try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading) != nil else { return }
+                if facts.handedOver, AlarmAction(rawValue: operation.action)?.isArm == true,
+                   state == "triggered" || (state == "pending" && facts.lastState == "arming") { throw AlarmGoesOff() }
+                guard facts.saw(state), state != AlarmAction(rawValue: operation.action)?.target else { return }
                 await redraw()          // the state asked for is drawn with the record's end, just after this
             },
             wait: wait)
         end = alarmStepEnd(result, operation: operation, facts: facts)
+    } catch is AlarmGoesOff {
+        end = .goingOff
     } catch {
         // iOS took the time back after the command went out: the record waits for the card's own readings, or the limit.
         if Task.isCancelled, facts.handedOver, !facts.refused { return false }
         end = alarmStepEnd(error, facts: facts)
     }
-    if try store.finishAlarmStep(expectedScope: scope, operationID: id, end: end, now: now()) != nil { await redraw() }
+    if try store.finishAlarmStep(expectedScope: scope, operationID: id, end: end, mayHaveLanded: facts.refused && !facts.clearNo, now: now()) != nil { await redraw() }
     await notices.ended(id, armNoticeEnd(end, facts: facts), store: store)
     return end == .confirmed
 }
@@ -145,10 +149,18 @@ private func sendAlarmStep(_ command: AlarmCommand, store: HaStateStore, scope: 
 
 private let alarmInterrupted = "Update interrupted · Refresh to check"
 
+/// The alarm goes off after this card's own Arm, or its entry delay runs: the Arm's wait is over at once, as no Disarm can begin
+/// before. "pending" alone isn't enough, some panels say it for their exit delay; after "arming" it is the entry delay, and the
+/// armed alarm came and went between two looks. The looks come after the Arm's request ended, so an Arm the home has
+/// answered can't arrive after that Disarm; one that had no answer still can (`LateArm`).
+private struct AlarmGoesOff: Error {}
+
 /// How an Arm or Disarm ended.
 public enum AlarmStepEnd: Sendable, Equatable {
     /// The panel shows it, or for an Arm that it is arming: the card is the panel's again.
     case confirmed, arming
+    /// The alarm goes off after an Arm, or its entry delay runs: the card is the panel's again, without a word about the Arm.
+    case goingOff
     /// Certain that it didn't happen: "Didn't arm", "Try again".
     case failed(String)
     /// It was too late to send it: "Arm wasn't sent", "Check again".
@@ -183,7 +195,7 @@ private func armNoticeEnd(_ end: AlarmStepEnd, facts: AlarmStepFacts) -> ArmNoti
     case .notSent: return .notSent
     case .failed where facts.clearNo: return .refused
     case .failed where !facts.handedOver: return .notSent
-    case .arming, .failed, .noAnswer: return .open
+    case .arming, .goingOff, .failed, .noAnswer: return .open
     }
 }
 
@@ -206,7 +218,7 @@ extension AlarmOperation {
     func alarmAnswered(by state: String, requestedAt: Date) -> Bool {
         guard isAlarmStep, let sent = dispatchedAt, requestedAt >= sent, let action = AlarmAction(rawValue: action) else { return false }
         if state == action.target { return true }
-        return action.isArm && state == "arming" && (!pending || requestedAt.timeIntervalSince(sent) >= alarmArmingSettlesAfter)
+        return action.isArm && ["arming", "triggered"].contains(state) && (!pending || requestedAt.timeIntervalSince(sent) >= alarmArmingSettlesAfter)
     }
 
     /// Ends the record without an answer: it may have gone out (`sent`), or it was too late to send it. Where nothing else is
@@ -234,13 +246,20 @@ extension AlarmOperation {
 
 extension HaStateStore {
     /// Writes an Arm's or Disarm's end once, with a new card number, so a key of the card before it sends nothing.
-    public func finishAlarmStep(expectedScope: String, operationID: String, end: AlarmStepEnd,
+    /// `mayHaveLanded`: the home said no, but not so that it is certain (`armRefused`).
+    public func finishAlarmStep(expectedScope: String, operationID: String, end: AlarmStepEnd, mayHaveLanded: Bool = false,
                                 now: Date = .now) throws -> HaStoreSnapshot? {
         let done = try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending, operation.isAlarmStep else { return (false, false) }
+            let answered = switch end {
+            case .confirmed, .arming, .notSent: true
+            case .goingOff, .failed: operation.sendUncertain != true && !mayHaveLanded
+            case .noAnswer: false
+            }
+            state.lateArm = LateArm.after(operation, answered: answered, at: now, state.lateArm)
             switch end {
-            case .confirmed, .arming: state.alarmOperation = nil
+            case .confirmed, .arming, .goingOff: state.alarmOperation = nil
             case .failed(let message) where operation.sendUncertain != true:
                 operation.error = message
                 state.alarmOperation = operation
@@ -285,9 +304,14 @@ extension HaStateStore {
                   let observed = alarmObservation(reading, entityID: operation.entityID) else { return (false, false) }
             state.keep(reading)
             guard operation.alarmAnswered(by: observed.state, requestedAt: requestedAt) else { return (true, false) }
+            // The siren says nothing about the Arm itself.
+            state.lateArm = LateArm.after(operation, answered: observed.state != "triggered", at: now, state.lateArm)
             state.alarmOperation = nil
             state.alarmEndedAt = reading.checkedAt
-            state.alarmRevision = UUID().uuidString
+            // Beside an Arm without an answer the card may already have a working Disarm: tapped at this moment it still counts.
+            // Only a Disarm does, and its wait goes on, so a second tap on Arm sends nothing. While the Arm ran the card's Disarm
+            // was dimmed: that one sends nothing.
+            if !operation.pending, AlarmAction(rawValue: operation.action)?.isArm == true { state.renumberKeepingDisarm() } else { state.alarmRevision = UUID().uuidString }
             return (true, true)
         }
         return done.value ? done.snapshot : nil
@@ -337,6 +361,9 @@ extension AlarmProgressTimeline {
         if let ended = context.alarmEndedAt, context.alarmOperation?.pending != true {
             dates += KeyHold.redraws.map(ended.addingTimeInterval)
         }
+        if let read = context.lateArmRead(after: now) { reload = min(reload ?? read, read) }
+        if let old = context.lateArmOldAt { dates.append(old) }
+        if let read = context.entryDelayRead(after: now) { reload = min(reload ?? read, read) }
         if let operation = context.alarmOperation, operation.isAlarmStep, operation.pending {
             let after = { (seconds: TimeInterval) in operation.startedAt.addingTimeInterval(seconds) }
             dates += alarmStepRedraws.map(after)

@@ -86,7 +86,7 @@ struct StepReReviewTests {
         operation.retryAliveAt = Self.tap.addingTimeInterval(30)
         let context = HaStoreSnapshot(config: config, scope: "scope", alarmOperation: operation)
         #expect(alarmProgressTimeline(context, now: Self.tap.addingTimeInterval(31)).redraws
-                .contains(Self.tap.addingTimeInterval(30 + widgetSafetyRetryStaleAfter)))
+                .contains(Self.tap.addingTimeInterval(30 + widgetSafetyRetryStaleAfter + LockRetryPicture.margin)))
     }
 
     // MARK: N2

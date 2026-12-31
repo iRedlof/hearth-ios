@@ -18,6 +18,7 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
             if !garageID.isEmpty { errors[garageID] = transientError }
             for id in houseIDs { errors[id] = transientError }
         }
+        if let old = context.lateArmOldAt, old <= now, errors[config.entityId] == nil { errors[config.entityId] = alarmOldDataError }
         result = AlarmFetchResult(entityID: config.entityId, lockID: config.hasLock ? config.lockId : "",
             lockName: config.lockName, garageID: garageID, readings: context.readings, errors: errors,
             garageCommandFailure: commandFailure, houseIDs: houseIDs)
@@ -28,8 +29,13 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
     snapshot.alarmRevision = context.alarmRevision
     let lockReading = context.config.flatMap { $0.hasLock ? context.readings[$0.lockId] : nil }
     let garageReading = context.config.flatMap(garageSelectedID).flatMap { context.readings[$0] }
+    var applied = alarmApplyingOperation(snapshot, context.alarmOperation, lockReading: lockReading, now: now)
+    if applied.doorAction != nil, context.lockRetryLeft?.holdsDoor(at: now) == true {
+        applied.doorAction = nil
+        applied.doorDimmed = true
+    }
     let card = alarmApplyingDoorOperation(
-        alarmApplyingOperation(snapshot, context.alarmOperation, lockReading: lockReading, now: now),
+        applied,
         context.doorOperation, actionRevision: context.doorActionRevision, reading: garageReading, now: now)
     return context.alarmWasArmingAt.map { $0 <= now } == true && !card.setup ? card.wasArming() : card
 }
