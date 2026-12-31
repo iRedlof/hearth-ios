@@ -141,7 +141,7 @@ struct TravelTripRuleTests {
         #expect(try Self.source("Shared/HouseScheduler.swift").contains("work.run { if on { await performRefresh(now: Date()) } else "))
     }
 
-    @Test("Off and on again ends planned, on and off again ends empty, however long each step takes")
+    @Test("As long as no step runs into the limit, off and on again ends planned, and on and off again ends empty")
     @MainActor func offThenOn() async {
         // Only the order counts, never the time. The first step ends when this test releases it, once ten steps of another queue have
         // run: a second step that didn't wait would have run by then too. The limit is far beyond any hold-up of a full run.
