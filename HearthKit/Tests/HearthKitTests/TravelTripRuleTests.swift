@@ -154,10 +154,25 @@ struct TravelTripRuleTests {
 
     @Test("A step that doesn't end holds the next one up only for the limit")
     @MainActor func stuckStep() async {
-        let order = InOrder(limit: .milliseconds(50)), clock = ContinuousClock(), start = clock.now
-        order.run { try? await Task.sleep(for: .seconds(4)) }
+        // Never by the time it took: in a full run every test waits its turn. The first step ends only when it is released, by this
+        // test at its end, or by the watchdog where nothing else goes on.
+        let order = InOrder(limit: .milliseconds(50)), watchdog = Watchdog()
+        let (stuck, release) = AsyncStream.makeStream(of: Void.self)
+        order.run { for await _ in stuck {} }
+        let watch = Task {
+            guard (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+            await watchdog.note()
+            release.finish()
+        }
         await order.run {}.value
-        #expect(clock.now - start < .seconds(3))
+        #expect(await watchdog.hadToRelease == false, "the next step ran only after the stuck one")
+        watch.cancel()
+        release.finish()
+    }
+
+    private actor Watchdog {
+        private(set) var hadToRelease = false
+        func note() { hadToRelease = true }
     }
 
     private actor PlannedList {
