@@ -45,11 +45,17 @@ struct CpCardLockScreenTests {
 
     @Test("A question asked in the island changes nothing on the card", arguments: ["accept", "snooze", "leave"])
     func questionStaysInTheIsland(command: String) throws {
-        #expect(try Self.offer(asking: command).keys.contains { $0.command == command }, "the key is there to ask with")
-        let asked = try Self.asked(command)
-        #expect(asked.pendingStep != nil)
-        #expect(Self.card(asked) == Self.card(try Self.offer(asking: command)))
-        #expect(!cpLiveIslandKeys(asked, now: Self.now).keys.isEmpty, "the island asks it")
+        // Also beside the port's note, whose row a question takes where it is asked.
+        for note in [nil, CpPortNote("Shared · Slower now", slowed: true)] {
+            var offer = try Self.offer(asking: command)
+            offer.portNote = note
+            #expect(offer.keys.contains { $0.command == command }, "the key is there to ask with")
+            let asked = cpLiveStepContent(shown: offer, stored: nil, step: CpLiveStep(kind: command, token: "t"),
+                                          origin: "origin-x", until: Self.until)
+            #expect(asked.pendingStep != nil)
+            #expect(Self.card(asked) == Self.card(offer) && Self.card(asked).body.note == note)
+            #expect(!cpLiveIslandKeys(asked, now: Self.now).keys.isEmpty, "the island asks it")
+        }
     }
 
     @Test("A running command, a failure and no answer stay as one line, without a key's word")
