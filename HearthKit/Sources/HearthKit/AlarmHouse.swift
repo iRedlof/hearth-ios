@@ -108,7 +108,7 @@ private struct HouseEntry {
 }
 
 /// The rail's table for the doors in `readings`, at most `limit` rows. A door that is the garage's
-/// own sensor (its label is the garage row's) is left out: the garage has its row. Doors that share
+/// own sensor (`isGarageSensor`) is left out: the garage has its row. Doors that share
 /// a label are one row, open if any is. With more doors than rows, the ones that matter most stay
 /// (open longest first, then not reporting, then saved order) and the rest fold into "Others".
 /// nil when no door is left for the table. `triggeredAt` is when a triggered alarm went off: the
@@ -117,9 +117,8 @@ public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String
                             panelStale: Bool, now: Date, triggeredAt: Date? = nil) -> AlarmHouseTable? {
     let garageLabel = garageTitle.map(alarmHouseLabel)
     let entries = readings.compactMap { reading -> HouseEntry? in
-        let label = alarmHouseLabel(reading.door?.name ?? doorFallbackName(reading.id))
-        if let garageLabel, houseLabel(label, belongsTo: garageLabel) { return nil }
-        return houseEntry(reading.door, label: label, now: now)
+        if isGarageSensor(reading, garageLabel: garageLabel) { return nil }
+        return houseEntry(reading.door, label: houseTableLabel(reading, garageLabel: garageLabel), now: now)
     }
     let merged = mergedByLabel(entries)
     guard !merged.isEmpty, limit > 0 else { return nil }
@@ -163,7 +162,23 @@ private func houseTriggerCause(_ entries: [HouseEntry], triggeredAt: Date) -> St
     .max { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }?.label
 }
 
-/// The garage's own contact sensor: the same label, or the garage's label ending in it
+/// The garage's own contact sensor: Home Assistant calls it a garage door, and its name fits the garage's. Every other door, also
+/// one whose class isn't known, is a door of its own.
+private func isGarageSensor(_ reading: AlarmHouseReading, garageLabel: String?) -> Bool {
+    guard let garageLabel, let door = reading.door, door.isGarageDoor else { return false }
+    return houseLabel(alarmHouseLabel(door.name), belongsTo: garageLabel)
+}
+
+/// A door's label in the table. A door of its own that would read like the garage's row says its full name: "Garage Door".
+private func houseTableLabel(_ reading: AlarmHouseReading, garageLabel: String?) -> String {
+    let name = reading.door?.name ?? doorFallbackName(reading.id), label = alarmHouseLabel(name)
+    guard let garageLabel, label.caseInsensitiveCompare(garageLabel) == .orderedSame,
+          !isGarageSensor(reading, garageLabel: garageLabel) else { return label }
+    let full = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return full.isEmpty ? label : full
+}
+
+/// The name of the garage's own contact sensor: the same label, or the garage's label ending in it
 /// ("Wyze Garage" and "Garage").
 private func houseLabel(_ label: String, belongsTo garageLabel: String) -> Bool {
     label.caseInsensitiveCompare(garageLabel) == .orderedSame

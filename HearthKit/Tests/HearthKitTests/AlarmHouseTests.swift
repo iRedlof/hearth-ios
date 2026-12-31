@@ -14,10 +14,11 @@ struct AlarmHouseTests {
     private static let lockID = "lock.front"
     private static let garageID = "cover.garage"
 
-    private static func sensorJSON(_ id: String, _ name: String, _ state: String, minutesAgo: Int = 70) -> String {
+    private static func sensorJSON(_ id: String, _ name: String, _ state: String, minutesAgo: Int = 70,
+                                   deviceClass: String = "door") -> String {
         let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(Double(-minutesAgo * 60)))
         return #"{"entity_id":"\#(id)","state":"\#(state)","last_changed":"\#(changed)","#
-            + #""attributes":{"friendly_name":"\#(name)","device_class":"door"}}"#
+            + #""attributes":{"friendly_name":"\#(name)","device_class":"\#(deviceClass)"}}"#
     }
     private static let panelJSON = #"{"entity_id":"alarm_control_panel.home","state":"disarmed","attributes":{"friendly_name":"Home Alarm","supported_features":3}}"#
     private static let lockJSON = #"{"entity_id":"lock.front","state":"locked","attributes":{"friendly_name":"Front Door"}}"#
@@ -51,7 +52,7 @@ struct AlarmHouseTests {
         let doors = [Self.lockID, Self.garageID, Self.garageSensor, Self.main, Self.deck, Self.pantry, "lock.back"]
         #expect(alarmHouseDoorIDs(Self.config(doors: doors)) == [Self.garageSensor, Self.main, Self.deck, Self.pantry])
         let snapshot = Self.snapshot(doors: doors, sensors: [
-            Self.garageSensor: Self.sensorJSON(Self.garageSensor, "Garage Door Sensor", "off"),
+            Self.garageSensor: Self.sensorJSON(Self.garageSensor, "Garage Door Sensor", "off", deviceClass: "garage_door"),
             Self.main: Self.sensorJSON(Self.main, "Main Door", "off"),
             Self.deck: Self.sensorJSON(Self.deck, "Deck Door", "off"),
             Self.pantry: Self.sensorJSON(Self.pantry, "Pantry Door", "off")])
