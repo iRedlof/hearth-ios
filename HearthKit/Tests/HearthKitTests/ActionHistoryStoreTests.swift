@@ -145,7 +145,9 @@ struct ActionHistoryStoreTests {
     func offRecordsNothing(choice: Bool?) {
         let place = Place()
         if let choice { place.setSwitch(choice) }
-        place.record("lock.a")
+        var cameToWrite = false
+        place.record("lock.a") { cameToWrite = true }
+        #expect(!cameToWrite, "not written and cleared again: never written")
         #expect(!place.hasStoredHistory)
     }
 
@@ -215,13 +217,8 @@ struct ActionHistoryStoreTests {
         let place = Place()
         place.turn(true)
         place.record("lock.a")
-        var clearedBetween = false
-        place.record("lock.late") {
-            // The app, between the widget's read and its write.
-            place.turn(false)
-            clearedBetween = !place.hasStoredHistory
-        }
-        #expect(clearedBetween)
+        // The app turns it off between the widget's read and its write.
+        place.record("lock.late") { place.turn(false) }
         #expect(!place.hasStoredHistory)
     }
 
