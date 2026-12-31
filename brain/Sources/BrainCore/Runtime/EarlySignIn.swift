@@ -65,6 +65,8 @@ extension AccountRuntime {
                 endEarlySignIn(EarlySignInPolicy.otherReply)
                 return false
             }
+            // Never inside an owner's command, as the usual rule: the loop's next read decides.
+            guard GateAct.current == nil else { return false }
             return await signInEarly(sessionId)
         case .signedIn(let secondRead):
             guard secondRead, let since = phone.charging.pacedAt else { return false }

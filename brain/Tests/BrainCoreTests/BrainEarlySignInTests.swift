@@ -264,6 +264,27 @@ import Testing
         #expect(!notes.contains { $0.contains("count started again") }, "\(notes)")
     }
 
+    /// The second such reply comes in a reading that is part of an owner's command: no sign-in from it, and
+    /// nothing is given up. The loop's next read, at its usual time, makes it.
+    @Test func neverInsideAnOwnersCommand() async throws {
+        let (h, times, logins) = try await Self.charging { Answers(numbersAfter: $0) }
+        defer { h.cleanup() }
+        for _ in 0..<10 where times.times(.chargingDetail).isEmpty { await h.runFor(10) }
+        #expect(times.times(.chargingDetail).count == 1)
+        h.clock.advance(30)
+        await GateAct.$current.withValue(GateAct(kind: .stop)) { _ = await h.runtime.tick() }
+        #expect(times.times(.chargingDetail).count == 2, "the second reply was read inside the command")
+        #expect(h.stub.count(.login) == logins, "no sign-in from it")
+        #expect(await Self.early(h).isEmpty, "nor is it decided")
+        await h.runFor(80)
+        #expect(times.times(.chargingDetail).count == 2, "no read before the usual one")
+        await h.runFor(60)
+        let reads = Self.reads(times)
+        #expect(reads.count == 4 && (150...180).contains(reads[2]) && reads[3] == reads[2], "\(reads)")
+        #expect(h.stub.count(.login) == logins + 1)
+        #expect(await Self.early(h).map(\.why) == [W.signedInEarly])
+    }
+
     @Test func neverWhileAnotherAccountHasARun() async throws {
         let (h, _, logins) = try await Self.charging()
         defer { h.cleanup() }
