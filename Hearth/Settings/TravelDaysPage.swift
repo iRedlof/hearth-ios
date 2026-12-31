@@ -43,6 +43,7 @@ struct TravelDaysPage: View {
                             } else {
                                 enabled = newValue
                                 HouseFeaturesStore.travelEnabled = newValue
+                                if !newValue { HouseScheduler.travelSwitchedOff() }
                             }
 
                             // Request notification permission when enabling (if not determined)
@@ -109,7 +110,7 @@ struct TravelDaysPage: View {
     // MARK: - Description Sections
 
     private var tripDefinitionSection: some View {
-        HearthFootnote("A trip is an all-day event, or one 24 h or longer, in the next 7 days.", icon: "calendar")
+        HearthFootnote(travelTripDefinition, icon: "calendar")
     }
 
     private var notificationTimeSection: some View {

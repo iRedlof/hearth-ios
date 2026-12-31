@@ -20,6 +20,9 @@ enum HouseScheduler {
         }
     }
 
+    /// Travel days was switched off: what was planned for it goes at once, not at Hearth's next opening.
+    static func travelSwitchedOff() { Task { await HouseNotify.cancelAll(prefix: "travel-") } }
+
     private static func performRefresh(now: Date) async {
         // Check if any house features are enabled
         let leaveByOn = HouseFeaturesStore.leaveByEnabled
@@ -84,6 +87,7 @@ enum HouseScheduler {
 
         // Schedule the new notifications
         HouseNotify.schedule(planned)
+        if !HouseFeaturesStore.travelEnabled { await HouseNotify.cancelAll(prefix: "travel-") } // switched off meanwhile
     }
 
     /// Cancel all leave-by and travel notifications

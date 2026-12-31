@@ -13,15 +13,30 @@ public struct Trip: Sendable, Equatable {
     }
 }
 
+/// What Travel days takes for a trip, as its page says it.
+public let travelTripDefinition = "A trip is an event of two days or more with a place, in the next 7 days. Declined events and events marked free don't count."
+
+extension LeaveByEvent {
+    /// An event with a place that covers two calendar days or more and isn't declined, free or cancelled, as on Android. One
+    /// with times must also last 24 hours: a dinner past midnight is no trip. Holidays and birthdays have no place.
+    func isTrip(calendar: Calendar) -> Bool {
+        guard !isDeclined, !isFree, !isCancelled,
+              isAllDay || endDate.timeIntervalSince(startDate) >= 24 * 3600,
+              let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        // An all-day event ends at 23:59:59 of its last day or at the next midnight; that midnight's day doesn't count.
+        let lastMoment = max(startDate, endDate.addingTimeInterval(-1))
+        return !calendar.isDate(startDate, inSameDayAs: lastMoment)
+    }
+}
+
 /// Compute travel-day notifications for upcoming trips
 ///
-/// A trip is defined as an all-day event OR an event lasting 24+ hours.
-/// Trips starting within the next 7 days get a notification at 8 PM the day before.
+/// Trips (`LeaveByEvent.isTrip`) starting within the next 7 days get a notification at 8 PM the day before.
 ///
 /// - Parameters:
 ///   - events: Calendar events to check
 ///   - now: Current time (for filtering)
-///   - calendar: Calendar instance with the desired timezone for 8 PM calculation
+///   - calendar: Calendar instance with the desired timezone for days and for 8 PM
 /// - Returns: Trips sorted by startDate ascending
 public func travelTrips(
     events: [LeaveByEvent],
@@ -31,11 +46,7 @@ public func travelTrips(
     let sevenDaysFromNow = now.addingTimeInterval(7 * 24 * 3600)
 
     let trips = events.compactMap { event -> Trip? in
-        // Check if it's a trip: all-day OR duration >= 24 hours
-        let duration = event.endDate.timeIntervalSince(event.startDate)
-        let isTrip = event.isAllDay || duration >= 24 * 3600
-
-        guard isTrip else {
+        guard event.isTrip(calendar: calendar) else {
             return nil
         }
 
