@@ -73,13 +73,26 @@ struct TravelTripRuleTests {
         #expect(Self.trips(Self.allDay("Lake weekend", 7, 8, place: "Pine Lake")).count == 1)
     }
 
-    @Test("Declined, free and cancelled events are no trips", arguments: [
+    @Test("Declined and cancelled events are no trips, all-day or with times", arguments: [
         allDay("Lake weekend", 5, 6, place: "Pine Lake", isDeclined: true),
-        allDay("Lake weekend", 5, 6, place: "Pine Lake", isFree: true),
         allDay("Lake weekend", 5, 6, place: "Pine Lake", isCancelled: true),
+        LeaveByEvent(title: "Workshop", startDate: at(5, 9), endDate: at(6, 17), location: "Harbor Hall", isDeclined: true),
+        LeaveByEvent(title: "Workshop", startDate: at(5, 9), endDate: at(6, 17), location: "Harbor Hall", isCancelled: true),
     ])
     func notGoing(event: LeaveByEvent) {
         #expect(Self.trips(event).isEmpty)
+    }
+
+    @Test("An all-day trip marked free is still a trip, because calendars may set that mark by themselves; a free holiday is none")
+    func freeAllDay() {
+        #expect(Self.trips(Self.allDay("Lake weekend", 5, 6, place: "Pine Lake", isFree: true)).count == 1)
+        #expect(Self.trips(Self.allDay("Lantern Day", 4, 4, isFree: true)).isEmpty)
+        #expect(Self.trips(Self.allDay("Lantern Day", 4, 4, place: "Town square", isFree: true)).isEmpty)
+    }
+
+    @Test("An event with times that is marked free is no trip")
+    func freeTimed() {
+        #expect(Self.trips(LeaveByEvent(title: "Workshop", startDate: Self.at(5, 9), endDate: Self.at(6, 17), location: "Harbor Hall", isFree: true)).isEmpty)
     }
 
     @Test("A holiday beside a real trip: only the trip is announced")
@@ -108,15 +121,50 @@ struct TravelTripRuleTests {
     @Test("Switching Travel days off takes back planned travel reminders at once, and only those")
     func switchedOff() throws {
         let page = try Self.source("Hearth/Settings/TravelDaysPage.swift")
-        #expect(page.contains("HouseFeaturesStore.travelEnabled = newValue\n                                if !newValue { HouseScheduler.travelSwitchedOff() }"))
+        #expect(page.contains("HouseFeaturesStore.travelEnabled = newValue\n                                HouseScheduler.travelSwitched(on: newValue)\n"))
         let scheduler = try Self.source("Shared/HouseScheduler.swift")
-        #expect(scheduler.contains("static func travelSwitchedOff() { Task { await HouseNotify.cancelAll(prefix: \"travel-\") } }"))
+        #expect(scheduler.contains(" else { await HouseNotify.cancelAll(prefix: \"travel-\") } }"))
     }
 
-    @Test("A planning that began before the switch can't bring them back")
+    @Test("Switching Travel days on plans at once, also when iOS had to be asked first")
+    func switchedOn() throws {
+        let page = try Self.source("Hearth/Settings/TravelDaysPage.swift")
+        #expect(page.contains("if granted {\n                                        HouseScheduler.travelSwitched(on: true)\n"))
+        #expect(page.contains("notificationStatus = granted ? .authorized : .denied\n                                    if granted { HouseScheduler.travelSwitched(on: true) }"))
+        #expect(try Self.source("Shared/HouseScheduler.swift").contains("work.run { if on { await performRefresh(now: Date()) } else "))
+    }
+
+    @Test("Off and on again ends planned, on and off again ends empty, however long each step takes")
+    @MainActor func offThenOn() async {
+        let list = PlannedList(), order = InOrder()
+        let steps = [order.run { await list.remove(after: 80) }, order.run { await list.plan(after: 0) }]
+        for step in steps { await step.value }
+        #expect(await list.isPlanned)
+        let back = [order.run { await list.plan(after: 80) }, order.run { await list.remove(after: 0) }]
+        for step in back { await step.value }
+        #expect(await list.isPlanned == false)
+    }
+
+    @Test("A step that doesn't end holds the next one up only for the limit")
+    @MainActor func stuckStep() async {
+        let order = InOrder(limit: .milliseconds(50)), clock = ContinuousClock(), start = clock.now
+        order.run { try? await Task.sleep(for: .seconds(4)) }
+        await order.run {}.value
+        #expect(clock.now - start < .seconds(3))
+    }
+
+    private actor PlannedList {
+        private(set) var isPlanned = true
+        func plan(after milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)); isPlanned = true }
+        func remove(after milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)); isPlanned = false }
+    }
+
+    @Test("Every planning and every removal waits for the one before it")
     func planningUnderWay() throws {
         let scheduler = try Self.source("Shared/HouseScheduler.swift")
-        #expect(scheduler.contains("HouseNotify.schedule(planned)\n        if !HouseFeaturesStore.travelEnabled { await HouseNotify.cancelAll(prefix: \"travel-\") }"))
+        #expect(scheduler.contains("func refreshScheduleIfNeeded() {\n        work.run { await performRefresh(now: Date()) }\n"))
+        #expect(scheduler.contains("func travelSwitched(on: Bool) {\n        work.run {"))
+        #expect(!scheduler.contains("Task {"))
     }
 
     @Test("The page says the rule in the words that stand beside it")

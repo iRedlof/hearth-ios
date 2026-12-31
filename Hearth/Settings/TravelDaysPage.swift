@@ -38,12 +38,15 @@ struct TravelDaysPage: View {
                                     calendarStatus = CalendarAccess().authorizationStatus()
                                     enabled = granted
                                     HouseFeaturesStore.travelEnabled = granted
-                                    if granted { await loadNextTrip() }
+                                    if granted {
+                                        HouseScheduler.travelSwitched(on: true)
+                                        await loadNextTrip()
+                                    }
                                 }
                             } else {
                                 enabled = newValue
                                 HouseFeaturesStore.travelEnabled = newValue
-                                if !newValue { HouseScheduler.travelSwitchedOff() }
+                                HouseScheduler.travelSwitched(on: newValue)
                             }
 
                             // Request notification permission when enabling (if not determined)
@@ -51,6 +54,7 @@ struct TravelDaysPage: View {
                                 Task {
                                     let granted = await HouseNotify.requestPermission()
                                     notificationStatus = granted ? .authorized : .denied
+                                    if granted { HouseScheduler.travelSwitched(on: true) }
                                 }
                             }
                         }

@@ -14,14 +14,15 @@ public struct Trip: Sendable, Equatable {
 }
 
 /// What Travel days takes for a trip, as its page says it.
-public let travelTripDefinition = "A trip is an event of two days or more with a place, in the next 7 days. Declined events and events marked free don't count."
+public let travelTripDefinition = "A trip is an event of two days or more with a place, in the next 7 days."
 
 extension LeaveByEvent {
-    /// An event with a place that covers two calendar days or more and isn't declined, free or cancelled, as on Android. One
-    /// with times must also last 24 hours: a dinner past midnight is no trip. Holidays and birthdays have no place.
+    /// An event with a place that covers two calendar days or more and isn't declined or cancelled. One with times must also
+    /// last 24 hours (a dinner past midnight is no trip) and not be marked free. For all-day events "free" says nothing: a
+    /// calendar may set it by itself. Holidays and birthdays have no place.
     func isTrip(calendar: Calendar) -> Bool {
-        guard !isDeclined, !isFree, !isCancelled,
-              isAllDay || endDate.timeIntervalSince(startDate) >= 24 * 3600,
+        guard !isDeclined, !isCancelled,
+              isAllDay || (!isFree && endDate.timeIntervalSince(startDate) >= 24 * 3600),
               let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         // An all-day event ends at 23:59:59 of its last day or at the next midnight; that midnight's day doesn't count.
         let lastMoment = max(startDate, endDate.addingTimeInterval(-1))
