@@ -133,6 +133,14 @@ struct PacedRead<Key: Sendable & Equatable, Value: Sendable>: Sendable {
         return next
     }
 
+    /// The next read for `key` at `due` when that is earlier than its pace; never during a block's back-off.
+    func pulled(_ key: Key, to due: Date) -> PacedRead {
+        guard let pacedAt, self.key == key, blocks == 0 else { return self }
+        var next = self
+        next.wait = min(wait, max(0, due.timeIntervalSince(pacedAt)))
+        return next
+    }
+
     /// The kept good reply for `key`, while its read is not due.
     func kept(_ key: Key) -> Value? { self.key == key ? value : nil }
 
