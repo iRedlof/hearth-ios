@@ -178,10 +178,60 @@ struct TravelTripRuleTests {
         #expect(await watchdog.hadToRelease == false, "the next step ran only after the stuck one")
         watch.cancel()
         release.finish()
-        // That it is the given limit, and not a fixed one, only the text can say without a clock.
-        let text = try Self.source("HearthKit/Sources/HearthKit/InOrder.swift")
-        #expect(text.contains("self.limit = limit }") && text.contains("let before = last, limit = self.limit\n"))
-        #expect(text.contains("await Self.wait(for: before, atMost: limit)") && text.contains("Task.sleep(for: limit); end.finish()"))
+        // That the app's own timer sleeps for what it is given, only the text can say without a clock.
+        #expect(try Self.source("HearthKit/Sources/HearthKit/InOrder.swift").contains("= { try? await Task.sleep(for: $0) }"))
+    }
+
+    @Test("Behind a step that doesn't end, the others still run one after the other")
+    @MainActor func threeSteps() async {
+        // No clock: this test ends the limits itself. The third step's limit may begin only once the second step has begun.
+        let limits = Limits(), steps = Steps(), other = InOrder()
+        let order = InOrder(limit: .seconds(7), sleep: { await limits.wait($0) })
+        let (stuck, releaseFirst) = AsyncStream.makeStream(of: Void.self)
+        let (held, releaseSecond) = AsyncStream.makeStream(of: Void.self)
+        order.run { for await _ in stuck {} }
+        order.run {
+            await steps.note("second begins")
+            for await _ in held {}
+            await steps.note("second ends")
+        }
+        let third = order.run { await steps.note("third") }
+        // Turns of another queue, not time: at most a thousand until a limit has begun, then ten in which a second one would.
+        for _ in 1...1000 where limits.asked.isEmpty { await other.run {}.value }
+        for _ in 1...10 { await other.run {}.value }
+        #expect(limits.asked == [.seconds(7)], "one limit at a time, and the one that was given")
+        limits.runOut()
+        for _ in 1...1000 {
+            guard await steps.list.isEmpty else { break }
+            await other.run {}.value
+        }
+        for _ in 1...10 { await other.run {}.value }
+        #expect(await steps.list == ["second begins"], "the first step is still stuck, and the third waits for the second")
+        releaseSecond.finish()
+        releaseFirst.finish()
+        await third.value
+        #expect(await steps.list == ["second begins", "second ends", "third"])
+    }
+
+    /// Limits that end when the test says so.
+    @MainActor private final class Limits {
+        private(set) var asked: [Duration] = []
+        private var running: [AsyncStream<Void>.Continuation] = []
+        func wait(_ limit: Duration) async {
+            let (over, end) = AsyncStream.makeStream(of: Void.self)
+            asked.append(limit)
+            running.append(end)
+            for await _ in over {}
+        }
+        func runOut() {
+            running.forEach { $0.finish() }
+            running = []
+        }
+    }
+
+    private actor Steps {
+        private(set) var list: [String] = []
+        func note(_ step: String) { list.append(step) }
     }
 
     private actor Watchdog {
