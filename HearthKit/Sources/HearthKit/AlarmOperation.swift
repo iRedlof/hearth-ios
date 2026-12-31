@@ -36,6 +36,9 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
     public var confirmFollowUpUntil: Date?
     public var confirmFollowUpDone: Bool?
+    /// A Disarm after one that had no answer: that one may have worked, so the home can refuse this one because the alarm is off
+    /// already. A reading that says disarmed then ends it as done (`settleAlarmStep`).
+    var afterUnanswered: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
