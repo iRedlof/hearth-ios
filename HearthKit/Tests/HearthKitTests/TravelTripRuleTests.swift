@@ -143,19 +143,29 @@ struct TravelTripRuleTests {
 
     @Test("Off and on again ends planned, on and off again ends empty, however long each step takes")
     @MainActor func offThenOn() async {
-        let list = PlannedList(), order = InOrder()
-        let steps = [order.run { await list.remove(after: 80) }, order.run { await list.plan(after: 0) }]
-        for step in steps { await step.value }
-        #expect(await list.isPlanned)
-        let back = [order.run { await list.plan(after: 80) }, order.run { await list.remove(after: 0) }]
-        for step in back { await step.value }
-        #expect(await list.isPlanned == false)
+        // Only the order counts, never the time. The first step ends when this test releases it, once ten steps of another queue have
+        // run: a second step that didn't wait would have run by then too. The limit is far beyond any hold-up of a full run.
+        for planned in [true, false] {
+            let list = PlannedList(), order = InOrder(limit: .seconds(3600)), other = InOrder()
+            let (held, release) = AsyncStream.makeStream(of: Void.self)
+            let first = order.run {
+                for await _ in held {}
+                await list.change(to: !planned)
+            }
+            let second = order.run { await list.change(to: planned) }
+            for _ in 1...10 { await other.run {}.value }
+            release.finish()
+            await first.value
+            await second.value
+            #expect(await list.changes == [!planned, planned])
+        }
     }
 
     @Test("A step that doesn't end holds the next one up only for the limit")
-    @MainActor func stuckStep() async {
+    @MainActor func stuckStep() async throws {
         // Never by the time it took: in a full run every test waits its turn. The first step ends only when it is released, by this
-        // test at its end, or by the watchdog where nothing else goes on.
+        // test at its end, or by the watchdog where nothing else goes on. The watchdog's minute is the one clock left: a run that
+        // stands still for longer could turn this red without a fault.
         let order = InOrder(limit: .milliseconds(50)), watchdog = Watchdog()
         let (stuck, release) = AsyncStream.makeStream(of: Void.self)
         order.run { for await _ in stuck {} }
@@ -168,6 +178,10 @@ struct TravelTripRuleTests {
         #expect(await watchdog.hadToRelease == false, "the next step ran only after the stuck one")
         watch.cancel()
         release.finish()
+        // That it is the given limit, and not a fixed one, only the text can say without a clock.
+        let text = try Self.source("HearthKit/Sources/HearthKit/InOrder.swift")
+        #expect(text.contains("self.limit = limit }") && text.contains("let before = last, limit = self.limit\n"))
+        #expect(text.contains("await Self.wait(for: before, atMost: limit)") && text.contains("Task.sleep(for: limit); end.finish()"))
     }
 
     private actor Watchdog {
@@ -176,9 +190,8 @@ struct TravelTripRuleTests {
     }
 
     private actor PlannedList {
-        private(set) var isPlanned = true
-        func plan(after milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)); isPlanned = true }
-        func remove(after milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)); isPlanned = false }
+        private(set) var changes: [Bool] = []
+        func change(to planned: Bool) { changes.append(planned) }
     }
 
     @Test("Every planning and every removal waits for the one before it")
