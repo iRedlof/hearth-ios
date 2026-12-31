@@ -11,11 +11,11 @@ final class TravelTests: XCTestCase {
     let now = iso("2026-11-26T10:00:00Z")
 
     func testAllDayEventTomorrowProducesTrip() {
-        // All-day event starting tomorrow
+        // All-day event over two days, starting tomorrow
         let event = LeaveByEvent(
             title: "Conference",
             startDate: iso("2026-11-27T00:00:00Z"),
-            endDate: iso("2026-11-27T23:59:59Z"),
+            endDate: iso("2026-11-28T23:59:59Z"),
             location: "San Francisco",
             isAllDay: true
         )
@@ -76,7 +76,7 @@ final class TravelTests: XCTestCase {
         let event = LeaveByEvent(
             title: "Future conference",
             startDate: iso("2026-12-04T00:00:00Z"), // 8 days from now
-            endDate: iso("2026-12-05T00:00:00Z"),
+            endDate: iso("2026-12-06T00:00:00Z"),
             location: "New York",
             isAllDay: true
         )
@@ -141,21 +141,21 @@ final class TravelTests: XCTestCase {
         let event1 = LeaveByEvent(
             title: "Later trip",
             startDate: iso("2026-11-30T00:00:00Z"),
-            endDate: iso("2026-12-01T00:00:00Z"),
+            endDate: iso("2026-12-02T00:00:00Z"),
             location: "Hotel",
             isAllDay: true
         )
         let event2 = LeaveByEvent(
             title: "Earlier trip",
             startDate: iso("2026-11-27T00:00:00Z"),
-            endDate: iso("2026-11-28T00:00:00Z"),
+            endDate: iso("2026-11-29T00:00:00Z"),
             location: "Airport",
             isAllDay: true
         )
         let event3 = LeaveByEvent(
             title: "Middle trip",
             startDate: iso("2026-11-29T00:00:00Z"),
-            endDate: iso("2026-11-30T00:00:00Z"),
+            endDate: iso("2026-12-01T00:00:00Z"),
             location: "Train",
             isAllDay: true
         )

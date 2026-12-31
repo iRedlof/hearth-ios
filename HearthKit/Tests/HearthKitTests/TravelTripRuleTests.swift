@@ -1,0 +1,139 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+/// Which calendar events Travel days takes for a trip.
+@Suite("A trip is an event with a place over two days or more")
+struct TravelTripRuleTests {
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }()
+    private static func at(_ day: Int, _ hour: Int = 0, _ minute: Int = 0, _ second: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute, second: second))!
+    }
+    private static let now = at(2, 10)
+
+    /// An all-day event as iOS gives it: it ends one second before midnight of its last day.
+    private static func allDay(_ title: String, _ first: Int, _ last: Int, place: String? = nil, isDeclined: Bool = false,
+                               isFree: Bool = false, isCancelled: Bool = false) -> LeaveByEvent {
+        LeaveByEvent(title: title, startDate: at(first), endDate: at(last, 23, 59, 59), location: place, isAllDay: true,
+                     isDeclined: isDeclined, isFree: isFree, isCancelled: isCancelled)
+    }
+    private static func trips(_ events: LeaveByEvent...) -> [Trip] { travelTrips(events: events, now: now, calendar: calendar) }
+
+    @Test("A holiday or a birthday is no trip, for one day or for several, without a place", arguments: [
+        allDay("Lantern Day", 4, 4), allDay("Robin's birthday", 4, 4), allDay("Harvest Week", 4, 6),
+        allDay("Harvest Week", 4, 6, place: ""), allDay("Harvest Week", 4, 6, place: "  \n"),
+    ])
+    func withoutPlace(event: LeaveByEvent) {
+        #expect(Self.trips(event).isEmpty)
+    }
+
+    @Test("One day with a place is no trip, whichever way its end is written")
+    func oneDay() {
+        #expect(Self.trips(Self.allDay("Lantern Day", 4, 4, place: "Town square")).isEmpty)
+        // Some calendars end it at midnight of the next day.
+        #expect(Self.trips(LeaveByEvent(title: "Lantern Day", startDate: Self.at(4), endDate: Self.at(5), location: "Town square", isAllDay: true)).isEmpty)
+    }
+
+    @Test("Two days or more with a place are a trip, announced at 8 PM the evening before")
+    func realTrip() {
+        let allDay = Self.trips(Self.allDay("Lake weekend", 5, 6, place: "Pine Lake"))
+        #expect(allDay == [Trip(title: "Lake weekend", startDate: Self.at(5), notifyAt: Self.at(4, 20))])
+        let timed = Self.trips(LeaveByEvent(title: "Workshop", startDate: Self.at(5, 9), endDate: Self.at(6, 17), location: "Harbor Hall"))
+        #expect(timed == [Trip(title: "Workshop", startDate: Self.at(5, 9), notifyAt: Self.at(4, 20))])
+    }
+
+    @Test("An all-day event has the same number of days with both ends a calendar may write", arguments: [
+        (4, 4, 0), (4, 5, 1), (4, 6, 1), (7, 7, 0), (7, 8, 1), (8, 8, 0), (8, 9, 1),
+    ])
+    func bothEnds(first: Int, last: Int, expected: Int) {
+        // March 8 has 23 hours in New York.
+        for end in [Self.at(last, 23, 59, 59), Self.at(last + 1)] {
+            let event = LeaveByEvent(title: "Lake weekend", startDate: Self.at(first), endDate: end, location: "Pine Lake", isAllDay: true)
+            #expect(Self.trips(event).count == expected)
+        }
+    }
+
+    @Test("A dinner past midnight is no trip, also when another time zone moves it over midnight")
+    func pastMidnight() {
+        #expect(Self.trips(LeaveByEvent(title: "Late dinner", startDate: Self.at(4, 22), endDate: Self.at(5, 0, 30), location: "Harbor Hall")).isEmpty)
+        var furtherEast = Self.calendar
+        furtherEast.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        let evening = LeaveByEvent(title: "Late dinner", startDate: Self.at(4, 20), endDate: Self.at(4, 23, 30), location: "Harbor Hall")
+        #expect(travelTrips(events: [evening], now: Self.now, calendar: furtherEast).isEmpty)
+    }
+
+    @Test("The clock change makes one day 23 hours long, and two days stay two days")
+    func clockChange() {
+        // In New York the clocks go forward on March 8, 2026.
+        #expect(Self.trips(Self.allDay("Lantern Day", 8, 8, place: "Town square")).isEmpty)
+        #expect(Self.trips(Self.allDay("Lake weekend", 7, 8, place: "Pine Lake")).count == 1)
+    }
+
+    @Test("Declined, free and cancelled events are no trips", arguments: [
+        allDay("Lake weekend", 5, 6, place: "Pine Lake", isDeclined: true),
+        allDay("Lake weekend", 5, 6, place: "Pine Lake", isFree: true),
+        allDay("Lake weekend", 5, 6, place: "Pine Lake", isCancelled: true),
+    ])
+    func notGoing(event: LeaveByEvent) {
+        #expect(Self.trips(event).isEmpty)
+    }
+
+    @Test("A holiday beside a real trip: only the trip is announced")
+    func onlyTheTrip() {
+        let trips = Self.trips(Self.allDay("Lantern Day", 4, 4), Self.allDay("Lake weekend", 5, 6, place: "Pine Lake"))
+        #expect(plannedNotifications(leaveBy: [], travel: trips).map(\.title) == ["Trip tomorrow: Lake weekend"])
+    }
+
+    @Test("Leave-by keeps its own rule: the new marks change nothing there")
+    func leaveByUnchanged() {
+        let event = LeaveByEvent(title: "Dentist", startDate: Self.at(4, 15), endDate: Self.at(4, 16), location: "Main Street",
+                                 isDeclined: true, isFree: true, isCancelled: true)
+        #expect(leaveByChecks(events: [event], minutesBefore: 20, now: Self.now, hasAlarm: true, hasLock: false, hasClimate: false).count == 1)
+    }
+
+    @Test("Taking back what starts with travel- leaves every Leave-by reminder, also for an event with the same or a like name")
+    func leaveByReminderStays() {
+        let trips = Self.trips(Self.allDay("Lake weekend", 5, 6, place: "Pine Lake"))
+        let checks = ["Lake weekend", "travel-day"].map { LeaveByCheck(eventTitle: $0, notifyAt: Self.at(4, 9), items: [.lock]) }
+        let both = plannedNotifications(leaveBy: checks, travel: trips)
+        #expect(both.count == 3)
+        #expect(both.filter { !$0.id.hasPrefix("travel-") } == plannedNotifications(leaveBy: checks, travel: []))
+    }
+
+    /// The page and the scheduler belong to the app, which this package can't run: their lines are read.
+    @Test("Switching Travel days off takes back planned travel reminders at once, and only those")
+    func switchedOff() throws {
+        let page = try Self.source("Hearth/Settings/TravelDaysPage.swift")
+        #expect(page.contains("HouseFeaturesStore.travelEnabled = newValue\n                                if !newValue { HouseScheduler.travelSwitchedOff() }"))
+        let scheduler = try Self.source("Shared/HouseScheduler.swift")
+        #expect(scheduler.contains("static func travelSwitchedOff() { Task { await HouseNotify.cancelAll(prefix: \"travel-\") } }"))
+    }
+
+    @Test("A planning that began before the switch can't bring them back")
+    func planningUnderWay() throws {
+        let scheduler = try Self.source("Shared/HouseScheduler.swift")
+        #expect(scheduler.contains("HouseNotify.schedule(planned)\n        if !HouseFeaturesStore.travelEnabled { await HouseNotify.cancelAll(prefix: \"travel-\") }"))
+    }
+
+    @Test("The page says the rule in the words that stand beside it")
+    func pageSaysTheRule() throws {
+        #expect(try Self.source("Hearth/Settings/TravelDaysPage.swift").contains("HearthFootnote(travelTripDefinition, icon: \"calendar\")"))
+    }
+
+    @Test("The calendar's marks reach the rule")
+    func marksAreRead() throws {
+        let access = try Self.source("Shared/CalendarAccess.swift")
+        #expect(access.contains("isDeclined: ekEvent.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false"))
+        #expect(access.contains("isFree: ekEvent.availability == .free"))
+        #expect(access.contains("isCancelled: ekEvent.status == .canceled"))
+    }
+
+    private static func source(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
+}
