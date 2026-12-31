@@ -317,6 +317,8 @@ struct ContentView: View {
                 await CpBrainPlugRefresh.foreground()
             }
             HouseScheduler.refreshScheduleIfNeeded()
+            // With "Learn my routines" off, no history stays on the phone.
+            ActionHistoryStore.forgetIfNotLearning()
             // Hidden lights: suggestions for lights not yet decided, at most every 6 hours.
             Task { await HiddenLightsRefresher.refreshIfDue() }
         }

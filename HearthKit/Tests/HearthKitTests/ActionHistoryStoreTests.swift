@@ -67,6 +67,7 @@ struct ActionHistoryStoreTests {
         let uniqueSuite = testSuiteName + ".prune"
         let defaults = UserDefaults(suiteName: uniqueSuite)!
         defaults.removePersistentDomain(forName: uniqueSuite)
+        defaults.set(true, forKey: ActionHistoryStore.learningKey)
 
         let now = Date()
 
@@ -94,6 +95,7 @@ struct ActionHistoryStoreTests {
         let uniqueSuite = testSuiteName + ".append"
         let defaults = UserDefaults(suiteName: uniqueSuite)!
         defaults.removePersistentDomain(forName: uniqueSuite)
+        defaults.set(true, forKey: ActionHistoryStore.learningKey)
 
         let now = Date()
 
@@ -112,5 +114,142 @@ struct ActionHistoryStoreTests {
         #expect(loaded.contains(where: { $0.entityIDs == ["lock.b"] }))
 
         defaults.removePersistentDomain(forName: uniqueSuite)
+    }
+
+    // MARK: - Only while "Learn my routines" is on (QA-343)
+
+    /// Settings of their own, gone after the test. A second instance of the same suite stands for another process.
+    private final class Place {
+        let suite = "test.hearth.routines.learning-" + UUID().uuidString
+        let settings: UserDefaults
+        init() { settings = UserDefaults(suiteName: suite)! }
+        deinit { settings.removePersistentDomain(forName: suite) }
+
+        /// The switch as stored, without what the store does around it.
+        func setSwitch(_ on: Bool) { settings.set(on, forKey: ActionHistoryStore.learningKey) }
+        /// The switch as the app turns it.
+        func turn(_ on: Bool) { ActionHistoryStore.setLearning(on, defaults: settings) }
+        func record(_ id: String, beforeSave: () -> Void = {}) {
+            ActionHistoryStore.record(ActionHistoryStoreTests.entry(id), now: ActionHistoryStoreTests.now, defaults: settings,
+                                      beforeSave: beforeSave)
+        }
+        var kept: [[String]] { ActionHistoryStore.load(defaults: settings).map(\.entityIDs) }
+        var hasStoredHistory: Bool { settings.object(forKey: "routines.history") != nil }
+    }
+    private static let now = Date(timeIntervalSince1970: 1_798_000_000)
+    private static func entry(_ id: String, daysAgo: Double = 1) -> ActionHistoryRecord {
+        ActionHistoryRecord(timestamp: now.addingTimeInterval(-daysAgo * 86_400), entityIDs: [id])
+    }
+
+    @Test("Learning never chosen or off: nothing is written", arguments: [nil, false] as [Bool?])
+    func offRecordsNothing(choice: Bool?) {
+        let place = Place()
+        if let choice { place.setSwitch(choice) }
+        place.record("lock.a")
+        #expect(!place.hasStoredHistory)
+    }
+
+    @Test("Learning on: every entry is recorded")
+    func onRecords() {
+        let place = Place()
+        place.turn(true)
+        place.record("lock.a")
+        place.record("lock.b")
+        #expect(place.kept == [["lock.a"], ["lock.b"]])
+    }
+
+    @Test("The switch is asked at every entry, not remembered")
+    func theSwitchIsAskedEachTime() {
+        let place = Place()
+        place.setSwitch(true)
+        place.record("lock.a")
+        place.setSwitch(false)
+        place.record("lock.b")
+        place.setSwitch(true)
+        place.record("lock.c")
+        #expect(place.kept == [["lock.a"], ["lock.c"]])
+    }
+
+    /// 1 day is too little for a routine, 4 days in a row are one: the switch forgets both.
+    @Test("Turning learning off forgets everything, with and without a routine found", arguments: [1, 4])
+    func turningOffForgets(days: Int) {
+        let place = Place()
+        place.turn(true)
+        for day in 1...days {
+            ActionHistoryStore.record(Self.entry("lock.a", daysAgo: Double(day)), now: Self.now, defaults: place.settings)
+        }
+        let found = RoutinesSuggester.suggestedRoutines(from: ActionHistoryStore.load(defaults: place.settings), now: Self.now,
+                                                        goodnightActionSet: [])
+        #expect(found.isEmpty == (days == 1))
+        #expect(place.kept.count == days)
+        place.turn(false)
+        #expect(!ActionHistoryStore.isLearning(defaults: place.settings))
+        #expect(!place.hasStoredHistory)
+    }
+
+    @Test("Turned on, learning starts from empty; set to on while it is on, it keeps everything")
+    func turningOnStartsFromEmpty() {
+        let place = Place()
+        ActionHistoryStore.save([Self.entry("lock.old")], defaults: place.settings)
+        place.turn(true)
+        #expect(ActionHistoryStore.isLearning(defaults: place.settings))
+        #expect(!place.hasStoredHistory)
+        place.record("lock.new")
+        place.turn(true)
+        #expect(place.kept == [["lock.new"]])
+    }
+
+    @Test("When Hearth opens with learning off, a kept history is cleared, once; with learning on it stays",
+          arguments: [nil, false, true] as [Bool?])
+    func openingClearsALeftover(choice: Bool?) {
+        let place = Place()
+        if let choice { place.setSwitch(choice) }
+        ActionHistoryStore.save([Self.entry("lock.old")], defaults: place.settings)
+        #expect(ActionHistoryStore.forgetIfNotLearning(defaults: place.settings) == (choice != true))
+        #expect(place.hasStoredHistory == (choice == true))
+        #expect(!ActionHistoryStore.forgetIfNotLearning(defaults: place.settings), "nothing left to clear")
+    }
+
+    @Test("Learning turned off while an entry is being written: the entry clears what it wrote back")
+    func turnedOffWhileWriting() {
+        let place = Place()
+        place.turn(true)
+        place.record("lock.a")
+        var clearedBetween = false
+        place.record("lock.late") {
+            // The app, between the widget's read and its write.
+            place.turn(false)
+            clearedBetween = !place.hasStoredHistory
+        }
+        #expect(clearedBetween)
+        #expect(!place.hasStoredHistory)
+    }
+
+    /// The gap that stays without a lock: a writer that still sees the old switch puts the history back.
+    /// It is cleared at the next opening, and turning learning on doesn't bring it back either.
+    @Test("A history written back after the switch went off is gone at the next opening or switch-on", arguments: [false, true])
+    func writtenBackAfterTurningOff(turnedOn: Bool) {
+        let place = Place()
+        place.turn(true)
+        place.record("lock.a")
+        let old = ActionHistoryStore.load(defaults: place.settings)
+        place.turn(false)
+        ActionHistoryStore.save(old, defaults: place.settings)
+        #expect(place.hasStoredHistory)
+        if turnedOn { place.turn(true) } else { ActionHistoryStore.forgetIfNotLearning(defaults: place.settings) }
+        #expect(!place.hasStoredHistory)
+    }
+
+    /// The app's side, which no package test runs: read as text.
+    @Test("The app clears at every opening, and its switch goes through the store")
+    func theAppUsesThem() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        func text(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+        #expect(try text("Hearth/HearthApp.swift").contains("ActionHistoryStore.forgetIfNotLearning()"))
+        let settings = try text("Shared/HouseFeaturesStore.swift")
+        #expect(settings.contains("ActionHistoryStore.setLearning(value, defaults: store)"))
+        #expect(settings.contains("ActionHistoryStore.isLearning(defaults: store)"))
+        #expect(!settings.contains("\"houseFeatures.routinesEnabled\""), "one key, in one place")
     }
 }

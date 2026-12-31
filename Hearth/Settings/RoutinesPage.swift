@@ -33,6 +33,7 @@ struct RoutinesPage: View {
                             } else {
                                 enabled = newValue
                                 HouseFeaturesStore.routinesEnabled = newValue
+                                loadRoutines()   // turned on, it starts from empty
                             }
                         }
                     ))
@@ -59,7 +60,6 @@ struct RoutinesPage: View {
             Button("Turn off", role: .destructive) {
                 enabled = false
                 HouseFeaturesStore.routinesEnabled = false
-                ActionHistoryStore.save([])
                 routines = []
             }
         } message: {
