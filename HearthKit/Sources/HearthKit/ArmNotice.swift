@@ -67,18 +67,19 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         var next = self
         next.withdrawn = true
         next.armedReadAt = armedReadAt
-        next.disarmedAt = nil
         return next
     }
-    /// iOS gets it again, for its old time.
-    func plannedAgain(at now: Date) -> ArmNotice {
+    /// iOS gets it again, for its old time. `read`: the alarm's last reading, which may have brought it back.
+    func plannedAgain(read: Date?) -> ArmNotice {
         var next = self
         next.withdrawn = nil
-        next.disarmedAt = disarmedAt ?? now
+        if !isDisarmedSinceArmed { next.disarmedAt = read ?? disarmedAt }
         return next
     }
     /// So long after Goodnight's start a withdrawn one can still come back. Later somebody has only got up and disarmed.
     func canComeBack(at now: Date) -> Bool { now < startedAt.addingTimeInterval(GoodnightRuntime.followedFor) }
+    /// A Disarm of the card's came after the "armed" that withdrew it.
+    var isDisarmedSinceArmed: Bool { disarmedAt.map { $0 > armedReadAt ?? .distantPast } == true }
     /// Only a reading from after this says something about it.
     var countsFrom: Date { sentAt ?? disarmedAt ?? startedAt }
     /// Goodnight's run is over. `leftAt`: when its Arm left, in case that couldn't be written then.
@@ -249,14 +250,14 @@ extension HaStateStore {
         try transactCommands { state -> (changed: Bool, value: [ArmNotice]) in
             let ids = Set(state.armNotices.filter { notice in
                 guard notice.decision == nil, notice.withdrawn == true, notice.canComeBack(at: now) else { return false }
-                guard notice.disarmedAt == nil else { return true }
+                guard !notice.isDisarmedSinceArmed else { return true }
                 return state.readings[notice.entityID].map { reading in
                     reading.checkedAt > max(notice.countsFrom, notice.armedReadAt ?? .distantPast)
                         && ["disarmed", "disarming"].contains(alarmObservation(reading, entityID: notice.entityID)?.state)
                 } == true
             }.map(\.id))
             guard !ids.isEmpty else { return (false, []) }
-            state.armNotices = state.armNotices.map { ids.contains($0.id) ? $0.plannedAgain(at: now) : $0 }
+            state.armNotices = state.armNotices.map { ids.contains($0.id) ? $0.plannedAgain(read: state.readings[$0.entityID]?.checkedAt) : $0 }
             return (true, state.armNotices.filter { ids.contains($0.id) })
         }.value
     }

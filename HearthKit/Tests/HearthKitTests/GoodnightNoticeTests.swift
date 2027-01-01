@@ -323,9 +323,9 @@ struct GoodnightNoticeTests {
         #expect(home.phone.waiting.isEmpty)
     }
 
-    @Test("Disarm is tapped on the card during the run and the alarm is armed again at once: the run stops, and nothing is told")
-    func armedAgainAfterTheCard() async throws {
-        let home = GoodnightNoticeHome()
+    @Test("Disarm is tapped on the card during the run and the alarm is armed again at once: the run stops, and nothing is told", arguments: ["disarmed", "armed_away"])
+    func armedAgainAfterTheCard(before: String) async throws {
+        let home = GoodnightNoticeHome(panel: before)
         let result = await home.run { request in
             guard request == 2 else { return }
             try home.tap("disarm")
@@ -334,6 +334,25 @@ struct GoodnightNoticeTests {
         #expect(result.arm == .stopped)
         #expect(home.house.services.isEmpty)
         #expect(home.phone.silent)
+    }
+
+    @Test("Armed before Goodnight, Disarm tapped on the card, armed again and read by a card: the run ends stopped, and nothing is told. A later Disarm brings it back",
+          arguments: [false, true])
+    func cardReadsItArmedAgain(disarmsAgain: Bool) async throws {
+        let home = GoodnightNoticeHome()
+        try home.keep("armed_away")
+        await home.begin()
+        await home.keeper.began(try home.tap("disarm"), store: home.store)
+        try await home.read("armed_home", at: Date.now.timeIntervalSince(home.start))
+        #expect(home.phone.silent)
+        if disarmsAgain {
+            await home.keeper.began(try home.tap("disarm"), store: home.store)
+            for _ in 0..<200 where home.phone.waiting.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(home.phone.onlyWaits)
+        }
+        await home.keeper.goodnightEnded("run", .heldBack, action: "armNight", leftAt: nil, store: home.store)
+        #expect(home.phone.titles == (disarmsAgain ? ["Arm wasn't sent"] : []))
+        #expect(home.phone.waiting.isEmpty)
     }
 
     @Test("iOS takes the notice only after a card has read it armed: it is taken back then")
