@@ -94,7 +94,7 @@ struct UnsentDisarmTests {
         #expect(try home.card() == card && card.alarmKeyTitle(for: "armHome") == AlarmKeyText.checkAgain)
     }
 
-    @Test("A Disarm that runs, had no answer or didn't go through stays as it is", arguments: [nil, .noAnswer, .failed("x")] as [AlarmStepEnd?])
+    @Test("A Disarm that runs or didn't go through stays as it is", arguments: [nil, .failed("x")] as [AlarmStepEnd?])
     func otherEnds(end: AlarmStepEnd?) throws {
         let home = Home("armed_home"), step = try home.begin("disarm")
         try home.claim(step, at: 1)

@@ -69,10 +69,14 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
         } else if lock.unlockRetryOpen(now: now), let ended = lock.endedAt {
             dates.append(ended.addingTimeInterval(unlockRetryWindow + 0.5))
         }
-        // A Safety retry holds the card at most so long: redraw when it lets go (N1).
-        if alarmRetryActive(lock, now: now), let alive = lock.retryAliveAt {
-            dates.append(alive.addingTimeInterval(widgetSafetyRetryStaleAfter))
-        }
+        // A Safety retry holds the card at most so long: redraw when it lets go (N1), never before.
+        if alarmRetryActive(lock, now: now), let alive = lock.retryAliveAt { dates.append(LockRetryPicture.letsGo(alive)) }
+    }
+    // The front door's key comes back after a Disarm that ended a Safety retry, also if nothing else redraws the card.
+    // With a reading: the retry's last Lock may have come through meanwhile. While the Disarm runs, its own end brings one.
+    if let left = context.lockRetryLeft, left.holdsDoor(at: now) {
+        dates.append(left.doorUntil)
+        if context.alarmOperation?.pending != true { reload = min(reload ?? left.doorUntil, left.doorUntil) }
     }
     dates += doorStepEndRedraws(context, now: now)
     dates += garageCheckAgainRedraws(context, now: now)

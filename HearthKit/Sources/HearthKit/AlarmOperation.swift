@@ -25,7 +25,7 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// The send's delivery is unknown (a timeout, a lost connection, a 5xx): no Safety retry.
     public var sendUncertain: Bool?
     /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
-    /// "Still locking" and refuses taps until it ends.
+    /// "Still locking" and takes no tap but a Disarm until it ends.
     public var retrying: Bool?
     /// The Safety retry's last sign of life (its start, each attempt, each claimed send): it holds
     /// the card at most `widgetSafetyRetryStaleAfter` after it, unless it ends itself first.
@@ -36,6 +36,9 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
     public var confirmFollowUpUntil: Date?
     public var confirmFollowUpDone: Bool?
+    /// A Disarm after one that had no answer: that one may have worked, so the home can refuse this one because the alarm is off
+    /// already. A reading that says disarmed then ends it as done (`settleAlarmStep`).
+    var afterUnanswered: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
@@ -114,14 +117,14 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
         }
     }
     if alarmRetryActive(operation, now: now) {
-        // Safety alerts' Lock retry (F-59) runs: the card says so and refuses taps until it ends.
+        // Safety alerts' Lock retry (F-59) runs: the card says so and takes no tap but a Disarm until it ends.
         let line = WidgetHeldLine(forms: [WidgetProgressAction.lock.stillMovingTitle], key: .busy)
         result.commandPending = false
         result.commandError = line.forms[0]
         result.commandFeedback = line.forms[0]
         result.lockHeld = line
         result.lockHeldOperation = operation.id
-        result.actions = []
+        result.actions = snapshot.actions.filter { $0 == .disarm }
         result.doorAction = nil
         return result
     }

@@ -192,6 +192,7 @@ extension HaStateStore {
             let next = state.armNotices.map { $0.operationID == id && $0.decision == nil ? change($0) : $0 }
             guard next != state.armNotices else { return (false, false) }
             state.armNotices = next
+            state.disarmRevisions = nil     // a Disarm from a card before Goodnight's Arm isn't meant for it
             return (true, true)
         }
     }

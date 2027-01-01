@@ -206,6 +206,13 @@ public struct AlarmBeaconView: View {
             Button(intent: HaSetupIntent(reconnect: snap.doorError.map(beaconNeedsSignIn) == true, kind: Self.kind)) {
                 doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", size: size)
             }.buttonStyle(.plain)
+        } else if snap.doorDimmed == true, let locked = snap.doorLocked {
+            // A Safety retry's last Lock may still run: the door key is drawn, not a control, and VoiceOver says so.
+            let label = (locked ? LockAction.unlock : .lock).label
+            doorLabel(label, size: size)
+                .opacity(PanelMetrics.keyPendingOpacity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(rowKeyAccessibilityLabel(label, on: snap.doorName) + ", unavailable")
         } else if snap.commandPending && snap.doorLocked != nil {
             // An alarm command runs: the door key is drawn, not a control, and dims like the others.
             doorLabel(snap.doorLocked == true ? LockAction.unlock.label : LockAction.lock.label, size: size)
@@ -328,7 +335,7 @@ public struct AlarmBeaconView: View {
                     // store refuses it, also after the command has ended.
                     sendingKey(action, held: snap.alarmKeyTitle(for: action.rawValue) == nil)
                 } else if !hasOrigin || !snap.actions.contains(action) {
-                    actionLabel(action)
+                    actionLabel(action, held: snap.lockHeld?.key == .busy)
                 } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
                           snap.operation?.action == action.rawValue {
                     // Its send's delivery is unknown: Check again re-reads only, never a second send.
