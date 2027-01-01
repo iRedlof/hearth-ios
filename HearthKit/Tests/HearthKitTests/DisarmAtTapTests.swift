@@ -230,7 +230,8 @@ struct DisarmAtTapTests {
         let before = try store.snapshot().armNotices
         let begun = try await tap(home, at: Clock(1), says: "triggered", meanwhile: {
             keeper.goodnightSends("run", action: "armNight", at: ArmHoldHome.at(1), reading: nil, store: store)
-            #expect(try store.snapshot().armNotices != before && store.snapshot().armNotices.map(\.id) == before.map(\.id))
+            let after = try store.snapshot().armNotices
+            #expect(after != before && after.map(\.id) == before.map(\.id))
         })
         #expect(begun?.byReading == true)
     }
