@@ -13,6 +13,7 @@ struct GoodnightPage: View {
     @State private var showKeepOnPicker = false
     @State private var allLights: [String] = []
     @State private var lastRun = GoodnightStore.lastRun()
+    @State private var notificationsAllowed = true
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
@@ -40,10 +41,13 @@ struct GoodnightPage: View {
                             set: { newValue in
                                 config.enabled = newValue
                                 GoodnightStore.save(config)
+                                if newValue { Task { notificationsAllowed = await GoodnightNotificationsLine.askOnce() } }
                             }
                         ))
                     }
                 }
+
+                GoodnightNotificationsLine(enabled: config.enabled, notificationsAllowed: $notificationsAllowed)
 
                 // The last run left the house unarmed
                 if let note = lastRun?.note(now: Date(), time: { HearthTimeFormatter.shortTime($0) }) {
@@ -122,8 +126,11 @@ struct GoodnightPage: View {
             )
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { lastRun = GoodnightStore.lastRun() }
+            guard phase == .active else { return }
+            lastRun = GoodnightStore.lastRun()
+            Task { notificationsAllowed = await GoodnightNotificationsLine.areAllowed() }
         }
+        .task { notificationsAllowed = await GoodnightNotificationsLine.areAllowed() }
         .task {
             // Load available lights for keep-on picker
             await loadAvailableLights()

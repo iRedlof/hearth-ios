@@ -105,6 +105,11 @@ public func safetyAlertsRowSubtitle(enabled: Bool, notificationsAllowed: Bool) -
     return (onOff(enabled, HomeRowText.safetyDetail), false)
 }
 
+/// Goodnight is on, but iOS doesn't let Hearth show notifications; nil: nothing to say.
+public func goodnightNotificationsLine(enabled: Bool, notificationsAllowed: Bool) -> String? {
+    enabled && !notificationsAllowed ? "Notifications are off, so Hearth can't tell you if the alarm didn't arm." : nil
+}
+
 /// The placed widgets that read Home Assistant (all but ChargePoint), in the order the banner
 /// names them: the house first, as Android lists them.
 public func haWidgetKinds(_ kinds: [HomeWidgetKind]) -> [HomeWidgetKind] {
