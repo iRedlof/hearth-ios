@@ -489,7 +489,7 @@ extension HaStoreSnapshot {
         return ["pending", "triggered"].contains(panel.state)
     }
 
-    /// Disarm just took the place of "Check again" and takes no tap yet.
+    /// Disarm just took the place of another key (`AlarmKeyHolds.disarm`) and takes no tap yet.
     public func disarmRests(at date: Date) -> Bool { disarmHold?.holds(at: date) == true && !disarmUrgent }
 
     /// From when on the card says "Was arming": the panel's exit delay has passed, and no newer reading came. Counted from its

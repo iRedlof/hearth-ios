@@ -192,6 +192,32 @@ struct DisarmRestTests {
         try rests(home)
     }
 
+    @Test("Settings in the middle of Disarm's 8 s: they begin again with the card after it, and never end sooner")
+    func settingsInTheMiddle() throws {
+        let home = try disarmed()
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0)
+        try home.draw(at: 2, unreachable: true, problem: Self.signIn)
+        try home.draw(at: 4)
+        try rests(home, from: 4)
+    }
+
+    @Test("Arm keys only planned for later count once their time has come, and not if another card comes before", arguments: [(3.0, false), (6.0, true)])
+    func plannedArm(next: TimeInterval, waits: Bool) throws {
+        let home = ArmHoldHome()
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: -600)
+        let disarm = home.card
+        home.set(Self.panel, "disarmed")
+        try home.draw(at: -500, noted: false)
+        #expect(home.card.actions == [.armHome, .armAway])
+        try home.store.noteAlarmKeys([(at: Self.at(0), card: disarm), (at: Self.at(5), card: home.card)], now: Self.at(0))
+        home.set(Self.panel, "armed_home")
+        try home.draw(at: next)
+        #expect((home.card.disarmDimmed == true) == waits)
+        if waits { try rests(home, from: next) } else { #expect(try home.tap("disarm", at: next + 0.1) != nil) }
+    }
+
     @Test("Readable again in the entry delay or with the siren on: Disarm is live at once", arguments: ["pending", "triggered"])
     func urgentAfterSettings(state: String) throws {
         let home = try needsHearth(Self.signIn, before: "disarmed")

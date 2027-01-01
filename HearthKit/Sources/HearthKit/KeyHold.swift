@@ -45,17 +45,20 @@ public struct KeyHold: Codable, Sendable, Equatable {
         return oldTapped()
     }
 
-    /// Another timeline is handed over at `now`: what the one before planned for later is gone. `oldStays`: a 5 s wait that was
-    /// planned came from the old key, which still counts then.
-    func replaced(at now: Date, oldStays: Bool = false) -> KeyHold {
+    /// Another timeline is handed over at `now`: what the one before planned for later is gone. `oldStays`: a short wait that was
+    /// planned came from the old key, which still counts then. `settingsStay`: it came from "Settings" or "Sign in", the same.
+    func replaced(at now: Date, oldStays: Bool = false, settingsStay: Bool = false) -> KeyHold {
         var next = self
         if let planned = oldPlanned, planned > now { next.oldPlanned = nil }
-        if isShort, let from, from > now { next.from = nil; next.until = nil; next.oldStood = oldStood || oldStays }
+        if isShort, let from, from > now {
+            next.from = nil; next.until = nil; next.oldStood = oldStood || oldStays
+            if settingsStay { next.settingsStood = true }
+        }
         return next
     }
 
     /// A card with the `old` or the `new` key is handed over at `now`, to be drawn at `date`. It holds from `now` on, as
-    /// another timeline can bring the new key sooner; the 5 s only from `date` on. `plans`: an old key planned for later doesn't
+    /// another timeline can bring the new key sooner; a short wait only from `date` on. `plans`: an old key planned for later doesn't
     /// count at once.
     /// `retry`: this phone's own command that failed and that the new key sends again. nil: the ordinary key.
     func showing(old: Bool, new: Bool, at date: Date, now: Date, holds: TimeInterval, plans: Bool = false,
@@ -79,7 +82,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
         } else if new, settingsStood == true {
             let shown = max(date, now), end = shown.addingTimeInterval(Self.disarmHolds)
             next.settingsStood = nil
-            if !holds(at: shown) || until.map({ $0 < end }) == true { next.from = shown; next.until = end }
+            // A wait that runs keeps its beginning, so a long one stays long (`newTapped`): it only ends later.
+            if let until, self.holds(at: now) || self.holds(at: shown) { next.until = max(until, end) } else { next.from = shown; next.until = end }
         }
         return next
     }
@@ -126,14 +130,14 @@ public struct KeyHold: Codable, Sendable, Equatable {
         return next
     }
 
-    /// The 5 s wait, not the long one.
+    /// The wait of 5 or 8 s, not the long one.
     private var isShort: Bool {
         guard let from, let until else { return false }
         return until.timeIntervalSince(from) < Self.holdsAfterTap
     }
 
     /// When a card handed over at `date` is drawn again: while it holds, and once more when it ends. For a key planned for
-    /// later: when its 5 s end.
+    /// later: when its short wait ends.
     func redraws(after date: Date) -> [Date] {
         if isShort, let from, let until, date < from { return [until] }
         guard holds(at: date), let from, let until else { return [] }
@@ -155,7 +159,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     /// After these cards of one timeline.
     func drawing(_ cards: [(at: Date, card: AlarmSnapshot)], now: Date) -> AlarmKeyHolds {
         var next = self
-        next.arm = arm.replaced(at: now); next.disarm = disarm.replaced(at: now, oldStays: true)
+        next.arm = arm.replaced(at: now, settingsStay: true); next.disarm = disarm.replaced(at: now, oldStays: true)
         next.lock = lock.replaced(at: now); next.garage = garage.replaced(at: now)
         let open = DoorAction.open.rawValue, unlock = LockAction.unlock.rawValue
         // A Disarm planned behind a running Arm or Disarm counts once its time has come.

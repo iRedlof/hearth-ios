@@ -201,6 +201,37 @@ struct ArmHoldTests {
         #expect(try during.tap("armHome", at: Self.holds + Self.more) != nil)
     }
 
+    @Test("Settings in the last seconds of Arm's three minutes: each held tap still adds its 30 s, so tapping on never arms")
+    func settingsKeepsItLong() throws {
+        let home = try disarmed(byThisCard: true), end = Self.holds
+        try home.draw(at: end - 5, unreachable: true, problem: "Signed out: sign in again")
+        try home.draw(at: end - 4)
+        #expect(home.card.armDimmed == true)
+        #expect(try home.tap("armHome", at: end - 3) == nil)
+        #expect(try home.tap("armHome", at: end + 5) == nil)
+        #expect(try home.tap("armHome", at: end + 5 + Self.more - 0.1) == nil)
+        #expect(try home.tap("armHome", at: end + 5 + 2 * Self.more) != nil)
+    }
+
+    @Test("After Settings the front door's command runs first, so Arm is only planned: it still waits 8 s once it comes")
+    func settingsBehindDoorCommand() throws {
+        let home = ArmHoldHome(), panel = ArmHoldHome.panel
+        home.set(ArmHoldHome.lock, "unlocked")
+        try home.draw(at: -600)
+        try home.draw(at: -60, unreachable: true, problem: "Signed out: sign in again")
+        _ = try #require(try home.store.merge([panel: ArmHoldHome.reading(panel, "disarmed", at: -50)], expectedScope: "fixture", checkedAt: ArmHoldHome.at(-50)))
+        let id = try #require(try home.store.beginAlarmOperation(expectedScope: "fixture", expectedRevision: home.card.alarmRevision,
+            entityID: ArmHoldHome.lock, action: "lock", now: ArmHoldHome.at(-10))?.alarmOperation?.id)
+        try home.draw(at: -9)
+        #expect(home.card.commandPending && home.cards.last?.card.actions == [.armHome, .armAway])
+        home.set(ArmHoldHome.lock, "locked")
+        try home.end(id)
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.armHome, .armAway] && home.card.armDimmed == true)
+        #expect(try home.tap("armHome", at: 7.9) == nil)
+        #expect(try home.tap("armHome", at: 8) != nil)
+    }
+
     @Test("Door and garage keys are free", arguments: ["unlock", "lock"])
     func doorsFree(action: String) throws {
         #expect(try disarmed(byThisCard: true).tap(action, at: 2, on: ArmHoldHome.lock) != nil)

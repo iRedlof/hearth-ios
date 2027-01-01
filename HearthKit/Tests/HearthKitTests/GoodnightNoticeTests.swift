@@ -232,6 +232,20 @@ struct GoodnightNoticeTests {
         #expect(home.phone.waitsOnly(for: owed[0].operationID))
     }
 
+    @Test("The card after Goodnight's Arm: Disarm stands where an Arm key stood, and takes no tap for 8 s")
+    func disarmRestsAfterGoodnight() async throws {
+        let goodnight = GoodnightNoticeHome(armsTo: "armed_night")
+        try goodnight.home.draw(at: -60)
+        #expect(goodnight.home.card.actions == [.armHome, .armAway])
+        _ = await goodnight.run()
+        #expect(goodnight.house.services == [Self.night])
+        goodnight.home.set(ArmHoldHome.panel, "armed_night")
+        try goodnight.home.draw(at: 0)
+        #expect(goodnight.home.card.actions == [.disarm] && goodnight.home.card.disarmDimmed == true)
+        #expect(try goodnight.home.tap("disarm", at: 7.9) == nil)
+        #expect(try goodnight.home.tap("disarm", at: 8) != nil)
+    }
+
     @Test("Every run has its own notice")
     func ownID() async throws {
         let home = GoodnightNoticeHome(armsTo: "disarmed")
@@ -259,7 +273,7 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
     let keeper: ArmNoticeKeeper
     let house: GoodnightTestHouse
     let start: Date
-    private let home = ArmHoldHome()
+    let home = ArmHoldHome()
     private let lock = NSLock(), errors: GoodnightCount
     private var requests = 0, records = 0, late: TimeInterval = 0
     var store: HaStateStore { home.store }
