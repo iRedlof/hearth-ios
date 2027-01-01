@@ -95,7 +95,8 @@ struct GarageCheckAgainRedrawTests {
         #expect(try timeline(home, 80.5).redraws == dates([81.25, 83.5, 90.5, 100.5, 110.5]))
         _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: unlock, outcome: nil, heldSince: nil,
                                                        now: ArmHoldHome.at(81)))
-        #expect(try timeline(home, 81).redraws == dates([81.75, 82, 83, 84, 85]))
+        // The garage's 82 and 84 are among the door's: each second up to 8 s after its end.
+        #expect(try timeline(home, 81).redraws == dates([81.75, 82, 83, 84, 85, 86, 87, 88, 89]))
     }
 
     @Test("A tap more than a minute ahead, after the clock was set back, plans nothing")
@@ -167,9 +168,9 @@ struct GarageCheckAgainRedrawTests {
             _ = try #require(try store.finishAlarmStep(expectedScope: "fixture", operationID: step, end: .confirmed, now: ArmHoldHome.at(4)))
         }
         #expect(try store.snapshot().doorOperation == nil)
-        // After an Arm or Disarm each second at first. A Disarm has one more reading 12 s after its end, an Arm's doors a minute later.
-        let first: [TimeInterval] = door ? [4.75, 5, 6, 8] : [5, 6, 7, 8, 9, 10, 11, 12]
+        // Each second at first. A Disarm has one more reading 12 s after its end. After the others all devices are read a minute later, as none has been since.
+        let first: [TimeInterval] = door ? [4.75, 5, 6, 7, 8, 9, 10, 11, 12] : [5, 6, 7, 8, 9, 10, 11, 12]
         #expect(try timeline(home, 4) == AlarmProgressTimeline(redraws: dates(first + (door ? [] : [14, 34, 64, 124])),
-                                                               reloadAt: door ? nil : ArmHoldHome.at(action == "disarm" ? 16 : 64)))
+                                                               reloadAt: ArmHoldHome.at(action == "disarm" ? 16 : 64)))
     }
 }

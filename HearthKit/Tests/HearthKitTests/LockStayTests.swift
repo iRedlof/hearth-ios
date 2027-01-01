@@ -79,8 +79,8 @@ struct LockStayTests {
         let (home, step) = try sent(action), now = Home.at(8.25), old = action == "lock" ? "unlocked" : "locked"
         let state = ["done": target(action), "moving": action == "lock" ? "locking" : "unlocking", "still the old": old, "unavailable": "unavailable"][lock]
         let running = try #require(try home.store.snapshot().alarmOperation)
-        let json = try await lockStateForRunningStep(running, now: now, settleAfter: 5, limit: 0.05, read: {
-            guard let state else { try await Task.sleep(for: .seconds(60)); return "" }
+        let json = try await lockStateForRunningStep(running, now: now, settleAfter: 5, limit: 2, read: {
+            guard let state else { try await Task.sleep(for: .seconds(600)); return "" }
             return Home.reading(Self.door, state, at: 8.3).json
         })
         #expect((json == nil) == (lock == "silent"))
@@ -118,7 +118,7 @@ struct LockStayTests {
 
     /// The card at the return, 5 s after the tap, when this device is silent or the home can't be reached for it. The Side door is shown too.
     private func cardAfterLock(silent: String, unreachable: Bool) async throws -> (card: AlarmSnapshot, merged: HaStoreSnapshot, result: AlarmFetchResult) {
-        let home = Home(), ended = Home.at(5)
+        let home = Home(), ended = Home.at(5), waitedFor = AlarmStepGate()
         home.set(Home.panel, "armed_home")
         home.set(Self.door, "unlocked")
         _ = try home.store.saveConfig(HaConfig(baseUrl: "https://home.example", token: "fixture", entityId: Home.panel, lockId: Self.door,
@@ -129,15 +129,15 @@ struct LockStayTests {
         let step = try #require(try home.tap("lock", at: 0, on: Self.door))
         #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: step, now: Home.at(0.125)) == .claimed)
         _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil, now: ended))
-        let began = Date()
-        let result = await alarmReadingsForCard(try home.store.snapshot(), now: ended, limit: unreachable ? 5 : 0.5, request: { id in
+        let result = await alarmReadingsForCard(try home.store.snapshot(), now: ended, limit: 2, request: { id in
             if id == silent {
                 if unreachable { throw URLError(.cannotConnectToHost) }
-                try await Task.sleep(for: .seconds(60))
+                try await Task.sleep(for: .seconds(600))
+                waitedFor.open()
             }
             return Self.json(id)
         })
-        #expect(Date().timeIntervalSince(began) < 30)
+        #expect(!waitedFor.isOpen)       // the card is made before a silent device would have answered
         let merged = try #require(try home.store.merge(result.readings, expectedScope: "fixture", failures: result.errors, checkedAt: ended))
         return (alarmStoredSnapshot(merged, now: ended), merged, result)
     }
@@ -168,8 +168,8 @@ struct LockStayTests {
         let (home, step) = try sent("lock"), ended = Home.at(5)
         _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil, now: ended))
         _ = try #require(try home.store.merge([:], expectedScope: "fixture", failures: [Home.panel: "Can't reach home"], checkedAt: ended))
-        let result = await alarmReadingsForCard(try home.store.snapshot(), now: ended, limit: 0.05, request: { id in
-            if id == Home.panel { try await Task.sleep(for: .seconds(60)) }
+        let result = await alarmReadingsForCard(try home.store.snapshot(), now: ended, limit: 2, request: { id in
+            if id == Home.panel { try await Task.sleep(for: .seconds(600)) }
             if id == Home.garage { throw HaError("Not found", code: 404) }
             return Home.reading(id, "locked", at: 5).json
         })
