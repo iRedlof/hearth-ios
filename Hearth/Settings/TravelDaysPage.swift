@@ -38,11 +38,15 @@ struct TravelDaysPage: View {
                                     calendarStatus = CalendarAccess().authorizationStatus()
                                     enabled = granted
                                     HouseFeaturesStore.travelEnabled = granted
-                                    if granted { await loadNextTrip() }
+                                    if granted {
+                                        HouseScheduler.travelSwitched(on: true)
+                                        await loadNextTrip()
+                                    }
                                 }
                             } else {
                                 enabled = newValue
                                 HouseFeaturesStore.travelEnabled = newValue
+                                HouseScheduler.travelSwitched(on: newValue)
                             }
 
                             // Request notification permission when enabling (if not determined)
@@ -50,6 +54,7 @@ struct TravelDaysPage: View {
                                 Task {
                                     let granted = await HouseNotify.requestPermission()
                                     notificationStatus = granted ? .authorized : .denied
+                                    if granted { HouseScheduler.travelSwitched(on: true) }
                                 }
                             }
                         }
@@ -109,7 +114,7 @@ struct TravelDaysPage: View {
     // MARK: - Description Sections
 
     private var tripDefinitionSection: some View {
-        HearthFootnote("A trip is an all-day event, or one 24 h or longer, in the next 7 days.", icon: "calendar")
+        HearthFootnote(travelTripDefinition, icon: "calendar")
     }
 
     private var notificationTimeSection: some View {
