@@ -29,6 +29,13 @@ struct HaCommandState {
         disarmRevisions = DisarmRevisions(newest: alarmRevision, before: old)
     }
 
+    /// The same in the course of the card's Lock or Unlock (`DisarmRevisions.inDoorStep`).
+    mutating func renumberInDoorStep() {
+        let old = alarmRevision
+        alarmRevision = UUID().uuidString
+        disarmRevisions = .inDoorStep(newest: alarmRevision, before: old, disarmRevisions)
+    }
+
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
         let id = reading.entityID
@@ -218,7 +225,7 @@ extension HaStateStore {
                 state.alarmOperation = nil
             }
             state.lockEndedAt = now
-            state.alarmRevision = UUID().uuidString
+            state.renumberInDoorStep()
             return (true, true)
         })
     }
@@ -240,7 +247,7 @@ extension HaStateStore {
             operation.recheckAt = now
             state.lockHold = (state.lockHold ?? KeyHold()).oldTapped()
             state.alarmOperation = operation
-            state.alarmRevision = UUID().uuidString
+            state.renumberInDoorStep()
             return (true, true)
         })
     }
@@ -291,7 +298,7 @@ extension HaStateStore {
             operation.retrying = true
             operation.retryAliveAt = now
             state.alarmOperation = operation
-            state.renumberKeepingDisarm()
+            state.renumberInDoorStep()
             return (true, true)
         }.value
     }
@@ -327,7 +334,7 @@ extension HaStateStore {
                 operation.retrying = false
                 state.alarmOperation = operation
             }
-            state.renumberKeepingDisarm()       // a Disarm tapped at this moment is still meant
+            state.renumberInDoorStep()          // a Disarm tapped at this moment is still meant
             return (true, true)
         }
     }
@@ -358,7 +365,7 @@ extension HaStateStore {
             if observed.state == (step == .lock ? "locked" : "unlocked") {
                 state.alarmOperation = nil
                 state.lockEndedAt = now
-                state.alarmRevision = UUID().uuidString
+                state.renumberInDoorStep()
             } else if now >= operation.startedAt.addingTimeInterval(step.timing.deadline) {
                 let outcome = lockWindowOutcome(step, reading: reading, entityID: operation.entityID,
                                                 dispatchedAt: operation.dispatchedAt)
@@ -368,7 +375,7 @@ extension HaStateStore {
                 operation.error = widgetHeldLine(step, outcome).forms[0]
                 state.lockEndedAt = now
                 state.alarmOperation = operation
-                state.alarmRevision = UUID().uuidString
+                state.renumberInDoorStep()
             }
             return (true, true)
         })

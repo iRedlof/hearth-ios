@@ -70,12 +70,13 @@ struct LockRetryDisarmTests {
         #expect(try home.tap("disarm", at: 5.5) != nil)
     }
 
-    @Test("A Disarm counts from the card just before the repeat's end, whether the door locked or not, but not from two cards back",
+    @Test("A Disarm counts from the card just before the repeat's end, whether the door locked or not, and from the one before the repeat",
           arguments: [true, false], [true, false])
     func asItEnds(locked: Bool, drawn: Bool) throws {
         let home = Home(), lock = try home.retrying(alarm: "triggered", drawn: drawn)
         try home.endRetry(lock, locked: locked)
-        #expect((try home.tap("disarm", at: 15) != nil) == drawn)
+        #expect(try home.tap("disarm", at: 15) != nil)
+        #expect(try home.tap("disarm", at: 16) == nil)
     }
 
     @Test("Another home, sign-in, alarm or door ends that", arguments: ["home", "sign-in", "alarm", "door"])
