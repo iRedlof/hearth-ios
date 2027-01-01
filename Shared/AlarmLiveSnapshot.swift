@@ -23,7 +23,7 @@ enum AlarmLiveSnapshot {
         if context.alarmOperation?.pending == true || garageCommandPending(context) {
             return alarmStoredSnapshot(context, now: now)
         }
-        let result = await fetchAlarmReadings(context.config, previous: context.readings, now: now)
+        let result = await alarmReadingsForCard(context, now: now)
         do {
             guard let store = HaConfigStore.store,
                   let merged = try store.merge(result.readings, expectedScope: context.scope,
@@ -100,16 +100,23 @@ enum AlarmLiveSnapshot {
         return nil
     }
 
-    /// The same for a pending Arm or Disarm: iOS may have stopped the task that looks for its answer.
+    /// The same for a pending Arm or Disarm: iOS may have stopped the task that looks for its answer. Once its request has left
+    /// also right after the tap: the card at the action's return is the only one iOS draws for sure.
     private static func settleAlarm(_ context: HaStoreSnapshot, now: Date) async {
         guard let store = HaConfigStore.store, let config = context.config, let operation = context.alarmOperation,
-              operation.pending, operation.stepAction == nil, now.timeIntervalSince(operation.startedAt) >= settleAfter else { return }
-        let requestedAt = Date.now
+              operation.pending, operation.stepAction == nil else { return }
+        let requestedAt = Date.now, client = HaClient(config), entityID = operation.entityID
         do {
-            let json = try await HaClient(config).stateJson(operation.entityID)
+            guard let json = try await alarmStateForRunningStep(operation, now: now, settleAfter: settleAfter,
+                                                                read: { try await client.stateJson(entityID) }) else { return }
             let ended = try store.settleAlarmStep(expectedScope: context.scope, operationID: operation.id,
                 reading: HaStateReading(entityID: operation.entityID, json: json, checkedAt: .now), requestedAt: requestedAt)
-            if ended != nil { await ArmNotices.keeper.settle(store) }
+            if ended != nil {
+                if operation.action == AlarmAction.disarm.rawValue, AlarmState.fromJson(json)?.state == AlarmAction.disarm.target {
+                    AlarmActionRuntime.note(operation)
+                }
+                await ArmNotices.keeper.settle(store)
+            }
         } catch {
             // Unreachable now: the next reading or the record's limit ends it.
             logger.notice("Alarm step not settled: \(error.localizedDescription, privacy: .public)")

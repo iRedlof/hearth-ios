@@ -461,7 +461,14 @@ import Testing
     @Test func theExtraReadSendsNothingAndStartsNoLoop() throws {
         let text = try Self.source("Hearth/Home/HomeView.swift")
         let read = try Self.part(text, from: "private func rereadAlarm(", to: "private func load()")
-        let fetch = try Self.source("Shared/AlarmLiveSnapshot.swift")
+        // The one thing taken from the runtime is the note for Routines of a Disarm this read has confirmed: a line in the history, no more.
+        let allowed = "AlarmActionRuntime.note(operation)", source = try Self.source("Shared/AlarmLiveSnapshot.swift")
+        #expect(source.components(separatedBy: allowed).count == 2)
+        let fetch = source.replacingOccurrences(of: allowed, with: "")
+        let note = try Self.part(Self.source("Shared/AlarmActionRuntime.swift"), from: "static func note(", to: "\n    }\n")
+        #expect(note.split(whereSeparator: \.isWhitespace).joined(separator: " ") == "static func note(_ operation: AlarmOperation) { "
+            + "ActionHistoryStore.record(ActionHistoryRecord(timestamp: .now, entityIDs: [operation.entityID], "
+            + "sourceKey: \"alarm.\\(operation.action)\"), now: .now)")
         for word in ["bump()", "alarmChanged()", "callService", "AlarmActionRuntime", "reloadTimelines", "reloadAllTimelines"] {
             #expect(!read.contains(word) && !fetch.contains(word), "\(word)")
         }

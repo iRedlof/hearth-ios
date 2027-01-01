@@ -246,7 +246,7 @@ struct DoorStepRedrawTests {
         _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: disarm, end: .confirmed, now: ArmHoldHome.at(4)))
         home.set(ArmHoldHome.panel, "disarmed")
         try home.draw(at: 4.25)
-        #expect(try timeline(home, 4.25).redraws == dates([6, 14, 34, 64, 124]))
+        #expect(try timeline(home, 4.25).redraws == dates([5, 6, 7, 8, 9, 10, 11, 12, 14, 34, 64, 124]))
         let step = try #require(try home.tap(action, at: 5, on: Self.id))
         #expect(try timeline(home, 5.25) == AlarmProgressTimeline(redraws: dates([5.75, 8, 15, 25, 35]), reloadAt: ArmHoldHome.at(14)))
         _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil,
