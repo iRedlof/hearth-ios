@@ -78,7 +78,8 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         case "unlock": result.commandFeedback = "Unlocking door…"
         default: result.commandFeedback = "Updating…"
         }
-        if operation.isUnconfirmed(at: now) {
+        // For an Arm only while the alarm reads off or can't be read: once it is arming, or its siren or entry delay runs, the card says that.
+        if operation.isUnconfirmed(at: now), operation.action == AlarmAction.disarm.rawValue || [.blue, .offline].contains(snapshot.tone) {
             result.commandFeedback = alarmNotConfirmedYet
             result.unconfirmed = true
         }
@@ -173,7 +174,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
     return result
 }
 
-/// A Disarm that isn't confirmed after a while. "Check", not "use": the alarm may be off already, and the code would arm it.
+/// An Arm or Disarm that isn't confirmed after a while. "Check", not "use": it may have worked already, and the code would undo it.
 let alarmNotConfirmedYet = "Not confirmed yet. Check the keypad."
 /// The same, longest first: where the whole sentence has no room the card says only what to do. VoiceOver reads the first.
 public let alarmNotConfirmedYetForms = [alarmNotConfirmedYet, "Check the keypad."]

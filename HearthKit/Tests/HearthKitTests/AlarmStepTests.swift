@@ -341,7 +341,7 @@ struct AlarmStepTests {
         for (now, reload) in [(0.3, 6.0), (7, 41), (42, 92)] {
             let timeline = try next(now)
             #expect(timeline.reloadAt == home.tap.addingTimeInterval(reload))
-            #expect(timeline.redraws == home.redrawDates(after: now, whileRunning: 91, sent: 0.1, disarm: true))
+            #expect(timeline.redraws == home.redrawDates(after: now, whileRunning: 91, sent: 0.1))
         }
         let context = try home.store.snapshot()
         #expect(alarmStoredSnapshot(context, now: home.tap.addingTimeInterval(89)).alarmKeyTitle(for: "disarm") == AlarmKeyText.working)
@@ -604,11 +604,11 @@ final class AlarmStepHome: @unchecked Sendable {
     func redrawDates(after end: TimeInterval) -> [Date] {
         [1, 2, 3, 4, 5, 6, 7, 8, 10, 30, 60, 120].map { tap.addingTimeInterval(end + $0) }
     }
-    /// While a command runs, with no answer planned at `whileRunning`: each second from 5 s after it was sent. A Disarm says after
-    /// 12 s that it isn't confirmed yet.
-    func redrawDates(after now: TimeInterval, whileRunning limit: TimeInterval, sent: TimeInterval? = nil, disarm: Bool = false) -> [Date] {
+    /// While a command runs, with no answer planned at `whileRunning`: each second from 5 s after it was sent, and 12 s after
+    /// the tap, when it says that it isn't confirmed yet.
+    func redrawDates(after now: TimeInterval, whileRunning limit: TimeInterval, sent: TimeInterval? = nil) -> [Date] {
         let ofSent: [TimeInterval] = sent.map { sent in [5, 6, 7, 8, 9, 10, 11, 12].map { sent + $0 } } ?? []
-        return ([2, 4, 7, 10, 30, 60, limit] + ofSent + (disarm ? [12] : [])).filter { $0 > now }.sorted().map { tap.addingTimeInterval($0) }
+        return ([2, 4, 7, 10, 30, 60, limit] + ofSent + (sent == nil ? [] : [12])).filter { $0 > now }.sorted().map { tap.addingTimeInterval($0) }
     }
     func record() throws -> AlarmOperation? { try store.snapshot().alarmOperation }
     /// The next command is tapped so long after everything before it: time goes on between two commands.

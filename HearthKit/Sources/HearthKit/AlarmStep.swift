@@ -10,7 +10,7 @@ public let alarmStepLimit: TimeInterval = 90
 let alarmStepReads: [TimeInterval] = [6, 41, alarmStepLimit + 2]
 /// While a command is pending its card is drawn again so long after the tap: entries of the one timeline, no read.
 let alarmStepRedraws: [TimeInterval] = [2, 4, 7, 10, 30, 60]
-/// So long after its tap the card says that a sent Disarm isn't confirmed yet. An entry of the card iOS already has, so it
+/// So long after its tap the card says that a sent Arm or Disarm isn't confirmed yet. An entry of the card iOS already has, so it
 /// needs no reading and no reload.
 let alarmUnconfirmedAfter: TimeInterval = 12
 /// So long after an Arm's or Disarm's end its card is drawn again too: the same card, entries of the one timeline, no reading. iOS doesn't
@@ -275,10 +275,10 @@ extension AlarmOperation {
         }
     }
 
-    /// A sent Disarm that nothing has confirmed by `date`. Only the card's words change: the command runs on, its key stays
+    /// A sent Arm or Disarm that nothing has confirmed by `date`. Only the card's words change: the command runs on, its key stays
     /// "Working…", and no second one can be sent.
     func isUnconfirmed(at date: Date) -> Bool {
-        pending && action == AlarmAction.disarm.rawValue && dispatchedAt != nil
+        pending && isAlarmStep && dispatchedAt != nil
             && date.timeIntervalSince(startedAt) >= alarmUnconfirmedAfter
     }
 
@@ -533,7 +533,7 @@ extension AlarmProgressTimeline {
             dates += alarmStepRedraws.map(after)
             if operation.dispatchedAt != nil { dates.append(after(alarmStepLimit + 1)) }
             if let sent = operation.dispatchedAt {
-                if operation.action == AlarmAction.disarm.rawValue { dates.append(after(alarmUnconfirmedAfter)) }
+                dates.append(after(alarmUnconfirmedAfter))
                 dates += alarmWaitRedraws.map(sent.addingTimeInterval)
             }
             if let next = alarmStepReads.map(after).first(where: { $0 > now }) { reload = min(reload ?? next, next) }

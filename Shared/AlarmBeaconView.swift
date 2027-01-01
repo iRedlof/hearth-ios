@@ -69,7 +69,7 @@ public struct AlarmBeaconView: View {
         if let progress = snap.lockProgress {
             return WidgetLineForms(progress: progress, drawnAt: snap.lockProgressDrawnAt ?? progress.startedAt)
         }
-        // A Disarm nothing has confirmed yet: what to do now stands there whole, also beside the door that set off the alarm.
+        // An Arm or Disarm nothing has confirmed yet: what to do now stands there whole, also beside the door that set off the alarm.
         if snap.unconfirmed == true { return WidgetLineForms(held: alarmNotConfirmedYetForms) }
         return snap.lockHeld.map { WidgetLineForms(held: $0.forms) }
     }
