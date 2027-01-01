@@ -63,12 +63,14 @@ public struct AlarmBeaconView: View {
         }
     }
 
-    /// The front door's own step on the rail (progress transparency): its working line, or its
+    /// A step of the card's own on the rail (progress transparency): the front door's working line, or its
     /// held line, fitted whole (never cut, never dropped).
     private var lockStepLine: WidgetLineForms? {
         if let progress = snap.lockProgress {
             return WidgetLineForms(progress: progress, drawnAt: snap.lockProgressDrawnAt ?? progress.startedAt)
         }
+        // A Disarm nothing has confirmed yet: what to do now stands there whole, also beside the door that set off the alarm.
+        if snap.unconfirmed == true { return WidgetLineForms(held: alarmNotConfirmedYetForms) }
         return snap.lockHeld.map { WidgetLineForms(held: $0.forms) }
     }
 

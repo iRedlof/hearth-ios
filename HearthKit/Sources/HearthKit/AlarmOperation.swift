@@ -75,6 +75,10 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         case "unlock": result.commandFeedback = "Unlocking door…"
         default: result.commandFeedback = "Updating…"
         }
+        if operation.isUnconfirmed(at: now) {
+            result.commandFeedback = alarmNotConfirmedYet
+            result.unconfirmed = true
+        }
         result.actions = []
         result.doorAction = nil
     } else if operation.notSent == true {
@@ -165,6 +169,11 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
     result.lockRetryJammed = line.key == .tryAgain && jammedUnlock
     return result
 }
+
+/// A Disarm that isn't confirmed after a while. "Check", not "use": the alarm may be off already, and the code would arm it.
+let alarmNotConfirmedYet = "Not confirmed yet. Check the keypad."
+/// The same, longest first: where the whole sentence has no room the card says only what to do. VoiceOver reads the first.
+public let alarmNotConfirmedYetForms = [alarmNotConfirmedYet, "Check the keypad."]
 
 /// What the rail says after an action failed, in words ("Didn't arm", "Didn't unlock"). The
 /// pressed key reads "Try again" (`alarmKeyTitle`), so the rail need not say how to recover.

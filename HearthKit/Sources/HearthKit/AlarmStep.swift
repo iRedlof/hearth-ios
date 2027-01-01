@@ -9,6 +9,9 @@ public let alarmStepLimit: TimeInterval = 90
 let alarmStepReads: [TimeInterval] = [6, 41, alarmStepLimit + 2]
 /// While a command is pending its card is drawn again so long after the tap: entries of the one timeline, no read.
 let alarmStepRedraws: [TimeInterval] = [2, 4, 7, 10, 30, 60]
+/// So long after its tap the card says that a sent Disarm isn't confirmed yet. An entry of the card iOS already has, so it
+/// needs no reading and no reload.
+let alarmUnconfirmedAfter: TimeInterval = 12
 /// While a command is pending, "arming" settles it only in a reading begun this long after its send: before, the task still
 /// looks, and draws the armed alarm as soon as it is.
 let alarmArmingSettlesAfter: TimeInterval = 25
@@ -223,6 +226,13 @@ extension AlarmOperation {
         }
     }
 
+    /// A sent Disarm that nothing has confirmed by `date`. Only the card's words change: the command runs on, its key stays
+    /// "Working…", and no second one can be sent.
+    func isUnconfirmed(at date: Date) -> Bool {
+        pending && action == AlarmAction.disarm.rawValue && dispatchedAt != nil
+            && date.timeIntervalSince(startedAt) >= alarmUnconfirmedAfter
+    }
+
     /// As the card draws it at `date`: past its limit a sent command has had no answer.
     func drawn(at date: Date) -> AlarmOperation {
         guard isAlarmStep, pending, dispatchedAt != nil, date.timeIntervalSince(startedAt) > alarmStepLimit else { return self }
@@ -341,6 +351,7 @@ extension AlarmProgressTimeline {
             let after = { (seconds: TimeInterval) in operation.startedAt.addingTimeInterval(seconds) }
             dates += alarmStepRedraws.map(after)
             if operation.dispatchedAt != nil { dates.append(after(alarmStepLimit + 1)) }
+            if operation.dispatchedAt != nil, operation.action == AlarmAction.disarm.rawValue { dates.append(after(alarmUnconfirmedAfter)) }
             if let next = alarmStepReads.map(after).first(where: { $0 > now }) { reload = min(reload ?? next, next) }
         } else if let id = context.config?.entityId, let reading = context.readings[id],
                   let panel = alarmObservation(reading, entityID: id), panel.state == "arming",

@@ -33,6 +33,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var commandPending = false
     public var commandFeedback: String?
     public var commandError: String?
+    /// The running Disarm isn't confirmed after a while (`alarmNotConfirmedYet`).
+    public var unconfirmed: Bool?
     public var operation: AlarmOperation?
     /// The garage row under the front door; nil when no garage is configured.
     public var garage: AlarmGarageRow?

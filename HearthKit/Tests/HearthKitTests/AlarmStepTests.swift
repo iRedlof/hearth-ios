@@ -347,7 +347,7 @@ struct AlarmStepTests {
         for (now, reload) in [(0.3, 6.0), (7, 41), (42, 92)] {
             let timeline = try next(now)
             #expect(timeline.reloadAt == home.tap.addingTimeInterval(reload))
-            #expect(timeline.redraws == home.redrawDates(after: now, whileRunning: 91))
+            #expect(timeline.redraws == home.redrawDates(after: now, whileRunning: 91, unconfirmed: true))
         }
         let context = try home.store.snapshot()
         #expect(alarmStoredSnapshot(context, now: home.tap.addingTimeInterval(89)).alarmKeyTitle(for: "disarm") == AlarmKeyText.working)
@@ -597,9 +597,9 @@ final class AlarmStepHome: @unchecked Sendable {
     }
     /// When the card is drawn again after an end so long after the tap.
     func redrawDates(after end: TimeInterval) -> [Date] { [2, 10, 30, 60, 120].map { tap.addingTimeInterval(end + $0) } }
-    /// While a sent command runs, with no answer planned at `whileRunning`.
-    func redrawDates(after now: TimeInterval, whileRunning limit: TimeInterval) -> [Date] {
-        ([2, 4, 7, 10, 30, 60] + [limit]).filter { $0 > now }.map { tap.addingTimeInterval($0) }
+    /// While a sent command runs, with no answer planned at `whileRunning`. A Disarm says after 12 s that it isn't confirmed yet.
+    func redrawDates(after now: TimeInterval, whileRunning limit: TimeInterval, unconfirmed: Bool = false) -> [Date] {
+        ([2, 4, 7, 10] + (unconfirmed ? [12] : []) + [30, 60] + [limit]).filter { $0 > now }.map { tap.addingTimeInterval($0) }
     }
     func record() throws -> AlarmOperation? { try store.snapshot().alarmOperation }
     func card() throws -> AlarmSnapshot { alarmStoredSnapshot(try store.snapshot(), now: date) }
