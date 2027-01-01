@@ -257,20 +257,21 @@ struct UnsentDisarmTests {
         #expect(try home.tap("disarm", at: 901) != nil)
     }
 
-    @Test("The front door's command in between: a card without the alarm's keys starts nothing, the next one with Disarm does")
+    @Test("The front door's command in between: Disarm stands on its card already and waits 8 s from there, and not again on the next one")
     func doorCommandBetween() throws {
         let home = ArmHoldHome()
         home.set(ArmHoldHome.lock, "unlocked")
         _ = try unsentOnTheCard(home)
         let door = try #require(try home.tap("lock", at: -10, on: ArmHoldHome.lock))
         try home.draw(at: -9)
-        #expect(home.card.commandPending)
+        #expect(home.card.commandPending && home.card.disarmStays == true)
+        #expect(home.cards.allSatisfy { ($0.card.disarmDimmed == true) == ($0.at < ArmHoldHome.at(-1)) })
+        #expect(try home.tap("disarm", at: -1.1) == nil)
         home.set(ArmHoldHome.lock, "locked")
         try home.end(door)
         try home.draw(at: 0)
-        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 7.9) == nil)
-        #expect(try home.tap("disarm", at: 8) != nil)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true)
+        #expect(try home.tap("disarm", at: 0.1) != nil)
     }
 
     @Test("Arm stood there in between: Disarm waits 8 s from its own card")
