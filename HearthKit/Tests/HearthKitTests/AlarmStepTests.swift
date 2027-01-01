@@ -347,7 +347,7 @@ struct AlarmStepTests {
         for (now, reload) in [(0.3, 6.0), (7, 41), (42, 92)] {
             let timeline = try next(now)
             #expect(timeline.reloadAt == home.tap.addingTimeInterval(reload))
-            #expect(timeline.redraws == home.redrawDates(after: now, whileRunning: 91, disarmSent: 0.1))
+            #expect(timeline.redraws == home.redrawDates(after: now, whileRunning: 91, sent: 0.1, disarm: true))
         }
         let context = try home.store.snapshot()
         #expect(alarmStoredSnapshot(context, now: home.tap.addingTimeInterval(89)).alarmKeyTitle(for: "disarm") == AlarmKeyText.working)
@@ -355,7 +355,7 @@ struct AlarmStepTests {
         #expect(late.commandFeedback == alarmNoAnswer && late.alarmKeyTitle(for: "disarm") == AlarmKeyText.checkAgain)
         // Confirmed before it (read at 6.2 s): the new timeline has nothing left of it, only the door that wasn't read with it.
         #expect(try home.settle(step, "disarmed", requestedAt: 6))
-        #expect(try next(6.5) == AlarmProgressTimeline(redraws: home.redrawDates(after: 6.2, disarm: true), reloadAt: home.tap.addingTimeInterval(66.5)))
+        #expect(try next(6.5) == AlarmProgressTimeline(redraws: home.redrawDates(after: 6.2), reloadAt: home.tap.addingTimeInterval(66.5)))
     }
 
     @Test("A key of a Working card sends nothing while the command runs and after each end", arguments: [
@@ -428,12 +428,12 @@ struct AlarmStepTests {
         func redraws(_ seconds: TimeInterval) -> [Date] {
             alarmProgressTimeline(context, now: home.tap.addingTimeInterval(end + seconds)).redraws
         }
-        #expect(redraws(0) == home.redrawDates(after: end, disarm: action == "disarm"))
+        #expect(redraws(0) == home.redrawDates(after: end))
         #expect(redraws(15) == Array(home.redrawDates(after: end).suffix(3)))
         #expect(redraws(120).isEmpty)                       // a card read again later doesn't start them anew
         // Each is the card it repeats, with the same number.
         let cards = alarmWidgetCards(try home.card(), context, now: home.date).map(\.card)
-        #expect(cards.count == (action == "disarm" ? 13 : 6) && cards.allSatisfy { $0 == cards[0] && $0.alarmRevision == context.alarmRevision })
+        #expect(cards.count == 13 && cards.allSatisfy { $0 == cards[0] && $0.alarmRevision == context.alarmRevision })
     }
 
     @Test("A newer card replaces the last one together with what it had planned, and starts no new two minutes")
@@ -442,10 +442,10 @@ struct AlarmStepTests {
         _ = try await home.run(try home.begin("armAway"))
         let end = home.seconds
         let old = alarmWidgetCards(try home.card(), try home.store.snapshot(), now: home.date)
-        #expect(old.count == 6 && old.allSatisfy { $0.card.actions == [.armHome, .armAway] })
+        #expect(old.count == 13 && old.allSatisfy { $0.card.actions == [.armHome, .armAway] })
         try home.read("armed_away", at: end + 5)
         let new = alarmWidgetCards(try home.card(), try home.store.snapshot(), now: home.date)
-        #expect(new.map(\.at) == [home.date] + home.redrawDates(after: end).dropFirst())
+        #expect(new.map(\.at) == [home.date] + home.redrawDates(after: end).filter { $0 > home.date })
         #expect(new.allSatisfy { $0.card.actions == [.disarm] })
     }
 
@@ -602,15 +602,15 @@ final class AlarmStepHome: @unchecked Sendable {
             expectedRevision: try store.snapshot().alarmRevision, entityID: Self.panel, action: action, owesNotice: owesNotice, now: tap))
         return Step(started: started, operation: try #require(started.alarmOperation))
     }
-    /// When the card is drawn again after an end so long after the tap, a Disarm's also each second at first.
-    func redrawDates(after end: TimeInterval, disarm: Bool = false) -> [Date] {
-        ((disarm ? [1, 2, 3, 4, 5, 6, 7, 8] : [2]) + [10, 30, 60, 120]).map { tap.addingTimeInterval(end + $0) }
+    /// When the card is drawn again after an end so long after the tap.
+    func redrawDates(after end: TimeInterval) -> [Date] {
+        [1, 2, 3, 4, 5, 6, 7, 8, 10, 30, 60, 120].map { tap.addingTimeInterval(end + $0) }
     }
-    /// While a sent command runs, with no answer planned at `whileRunning`. A Disarm says after 12 s that it isn't confirmed yet,
-    /// and is drawn again each second from 5 s after it was sent.
-    func redrawDates(after now: TimeInterval, whileRunning limit: TimeInterval, disarmSent: TimeInterval? = nil) -> [Date] {
-        let ofDisarm: [TimeInterval] = disarmSent.map { sent in [12] + [5, 6, 7, 8, 9, 10, 11, 12].map { sent + $0 } } ?? []
-        return ([2, 4, 7, 10, 30, 60, limit] + ofDisarm).filter { $0 > now }.sorted().map { tap.addingTimeInterval($0) }
+    /// While a command runs, with no answer planned at `whileRunning`: each second from 5 s after it was sent. A Disarm says after
+    /// 12 s that it isn't confirmed yet.
+    func redrawDates(after now: TimeInterval, whileRunning limit: TimeInterval, sent: TimeInterval? = nil, disarm: Bool = false) -> [Date] {
+        let ofSent: [TimeInterval] = sent.map { sent in [5, 6, 7, 8, 9, 10, 11, 12].map { sent + $0 } } ?? []
+        return ([2, 4, 7, 10, 30, 60, limit] + ofSent + (disarm ? [12] : [])).filter { $0 > now }.sorted().map { tap.addingTimeInterval($0) }
     }
     func record() throws -> AlarmOperation? { try store.snapshot().alarmOperation }
     func card() throws -> AlarmSnapshot { alarmStoredSnapshot(try store.snapshot(), now: date) }

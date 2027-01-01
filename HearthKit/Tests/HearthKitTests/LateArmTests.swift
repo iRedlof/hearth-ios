@@ -21,7 +21,7 @@ struct LateArmTests {
     func siren(action: String) async throws {
         let home = Home("disarmed", fault: .deliveryUnknownThen("triggered"))
         #expect(try await home.run(try home.begin(action)) == false)
-        #expect(try reload(home) == nil)                // nothing extra before the Disarm
+        #expect(try reload(home) == home.date.addingTimeInterval(60))       // the door's only: nothing extra before the Disarm
         try await disarm(home)
         let due = home.date.addingTimeInterval(12)
         #expect(try home.card().actions == [.armHome, .armAway])

@@ -167,9 +167,9 @@ struct GarageCheckAgainRedrawTests {
             _ = try #require(try store.finishAlarmStep(expectedScope: "fixture", operationID: step, end: .confirmed, now: ArmHoldHome.at(4)))
         }
         #expect(try store.snapshot().doorOperation == nil)
-        // After a Disarm each second at first, and the doors are read again a minute later: its card came without them.
-        let first: [TimeInterval] = door ? [4.75, 5, 6, 8] : action == "disarm" ? [5, 6, 7, 8, 9, 10, 11, 12] : [6]
+        // After an Arm or Disarm each second at first. The doors are read again a minute later: its card came without them.
+        let first: [TimeInterval] = door ? [4.75, 5, 6, 8] : [5, 6, 7, 8, 9, 10, 11, 12]
         #expect(try timeline(home, 4) == AlarmProgressTimeline(redraws: dates(first + (door ? [] : [14, 34, 64, 124])),
-                                                               reloadAt: action == "disarm" ? ArmHoldHome.at(64) : nil))
+                                                               reloadAt: door ? nil : ArmHoldHome.at(64)))
     }
 }

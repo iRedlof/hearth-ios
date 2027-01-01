@@ -31,7 +31,7 @@ enum AlarmActionRuntime {
         StepTiming.mark("pending.written", operation.id)
         await MainActor.run { RefreshSignal.shared.bump() }     // the app's own card; the widget is drawn when this returns
         let awake = CpProcessAwake(reason: "Alarm command")
-        await alarmStepPerform(endWait: action == AlarmAction.disarm.rawValue ? alarmEndWait : nil, handedOff: { task in awake.onExpiry { task.cancel() } }, step: { signals in
+        await alarmStepPerform(endWait: alarmEndWait, handedOff: { task in awake.onExpiry { task.cancel() } }, step: { signals in
             await run(store: store, started: started, operation: operation, config: config, clock: clock, signals: signals)
             awake.end()
         })
@@ -56,7 +56,7 @@ enum AlarmActionRuntime {
 
     private static func run(store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, config: HaConfig,
                             clock: WidgetDispatchClock, signals: AlarmStepSignals) async {
-        let client = HaClient(config), entityID = operation.entityID, scope = started.scope, looks = AlarmStepLooks(operation)
+        let client = HaClient(config), entityID = operation.entityID, scope = started.scope, looks = AlarmStepLooks()
         do {
             let confirmed = try await runAlarmStep(store: store, started: started, operation: operation, clock: clock,
                 notices: ArmNotices.keeper, signals: signals, looks: looks.count,
@@ -90,14 +90,10 @@ enum AlarmActionRuntime {
     }
 }
 
-/// The pauses before a step's looks, one after another: a Disarm's (`disarmStepPauses`), or every 2 s for an Arm.
+/// The pauses before a step's looks, one after another (`alarmStepPauses`).
 private final class AlarmStepLooks: @unchecked Sendable {
-    let count: Int
+    let count = alarmStepPauses.count
     private let lock = NSLock()
-    private var left: ArraySlice<TimeInterval>
-    init(_ operation: AlarmOperation) {
-        let pauses = operation.action == AlarmAction.disarm.rawValue ? disarmStepPauses : Array(repeating: 2, count: 10)
-        count = pauses.count; left = pauses[...]
-    }
+    private var left = alarmStepPauses[...]
     func next() -> TimeInterval { lock.withLock { left.popFirst() ?? 2 } }
 }

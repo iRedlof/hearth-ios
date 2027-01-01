@@ -112,7 +112,7 @@ enum AlarmLiveSnapshot {
             let ended = try store.settleAlarmStep(expectedScope: context.scope, operationID: operation.id,
                 reading: HaStateReading(entityID: operation.entityID, json: json, checkedAt: .now), requestedAt: requestedAt)
             if ended != nil {
-                if operation.action == AlarmAction.disarm.rawValue, AlarmState.fromJson(json)?.state == AlarmAction.disarm.target {
+                if let action = AlarmAction(rawValue: operation.action), AlarmState.fromJson(json)?.state == action.target {
                     AlarmActionRuntime.note(operation)
                 }
                 await ArmNotices.keeper.settle(store)
