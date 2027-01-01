@@ -11,6 +11,7 @@ import HearthCore
 // QA-181: and never while another account of the brain has a run.
 // Still empty after it: no more sign-ins. What the surfaces say meanwhile (`unavailableLine`) is
 // `ChargingNumbersWords`' alone (QA-181).
+// QA-181: for one exact reply on an old session the same sign-in goes earlier (`EarlySignInPolicy`).
 extension AccountRuntime {
     /// After every fresh 200 charging-detail reply for `sessionId`: what the surfaces say of its numbers.
     func wordChargingNumbers(_ body: String, sessionId: Int64, identity: CpObservedIdentity) {
@@ -20,19 +21,26 @@ extension AccountRuntime {
                            sessionId: sessionId)
     }
 
-    /// After every fresh 200 charging-detail reply for `sessionId` (never a kept one).
-    func watchChargingNumbers(_ body: String, sessionId: Int64, identity: CpObservedIdentity) async {
+    /// After every fresh 200 charging-detail reply for `sessionId` (never a kept one). True: signed in
+    /// early, and the numbers are to be read again at once.
+    @discardableResult
+    func watchChargingNumbers(_ body: String, sessionId: Int64, identity: CpObservedIdentity) async -> Bool {
         guard StaleNumbersPolicy.charging(identity, runActive: runRecord != nil), identity.sessionID == sessionId else {
             staleNumbers.reset()
-            return
+            return false
         }
+        let extra = takeEarlyExtraRead(sessionId)
         // A reply naming another session is not this one's: it neither counts nor resets (review 7).
         if let named = StaleNumbersPolicy.namedSession(body), named != sessionId {
-            return tellOnce("another session", "Charging detail names another session; not counted")
+            tellOnce("another session", "Charging detail names another session; not counted")
+            return false
         }
-        switch staleNumbers.after(StaleNumbersPolicy.classify(body), sessionId: sessionId, at: clock.now()) {
+        let reply = StaleNumbersPolicy.classify(body)
+        // The extra read without numbers is not one of this rule's own: it is not counted here.
+        if extra, reply == .empty { return await earlySignInStep(body, sessionId: sessionId) }
+        switch staleNumbers.after(reply, sessionId: sessionId, at: clock.now()) {
         case .none:
-            return
+            return reply == .empty ? await earlySignInStep(body, sessionId: sessionId) : false
         case .back:
             journalNumbers("back", "Charging numbers back", kwh: cpChargingFrom(body)?.energyKwh)
             await log.info("Charging numbers: back (\(Self.chargingNumbers(body)))")
@@ -45,11 +53,14 @@ extension AccountRuntime {
         case .stillStale:
             await decideStaleSession()
         }
+        return false
     }
 
     /// A detail read that failed says nothing about the numbers: the count starts again, said when
-    /// it had begun (QA-57: no reason the watch does not sign in is silent).
-    func restartChargingNumbersCount(becauseOf why: String) {
+    /// it had begun (QA-57: no reason the watch does not sign in is silent). The early sign-in's extra
+    /// read that failed counts as if it had not been made.
+    func restartChargingNumbersCount(becauseOf why: String, sessionId: Int64) {
+        if takeEarlyExtraRead(sessionId) { return }
         guard staleNumbers.emptyInARow > 0 else { return staleNumbers.restartCount() }
         staleNumbers.restartCount()
         journalNumbers("restarted", "Charging numbers count started again (\(why))")
@@ -58,6 +69,7 @@ extension AccountRuntime {
     /// The detail read met DataDome's check (a 403, or its page sent with 200): never counted; the
     /// read's back-off holds the next one (`PacedRead`), and the journal says so each time.
     func noteChargingDetailBlocked() {
+        endEarlySignInWhenBlocked()
         staleNumbers.restartCount()
         journalNumbers("blocked", "Charging detail blocked by DataDome; not counted")
     }
@@ -70,18 +82,23 @@ extension AccountRuntime {
         staleNumbers.reset()
     }
 
-    /// The session is stale: the account's one sign-in when it may go now.
-    private func decideStaleSession() async {
+    /// The session is stale: the account's one sign-in when it may go now. Nil: signed in; else why not,
+    /// in words without a clock time.
+    @discardableResult
+    func decideStaleSession() async -> String? {
         // Never inside an act (a confirming re-read): it would borrow the act's sign-in allowance
         // in a DataDome hold. The next read of the loop decides.
         guard GateAct.current == nil else { return await tellHeld("an owner action is running") }
         let now = clock.now()
-        if staleSignInSpent(at: now) { return await tellNotAgain() }
+        if staleSignInSpent(at: now) {
+            await tellNotAgain()
+            return EarlySignInPolicy.spent
+        }
         if let held = await staleSignInHeld(at: now) { return await tellHeld(held) }
         guard let previous = await spendStaleSignIn(at: now) else {
             journalNumbers("held", "Session stale; not signing in (stale-sign-in.json could not be saved)")
             await log.error("Charging numbers: not signing in; the account's mark could not be saved first")
-            return
+            return "the sign-in's mark could not be saved"
         }
         journalNumbers("stale", "Session stale: signing in once")
         await log.warning("Charging numbers: signing in once (at most one such sign-in in 12 h)")
@@ -91,7 +108,7 @@ extension AccountRuntime {
                 return await perform(await drive(at: at) { $0.machine.refreshSession(at: at) })
             }
         }
-        await tellStaleSignIn(report, previous: previous)
+        return await tellStaleSignIn(report, previous: previous)
     }
 
     /// Journals `note` once in this spell, under `key`.
@@ -107,28 +124,35 @@ extension AccountRuntime {
         await log.warning("Charging numbers: still empty after this account's stale sign-in; not signing in again")
     }
 
-    private func tellHeld(_ why: String) async {
+    /// Returns the reason without its clock time.
+    @discardableResult
+    private func tellHeld(_ why: String) async -> String {
         // Each reason is told once a spell, by what it says without its clock time (QA-57).
-        guard staleNumbers.told.insert(StaleNumbersPolicy.reasonKey(why)).inserted else { return }
+        let key = StaleNumbersPolicy.reasonKey(why)
+        guard staleNumbers.told.insert(key).inserted else { return key }
         journalNumbers("held", "Session stale; not signing in now (\(why)); once when allowed")
         await log.warning("Charging numbers: the session looks stale; not signing in now (\(why))")
+        return key
     }
 
-    private func tellStaleSignIn(_ report: SignInReport?, previous: StaleSignInMark?) async {
+    /// Nil: signed in; else why not, in fixed words.
+    private func tellStaleSignIn(_ report: SignInReport?, previous: StaleSignInMark?) async -> String? {
         guard let report, report.sent else {
             // Nothing left (the gate or the machine refused it first): the mark is given back.
             await returnStaleSignIn(previous)
             let why = report.map { Self.describe($0.result, adopted: false, ms: $0.ms) } ?? "no sign-in started"
-            return await tellHeld(why)
+            await tellHeld(why)
+            return "it was held before it left"
         }
         if report.adopted {
             journalNumbers("signedIn", "Signed in; the next read uses the new session")
-            return
+            return nil
         }
         staleNumbers.unavailableTold = true
         let why = Self.describe(report.result, adopted: false, ms: report.ms)
         journalNumbers("notSignedIn", "No new session (\(why)); not signing in again")
         await log.warning("Charging numbers: no new session (\(why)); not signing in again")
+        return report.result == .blocked ? "DataDome blocked it" : "it failed"
     }
 
     /// Why the sign-in may not start now; nil: it may.
@@ -160,7 +184,7 @@ extension AccountRuntime {
 
     /// Whether a stale-triggered sign-in was made within `signInEvery`, by the wall clock or by
     /// the uptime (`StaleSignInMark.holds`). A mark ahead of the clock is taken as made now.
-    private func staleSignInSpent(at now: Date) -> Bool {
+    func staleSignInSpent(at now: Date) -> Bool {
         guard let mark = staleSignIn?.normalized(at: now, uptime: config.uptime()) else { return false }
         staleSignIn = mark
         return mark.holds(at: now, uptime: config.uptime())

@@ -65,13 +65,11 @@ extension AccountRuntime {
         noteChargeSeen(initial.identity, at: now)
         if let id = initial.identity.sessionID, let charging = await chargingReply(id, at: now) {
             replies.charging = (charging.sessionId, charging.json)
-            await trackPower(id, body: charging.json, identity: initial.identity,
-                             readAt: phone.charging.attemptedAt ?? now)
-            // QA-45: only a reply read now counts (never the one kept between reads).
-            if charging.fresh {
-                noteChargeReply(charging.json, sessionId: id)
-                wordChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
-                await watchChargingNumbers(charging.json, sessionId: id, identity: initial.identity)
+            // QA-181: signed in early for them, so they are read again at once, on the new session.
+            if await takeCharging(charging, identity: initial.identity, at: now),
+               let again = await chargingReply(id, at: clock.now()), again.fresh {
+                replies.charging = (again.sessionId, again.json)
+                _ = await takeCharging(again, identity: initial.identity, at: clock.now())
             }
         }
         let location = settings.location
@@ -86,6 +84,19 @@ extension AccountRuntime {
             await log.warning("phone view: ChargePoint's replies did not map (\(type(of: error))); the last view is kept")
             phone = phone.markedStale()
         }
+    }
+
+    /// What a charging reply tells the power track and the numbers' watch. True: read again at once
+    /// (`watchChargingNumbers`).
+    private func takeCharging(_ charging: (sessionId: Int64, json: String, fresh: Bool), identity: CpObservedIdentity,
+                              at now: Date) async -> Bool {
+        await trackPower(charging.sessionId, body: charging.json, identity: identity,
+                         readAt: phone.charging.attemptedAt ?? now)
+        // QA-45: only a reply read now counts (never the one kept between reads).
+        guard charging.fresh else { return false }
+        noteChargeReply(charging.json, sessionId: charging.sessionId)
+        wordChargingNumbers(charging.json, sessionId: charging.sessionId, identity: identity)
+        return await watchChargingNumbers(charging.json, sessionId: charging.sessionId, identity: identity)
     }
 
     /// The snoozes left while a charger is offered or held: read once per offer, in the cache Auto
@@ -132,7 +143,7 @@ extension AccountRuntime {
             // QA-45: a reply that failed says nothing about the numbers; the empty count starts again.
             // A DataDome check (a 403, or its page sent with 200) is never counted, and is said.
             if case .blocked = reply { noteChargingDetailBlocked() } else {
-                restartChargingNumbersCount(becauseOf: "the detail read failed")
+                restartChargingNumbersCount(becauseOf: "the detail read failed", sessionId: sessionId)
             }
             return nil
         }

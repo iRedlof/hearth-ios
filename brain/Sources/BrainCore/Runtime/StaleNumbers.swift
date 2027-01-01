@@ -67,6 +67,25 @@ enum StaleNumbersPolicy {
         return "error \(error) · energy \(came("energy_kwh")) · minutes \(came("session_time", "charging_time"))"
     }
 
+    /// The code of each error in `charging_status` (QA-181, `EarlySignInPolicy`).
+    static func statusErrorCodes(_ body: String) -> [Int] {
+        // `try?`: a body that is not JSON has none.
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any],
+              let status = root["charging_status"] as? [String: Any] else { return [] }
+        return ["error", "error_message"].compactMap { key in
+            guard let value = status[key], !(value is NSNull) else { return nil }
+            return Self.errorCode(value, in: status)
+        }
+    }
+
+    /// Whether a reply has energy or minutes, whatever error stands beside them.
+    static func hasEnergyOrMinutes(_ body: String) -> Bool {
+        // `try?`: a body that is not JSON has neither.
+        let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
+        let status = root?["charging_status"] as? [String: Any] ?? [:]
+        return ["energy_kwh", "session_time", "charging_time"].contains { SessionPower.number(status[$0]) != nil }
+    }
+
     /// The session a reply names (`charging_status.session_id`, even beside an error); nil when it
     /// names none, which is never taken as another session's.
     static func namedSession(_ body: String) -> Int64? {
@@ -106,9 +125,14 @@ enum StaleNumbersPolicy {
     private static func errors(in object: [String: Any], _ place: String) -> [String] {
         ["error", "error_message"].compactMap { key in
             guard let value = object[key], !(value is NSNull) else { return nil } // null is no error
-            let code = Self.code(value) ?? Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
+            let code = Self.errorCode(value, in: object)
             return "\(key) in \(place) (\(Self.kind(of: value))\(code.map { ", code \($0)" } ?? ""))"
         }
+    }
+
+    /// The code an error names itself, else the one beside it in `object`.
+    private static func errorCode(_ value: Any, in object: [String: Any]) -> Int? {
+        Self.code(value) ?? Self.codeKeys.lazy.compactMap { object[$0].flatMap(Self.number) }.first
     }
 
     private static let codeKeys = ["error_code", "code", "status_code", "status"]
@@ -210,6 +234,8 @@ struct StaleNumbersWatch: Sendable, Equatable {
     var told: Set<String> = []
     /// "Not signing in again" was told in this spell.
     var unavailableTold = false
+    /// The early sign-in for one exact reply (QA-181); starts again as `told` does.
+    var early = EarlySignInStep.none
 
     /// After a fresh 200 detail reply for `sessionId` at `now`.
     mutating func after(_ reply: StaleNumbersPolicy.Reply, sessionId: Int64, at now: Date) -> Step {

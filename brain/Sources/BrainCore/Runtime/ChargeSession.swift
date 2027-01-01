@@ -13,6 +13,9 @@ enum ChargeSessionWords {
     static let reply = "reply"
     /// The first reply with numbers (`why`: whether its session is older than the charge).
     static let numbers = "numbers"
+    /// What became of the early sign-in (`EarlySignInPolicy`), once decided (`why`: signedIn, or why not).
+    static let earlySignIn = "earlySignIn"
+    static let signedInEarly = "signedIn"
 
     /// `why` on `started`: the brain had read nothing before it, so the charge may be older.
     static let startNotSeen = "startNotSeen"
@@ -106,17 +109,19 @@ extension AccountRuntime {
             case ChargeSessionWords.newer: "newer than the charge"
             default: "older or newer than the charge: not known"
             }
+            let wait = max(0, Int(now.timeIntervalSince(chargeSession.seenAt ?? now)))
             logChargeSession(ChargeSessionWords.numbers, why: than, age: age,
-                             note: "First charging numbers · \(ChargeSessionWords.age(age)), \(words) · "
+                             note: "First charging numbers · \(wait) s after charging was seen · "
+                                 + "\(ChargeSessionWords.age(age)), \(words) · "
                                  + StaleNumbersPolicy.errorAndNumbers(body))
         }
     }
 
-    private func sessionAge(at now: Date) -> TimeInterval? {
+    func sessionAge(at now: Date) -> TimeInterval? {
         signInState?.machine.sessionStartedAt.map { max(0, now.timeIntervalSince($0)) }
     }
 
-    private func logChargeSession(_ outcome: String, why: String?, age: TimeInterval?, note: String) {
+    func logChargeSession(_ outcome: String, why: String?, age: TimeInterval?, note: String) {
         journal.log(JournalEntry(t: clock.now(), kind: .chargeSession).with {
             $0.outcome = outcome
             $0.why = why
