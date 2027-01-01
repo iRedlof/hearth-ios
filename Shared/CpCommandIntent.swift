@@ -6,9 +6,11 @@ import HearthKit
 /// A LiveActivityIntent, as `CpJoinIntent` and `CpControlIntent` are, so it runs in the app's
 /// process (launched in the background when needed), where a Hearth Brain command may wait for
 /// its outcome; the widget extension may be suspended first.
+/// It asks for the unlocked iPhone, as every other key that sends does; unlocked, the tap runs at once.
 struct CpCommandIntent: LiveActivityIntent {
     static var title: LocalizedStringResource { "ChargePoint command" }
     static var isDiscoverable: Bool { false }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
 
     @Parameter(title: "Command") var command: String
     @Parameter(title: "Rendered origin", default: "") var origin: String
