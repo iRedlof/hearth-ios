@@ -68,8 +68,23 @@ struct WidgetProgressTests {
         #expect(progress.shortLine(now: Self.tap.addingTimeInterval(12)) == .waitingOver("Confirming…", seconds: 10))
         #expect(widgetProgressForms(progress, now: Self.tap.addingTimeInterval(4)).map(\.words) == ["Waiting for the lock…", "Confirming…"])
         // No form without its number: only that one would fit a narrow row, and the card would stand still.
-        #expect(widgetProgressForms(progress, now: Self.tap.addingTimeInterval(22)).map(\.words)
-                == ["Waiting for the lock… 20\u{00A0}s+", "Confirming… 20\u{00A0}s+"])
+        #expect(widgetProgressForms(progress, now: Self.tap.addingTimeInterval(12)).map(\.words)
+                == ["Waiting for the lock… 10\u{00A0}s+", "Confirming… 10\u{00A0}s+"])
+    }
+
+    @Test("From 20 s a Lock or Unlock that isn't confirmed sends people to the door until its deadline; the garage counts on",
+          arguments: [WidgetProgressAction.lock, .unlock])
+    func unconfirmed(action: WidgetProgressAction) {
+        let progress = WidgetProgress(action: action, startedAt: Self.tap, name: "Front Door")
+        #expect(progress.line(now: Self.tap.addingTimeInterval(19.9)) == .waitingOver("Waiting for the lock…", seconds: 10))
+        for age in [20, 25, 29.9, 40] {
+            let now = Self.tap.addingTimeInterval(age)
+            #expect(widgetProgressForms(progress, now: now).map(\.words) == ["Not confirmed. Look at the door.", "Not confirmed."])
+            #expect(progress.line(now: now).spoken == "Not confirmed. Look at the door.")
+        }
+        #expect(progress.redrawDates(now: Self.tap).contains(Self.tap.addingTimeInterval(20)))      // planned with the first card
+        let garage = WidgetProgress(action: .garageClose, startedAt: Self.tap, name: "Garage")
+        #expect(garage.line(now: Self.tap.addingTimeInterval(25)) == .waitingOver("Waiting for the door sensor…", seconds: 20))
     }
 
     @Test("The garage works for a whole minute before no answer; the lock for 30 s")

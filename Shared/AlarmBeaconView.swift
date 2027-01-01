@@ -309,12 +309,35 @@ public struct AlarmBeaconView: View {
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName)
                                     + (snap.unlockDimmed == true ? ", unavailable" : ""))
-        } else {
+        } else if title != action.label {
             Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(title, size: size, tint: tint)
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
+        } else {
+            // iOS shows a Toggle's other look at the tap. Hearth's own card comes only when the action returns, up to 8 s later. What
+            // the tap does is the same, and the card made then says what is so.
+            Toggle(isOn: false, intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
+                doorLabel(title, size: size)
+            }
+            .toggleStyle(DoorKeyToggleStyle(running: doorLabel(title, size: size, tint: .clear).overlay { runningWord(.lock, size: size) }))
+            .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
+            .accessibilityRemoveTraits(.isToggle)
+            .accessibilityAddTraits(.isButton)
         }
+    }
+
+    /// "Locking…" inside the key's own size, so nothing in the row moves at the tap.
+    private func runningWord(_ step: WidgetProgressAction, size: DoorKeySize) -> some View {
+        let font: Font = switch size {
+        case .compact(let layout, _): HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize)
+        case .single(let narrow): HearthFont.groupLabel.font(scale: narrow ? textScale * AlarmDoorRowFitMetrics.narrowKeyLabelScale : textScale)
+        }
+        return Text(step.keyWord).font(font.weight(PanelMetrics.keyLabelWeight))
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .foregroundStyle(surfaceInk)
+            .padding(.horizontal, AlarmDoorRowFitMetrics.narrowKeyPadding)
+            .accessibilityHidden(true)
     }
 
     private var actionsRow: some View {
@@ -399,5 +422,14 @@ public struct AlarmBeaconView: View {
         case .lock:  "lock.shield.fill"
         case .alert: "exclamationmark.shield.fill"
         }
+    }
+}
+
+/// A door's key with a second look for the moment its tap has been taken.
+private struct DoorKeyToggleStyle<Running: View>: ToggleStyle {
+    let running: Running
+
+    func makeBody(configuration: Configuration) -> some View {
+        if configuration.isOn { running } else { configuration.label }
     }
 }

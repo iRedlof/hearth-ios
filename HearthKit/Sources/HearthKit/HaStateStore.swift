@@ -76,7 +76,7 @@ public struct HaStoreSnapshot: Sendable {
     public let armNotices: [ArmNotice]
     /// When the last Arm or Disarm ended, however it ended: its card is drawn again for two minutes (`addingAlarmStep`).
     public let alarmEndedAt: Date?
-    /// When the front door's last step ended: its card is drawn again a few times (`doorStepRedraws`). Not set by the end of a
+    /// When the front door's last step ended: its card is drawn again a few times (`lockEndRedraws`). Not set by the end of a
     /// Safety alerts' retry, nor when a command from the doors list ends a step older than 90 s.
     public let lockEndedAt: Date?
     /// Safety alerts' Lock retry that a Disarm ended.
@@ -249,6 +249,12 @@ public struct HaStateStore: Sendable {
                 return holds
             }
             set { armHold = newValue.arm; disarmHold = newValue.disarm; lockHold = newValue.lock; garageHold = newValue.garage }
+        }
+        /// The card's next number in the course of its Lock or Unlock: a Disarm still counts from the ones before it.
+        mutating func renumberInDoorStep() {
+            let old = alarmRevision
+            alarmRevision = UUID().uuidString
+            disarmRevisions = .inDoorStep(newest: alarmRevision, before: old, disarmRevisions)
         }
         /// A tap on a key that can be held: whether it is, which then lasts longer.
         static func held(_ hold: inout KeyHold?, at date: Date, unnoted: TimeInterval? = nil) -> Bool {
@@ -653,7 +659,7 @@ public struct HaStateStore: Sendable {
                 guard age > 90 || age < 0 else { return nil }
                 counterpart.error = "Update interrupted · Refresh to check"
                 stored.alarmOperation = counterpart
-                stored.alarmRevision = UUID().uuidString
+                stored.renumberInDoorStep()
             }
             stored.doorActionRevision = UUID().uuidString
             // A Close's owed "Garage didn't close" survives a tap that replaces it (N4).
@@ -832,7 +838,8 @@ public struct HaStateStore: Sendable {
         }
     }
 
-    /// Alarm and door share one operation: two conflicting security taps cannot execute together.
+    /// Alarm and door share one operation: two conflicting security taps cannot execute together. Only a Disarm takes the place of a
+    /// running Lock or Unlock: one that hasn't left then never leaves, and its task writes nothing more.
     /// `jammedRetry`: the tap is the gated Try again of this door's own failed Unlock that left it
     /// jammed; accepted only within its window (`lockJammedUnlockRetryAllowed`), checked here
     /// under the command lock, and marked on the new operation for the send.
@@ -842,10 +849,11 @@ public struct HaStateStore: Sendable {
         try locked {
             var stored = try read()
             let isDisarm = action == AlarmAction.disarm.rawValue, isDoor = LockAction(rawValue: action) != nil
+            let running = stored.alarmOperation.flatMap { $0.pending ? $0 : nil }, overtakes = isDisarm && running?.stepAction != nil
             guard stored.scope == expectedScope,
                   stored.alarmRevision == expectedRevision
                     || (isDisarm && stored.disarmRevisions?.accepts(expectedRevision, newest: stored.alarmRevision) == true),
-                  let config = stored.config, config.isComplete, stored.alarmOperation?.pending != true,
+                  let config = stored.config, config.isComplete, running == nil || overtakes,
                   // Safety alerts' Lock retry runs: taps wait for it ("Still locking", F-59), at
                   // most `widgetSafetyRetryStaleAfter` (a retry iOS killed never blocks for good).
                   // Only a Disarm takes its place: no Lock of it leaves after that.
@@ -880,7 +888,7 @@ public struct HaStateStore: Sendable {
             }
             if isDoor {
                 stored.lockRetryLeft = nil
-            } else if let lock = stored.alarmOperation, alarmRetryActive(lock, now: now) {
+            } else if let lock = stored.alarmOperation, alarmRetryActive(lock, now: now) || (overtakes && lock.dispatchedAt != nil) {
                 stored.lockRetryLeft = LockRetryLeft(lock, at: now)
             }
             var operation = AlarmOperation(entityID: entityID, action: action, startedAt: now)
@@ -898,7 +906,9 @@ public struct HaStateStore: Sendable {
                 }
             }
             stored.alarmOperation = operation
+            let old = stored.alarmRevision
             stored.alarmRevision = UUID().uuidString
+            if isDoor { stored.disarmRevisions = DisarmRevisions(newest: stored.alarmRevision, before: old) }       // the card before is still on screen
             try write(stored)
             return stored.snapshot
         }
@@ -958,12 +968,13 @@ public struct HaStateStore: Sendable {
             var stored = try read()
             guard stored.scope == expectedScope, var operation = stored.alarmOperation,
                   operation.id == operationID, operation.pending else { return nil }
-            if operation.stepAction != nil { stored.lockEndedAt = now }
+            let isDoorStep = operation.stepAction != nil
+            if isDoorStep { stored.lockEndedAt = now }
             if let error {
                 operation.error = error.isEmpty ? "Couldn't confirm · Refresh to check" : error
                 stored.alarmOperation = operation
             } else { stored.alarmOperation = nil }
-            stored.alarmRevision = UUID().uuidString
+            if isDoorStep { stored.renumberInDoorStep() } else { stored.alarmRevision = UUID().uuidString }
             try write(stored)
             return stored.snapshot
         }
@@ -984,15 +995,13 @@ public struct HaStateStore: Sendable {
                 operation.error = widgetHeldLine(step, outcome).forms[0]
                 stored.lockEndedAt = now
                 stored.alarmOperation = operation
-                stored.alarmRevision = UUID().uuidString
+                stored.renumberInDoorStep()
                 try write(stored)
             } else if var operation = stored.alarmOperation, operation.retrying == true, !alarmRetryActive(operation, now: now) {
                 // A Safety retry that iOS ended mid-run: the card is the lock's again (N1).
                 operation.retrying = false
                 stored.alarmOperation = operation
-                let old = stored.alarmRevision
-                stored.alarmRevision = UUID().uuidString
-                stored.disarmRevisions = DisarmRevisions(newest: stored.alarmRevision, before: old)
+                stored.renumberInDoorStep()
                 try write(stored)
             } else if var operation = stored.alarmOperation, operation.pending,
                now.timeIntervalSince(operation.startedAt) > alarmStepLimit {

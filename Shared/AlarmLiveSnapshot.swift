@@ -87,11 +87,18 @@ enum AlarmLiveSnapshot {
                 }
                 return settled
             }
-            if let lock = context.alarmOperation, lock.pending, lock.stepAction != nil,
-               now.timeIntervalSince(lock.startedAt) >= settleAfter {
-                let json = try await client.stateJson(lock.entityID)
-                return try store.settleLockStep(expectedScope: context.scope, operationID: lock.id,
-                    reading: HaStateReading(entityID: lock.entityID, json: json, checkedAt: .now), now: now)
+            if let lock = context.alarmOperation, lock.pending, lock.stepAction != nil {
+                let entityID = lock.entityID
+                guard let json = try await lockStateForRunningStep(lock, now: now, settleAfter: settleAfter,
+                                                                   read: { try await client.stateJson(entityID) }) else { return nil }
+                let settled = try store.settleLockStep(expectedScope: context.scope, operationID: lock.id,
+                    reading: HaStateReading(entityID: entityID, json: json, checkedAt: .now), now: now)
+                // Done by this reading: what the step itself would have noted.
+                if let settled, settled.alarmOperation == nil {
+                    LockConfirmSafety.cancel(lock.id)
+                    LockStepRuntime.note(lock)
+                }
+                return settled
             }
         } catch {
             // Unreachable now: the step's deadline entry and the store's expiry still end it.
