@@ -89,7 +89,7 @@ enum LockStepRuntime {
             let client = HaClient(config)
             let isRepeated = await run(store: store, scope: scope, operation: operation, client: client, config: config,
                                        isCurrent: isCurrent, clock: clock, signals: signals)
-            await lookAfterDisarm(operation, tells: !isRepeated, scope: scope, client: client, config: config, store: store)
+            await lookAfterDisarm(operation, isRepeated: isRepeated, scope: scope, client: client, config: config, store: store)
             awake.end()
         })
         StepTiming.mark("intent.return", operation.id)
@@ -198,24 +198,25 @@ enum LockStepRuntime {
     }
 
     /// After a Disarm took the card over from a Lock or Unlock that had left: one look at the door, no command (`lockAfterDisarm`), and a
-    /// card with what it says; iOS may bring that card later. For a Lock Safety alerts also tell a door that stayed open (`tells`: not
-    /// after a repeat, which tells its own end).
-    private static func lookAfterDisarm(_ operation: AlarmOperation, tells: Bool, scope: String, client: HaClient, config: HaConfig,
+    /// card with what it says; iOS may bring that card later. Safety alerts also tell a door that stayed open (`lockAfterDisarmMessage`).
+    private static func lookAfterDisarm(_ operation: AlarmOperation, isRepeated: Bool, scope: String, client: HaClient, config: HaConfig,
                                         store: HaStateStore) async {
         let entityID = operation.entityID
         do {
             let end = try await lockAfterDisarm(operation, left: { try store.snapshot().lockRetryLeft },
                 read: { HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now) },
                 keep: { _ = try store.merge([entityID: $0], expectedScope: scope, checkedAt: $0.checkedAt) },
+                notKept: { logger.error("the door's state after a Disarm wasn't stored: \($0.localizedDescription, privacy: .public)") },
                 sleep: { try await Task.sleep(for: .seconds($0)) })
             guard let end else { return }
             await notify()
-            guard tells, operation.action == LockAction.lock.rawValue, HouseFeaturesStore.safetyEnabled else { return }
+            guard let message = lockAfterDisarmMessage(end, of: operation, isRepeated: isRepeated, safetyAlerts: HouseFeaturesStore.safetyEnabled)
+            else { return }
             LockConfirmSafety.cancel(operation.id)      // decided now: only one of the two messages
-            switch end {
-            case .locked: break
-            case .notLocked: postWontLock(entityID)
-            case .unknown:
+            switch message {
+            case .nothing: break
+            case .wontLock: postWontLock(entityID)
+            case .cantConfirm:
                 HouseNotify.postImmediate(id: LockSafetyText.cantConfirmID(operation.id), title: LockSafetyText.cantConfirm(lockName(config)),
                                           body: LockSafetyText.cantConfirmBody)
             }

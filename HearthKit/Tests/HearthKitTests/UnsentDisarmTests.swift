@@ -274,6 +274,34 @@ struct UnsentDisarmTests {
         #expect(try home.tap("disarm", at: 0.1) != nil)
     }
 
+    /// With the alarm off, or not readable, none of its keys takes a tap beside the front door's command.
+    @Test("The front door's command in between, on a card without any of the alarm's keys: it starts nothing, the next one with Disarm does, and only once",
+          arguments: ["off", "unreadable"])
+    func doorCommandWithoutKeys(alarm: String) throws {
+        let home = ArmHoldHome()
+        home.set(ArmHoldHome.lock, "unlocked")
+        _ = try unsentOnTheCard(home)
+        if alarm == "off" {
+            _ = try #require(try home.store.merge([Self.panel: ArmHoldHome.reading(Self.panel, "disarmed", at: -20)], expectedScope: Self.scope,
+                                                  checkedAt: ArmHoldHome.at(-20)))
+        } else {
+            try home.draw(at: -20, unreachable: true)
+        }
+        let door = try #require(try home.tap("lock", at: -10, on: ArmHoldHome.lock))
+        try home.draw(at: -9)
+        #expect(home.card.commandPending && home.card.disarmStays == nil && home.card.actions.isEmpty && home.card.disarmDimmed != true)
+        #expect(try home.store.snapshot().disarmHold?.holds(at: ArmHoldHome.at(-8)) != true)
+        home.set(ArmHoldHome.lock, "locked")
+        home.set(Self.panel, "armed_home")
+        try home.end(door)
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
+        try home.draw(at: 4)                                    // drawn again: not anew
+        #expect(home.cards.allSatisfy { ($0.card.disarmDimmed == true) == ($0.at < ArmHoldHome.at(8)) })
+        #expect(try home.tap("disarm", at: 7.9) == nil)
+        #expect(try home.tap("disarm", at: 8) != nil)
+    }
+
     @Test("Arm stood there in between: Disarm waits 8 s from its own card")
     func armBetween() throws {
         let home = ArmHoldHome(), id = try unsentOnTheCard(home)
