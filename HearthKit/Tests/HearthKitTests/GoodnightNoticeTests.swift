@@ -11,7 +11,8 @@ struct GoodnightNoticeTests {
 
     @Test("The closing sentence", arguments: [
         (GoodnightArm.armed, true, "Goodnight completed successfully."),
-        (.noAlarm, true, "Goodnight completed successfully."),
+        (.noAlarm, true, "Goodnight finished. No alarm is chosen in Hearth, so nothing was armed."),
+        (.noAlarm, false, "The garage didn't get the Close. Look at it. No alarm is chosen in Hearth, so nothing was armed."),
         (.arming, true, "Alarm is arming."),
         (.arming, false, "The garage didn't get the Close. Look at it. Alarm is arming."),
         (.already("armed_home"), true, "The alarm is already on: Armed home."),
@@ -23,6 +24,12 @@ struct GoodnightNoticeTests {
     func closing(arm: GoodnightArm, garages: Bool, words: String) {
         let garage = GoodnightGarage(id: "cover.garage", name: "Garage", isGarage: true, end: garages ? .shut : .notSent, looks: .none)
         #expect(GoodnightResult(garages: [garage], lightsOff: true, locked: true, arm: arm).closing == words)
+    }
+
+    @Test("No alarm chosen and a step that failed: both are named")
+    func closingWithoutAlarm() {
+        #expect(GoodnightResult(garages: [], lightsOff: false, locked: true, arm: .noAlarm).closing
+            == "Goodnight completed with errors: lights. No alarm is chosen in Hearth, so nothing was armed.")
     }
 
     @Test("An exit delay longer than the three looks: arming, learned as done, no notice")

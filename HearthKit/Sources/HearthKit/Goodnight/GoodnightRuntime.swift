@@ -37,7 +37,8 @@ public struct GoodnightResult: Sendable, Equatable {
         if !locked, !lockStopped { errors.append("lock") }
         var alarm: String?
         switch arm {
-        case .noAlarm, .armed, .stopped: break
+        case .armed, .stopped: break
+        case .noAlarm: alarm = "No alarm is chosen in Hearth, so nothing was armed."
         case .unsure: alarm = "Couldn't tell whether somebody disarmed, so the alarm wasn't armed."
         case .arming: alarm = "Alarm is arming."
         case .already(let state): alarm = ArmNoticeText.alreadyOn(state)
@@ -48,6 +49,7 @@ public struct GoodnightResult: Sendable, Equatable {
         let again = left.map { _ in "To run it again, start Goodnight." }
         let lines = [left, failed] + garages.map { $0.sentence(alone: garages.count == 1) } + [alarm, again]
         let said = lines.compactMap { $0 }.joined(separator: " ")
+        if arm == .noAlarm, said == alarm { return "Goodnight finished. " + said }
         return said.isEmpty ? "Goodnight completed successfully." : said
     }
 }
