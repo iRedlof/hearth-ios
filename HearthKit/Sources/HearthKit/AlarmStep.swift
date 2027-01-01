@@ -390,6 +390,8 @@ public let alarmReturnReadLimit: TimeInterval = 1
 /// The card's own Disarm ended just before `now`, so the card being made is the one at its action's return.
 func disarmEndIsNew(_ context: HaStoreSnapshot, now: Date) -> Bool {
     guard let ended = context.alarmEndedAt, abs(now.timeIntervalSince(ended)) < 3 else { return false }
+    // An end past the limit is written by a later reading or by "Check again", long after the action's return: that card waits as usual.
+    if let operation = context.alarmOperation, ended.timeIntervalSince(operation.startedAt) > alarmStepLimit { return false }
     return lastEndIsDisarm(context)
 }
 

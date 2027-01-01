@@ -245,6 +245,42 @@ struct DisarmEndTests {
         #expect(disarmEndIsNew(try failed.store.snapshot(), now: failed.date.addingTimeInterval(after)) == short)
     }
 
+    /// Nothing had ended the Disarm: Check again does it, or the store before a reading.
+    @Test("An end written past the 90 s is no action's return: that card waits for its readings as before", arguments: ["check", "store", "answer"])
+    func pastLimit(by: String) throws {
+        let home = Home("armed_home"), step = try home.begin("disarm")
+        try home.claim(step, at: 2)
+        home.seconds = by == "answer" ? 30 : 92
+        switch by {
+        case "check": try home.store.recheckDisarm(now: home.date)
+        case "store": _ = try home.store.expireAlarmOperation(now: home.date)
+        default: _ = try home.store.finishAlarmStep(expectedScope: Home.scope, operationID: step.operation.id, end: .noAnswer, now: home.date)
+        }
+        let context = try home.store.snapshot()
+        #expect(context.alarmEndedAt == home.date && context.alarmOperation?.pending == false)
+        #expect(disarmEndIsNew(context, now: home.date.addingTimeInterval(0.5)) == (by == "answer"))
+        #expect(try home.card().commandFeedback == alarmNoAnswer)
+    }
+
+    @Test("Every device is slow in that card: it waits for the doors, and they keep their keys", arguments: ["check", "store"])
+    func pastLimitDoors(by: String) async throws {
+        let house = DisarmHouse()
+        let (card, again) = try await house.slowCardPastLimit(by: by)
+        #expect(!card.doorStale && card.doorLocked == false && card.doorAction == .lock)
+        #expect(card.garage?.stale == false && card.garage?.open == true && card.garage?.action == .close)
+        #expect(card.house?.rows.map(\.old) == [false])
+        #expect(again == nil)
+    }
+
+    @Test("And for the alarm: after Check again Disarm is its key again, and a reading by itself leaves Check again without another error",
+          arguments: [("check", true), ("store", true), ("check", false), ("store", false)])
+    func pastLimitAlarm(by: String, hasDoors: Bool) async throws {
+        let house = DisarmHouse(hasDoors: hasDoors)
+        let card = try await house.slowCardPastLimit(by: by).card
+        #expect(card.error == nil && !card.stale && card.actions == [.disarm])
+        #expect(card.alarmKeyTitle(for: "disarm") == (by == "check" ? nil : AlarmKeyText.checkAgain))
+    }
+
     @Test("After an Arm's end the card reads as patiently as before", arguments: [AlarmStepHome.Fault.none, .refused])
     func notAfterArm(fault: AlarmStepHome.Fault) async throws {
         let home = Home("disarmed", fault: fault)
@@ -336,6 +372,28 @@ private final class DisarmHouse {
                 reading: HaStateReading(entityID: Self.panel, json: Self.json(Self.panel, Self.after), checkedAt: Self.at(0))))
         }
         _ = try #require(try store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: end, now: Self.at(0)))
+    }
+    /// A Disarm tapped 92 s before 0 that nothing has answered or ended; the alarm is still on. Ended at 0 by Check again ("check") or by the
+    /// store before a reading ("store"). Then the card of that reading, in a home where each device needs longer than a return's limit.
+    func slowCardPastLimit(by: String) async throws -> (card: AlarmSnapshot, again: Date?) {
+        try read(at: -600)
+        let id = try #require(try store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: store.snapshot().alarmRevision,
+            entityID: Self.panel, action: "disarm", now: Self.at(-92))?.alarmOperation?.id)
+        #expect(try store.claimLockStepDispatch(expectedScope: Self.scope, operationID: id, now: Self.at(-91)) == .claimed)
+        if by == "check" { try store.recheckDisarm(now: Self.at(0)) } else { _ = try store.expireAlarmOperation(now: Self.at(0)) }
+        let context = try store.snapshot(), now = Self.at(0.2)
+        #expect(context.alarmOperation?.pending == false && context.alarmEndedAt == Self.at(0))
+        let result = await alarmReadingsForCard(context, now: now, limit: 0.2) { id in
+            try await Task.sleep(for: .seconds(1))
+            return DisarmHouse.json(id, id == DisarmHouse.panel ? DisarmHouse.before : DisarmHouse.after)
+        }
+        _ = try #require(try store.merge(result.readings, expectedScope: Self.scope, expectedAlarmRevision: context.alarmRevision,
+                                         failures: result.errors, checkedAt: now))
+        if result.errors[Self.panel] == nil, let reading = result.readings[Self.panel] {
+            _ = try store.settleAlarmStep(expectedScope: Self.scope, operationID: id, reading: reading, requestedAt: now, now: now)
+        }
+        let last = try store.snapshot()
+        return (alarmStoredSnapshot(last, now: now), alarmProgressTimeline(last, now: now).reloadAt)
     }
     /// The card made at `seconds`, as the provider makes it, and when it asks to be read again. `silent` never answer;
     /// `signedOut`: the alarm answers with that error.

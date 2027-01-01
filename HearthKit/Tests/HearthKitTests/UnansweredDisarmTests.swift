@@ -57,6 +57,20 @@ struct UnansweredDisarmTests {
         #expect(try tap(home, on: card, at: 107) == nil)
     }
 
+    @Test("Tapped again while it still checks: nothing is sent, and the one good reading brings the key back once", arguments: [30.0, 91.5])
+    func checkedTwice(first: TimeInterval) throws {
+        let home = Home("armed_away"), step = try home.begin("disarm"), id = step.operation.id
+        try home.claim(step, at: 2)
+        if first == 30 { _ = try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: .noAnswer, now: ArmHoldHome.at(30)) }
+        for seconds in [first + 0.1, first + 3, first + 8] { try home.store.recheckDisarm(now: ArmHoldHome.at(seconds)) }
+        home.seconds = first + 9
+        #expect(try checksAgain(home) && home.record()?.id == id && home.sends.isEmpty)
+        #expect(try settle(home, id, "armed_away", asked: first + 9))
+        #expect(try home.record() == nil && home.card().actions == [.disarm] && home.sends.isEmpty)
+        try home.store.recheckDisarm(now: ArmHoldHome.at(first + 9.5))         // a tap on the old picture, after it
+        #expect(try home.record() == nil && home.sends.isEmpty)
+    }
+
     @Test("Without the check no reading brings it back, however often the card reads", arguments: on)
     func nobodyChecked(state: String) throws {
         let (home, id) = try unanswered()
