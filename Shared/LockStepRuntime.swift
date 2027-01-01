@@ -26,19 +26,27 @@ struct LockCheckAgainIntent: AppIntent {
     }
 }
 
-/// The front door's Lock / Unlock from the Alarm card (roadmap "Lock failure copy"). As the garage
-/// (`DoorActionRuntime`), the intent returns once Home Assistant has the command, so its free
-/// completion reload draws "Locking…" with the ring at once; the step's own wait runs on in this
+/// The front door's Lock / Unlock from the Alarm card (roadmap "Lock failure copy"). As a Disarm, the key's action stays until the
+/// step's end is written, at most `lockEndWait` after its request left: the card at its return, the one iOS draws for sure, says
+/// "Locked" or what went wrong. Without an end by then it says "Locking…" with the ring; the step's own wait runs on in this
 /// process to HA's answer and settles it with one reload. Unlock reaches here only through
 /// `AlarmGatedIntent` (device authentication), its Try again included.
 enum LockStepRuntime {
     static let kind = "com.rohit.hearth.alarm"
     private static let logger = Logger(subsystem: "com.rohit.hearth", category: "LockStep")
 
-    private static func record(_ write: () throws -> HaStoreSnapshot?) {
-        do { _ = try write() } catch {
+    /// Whether it was written: not if the step had ended already.
+    @discardableResult private static func record(_ write: () throws -> HaStoreSnapshot?) -> Bool {
+        do { return try write() != nil } catch {
             logger.error("lock step store write failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
+    }
+
+    /// Routines' learning hook: a Lock or Unlock that did what it should, once, by whoever wrote its end.
+    static func note(_ operation: AlarmOperation) {
+        ActionHistoryStore.record(ActionHistoryRecord(timestamp: .now, entityIDs: [operation.entityID],
+                                                      sourceKey: "alarm.\(operation.action)"), now: .now)
     }
 
     private static func notify() async {
@@ -56,17 +64,20 @@ enum LockStepRuntime {
               LockAction(rawValue: action) != nil else { return }
         _ = try store.expireAlarmOperation()
         let awake = CpProcessAwake(reason: "Lock command")
-        // Write the pending step, hand the step (its live read, its one call, its wait) to its
-        // own task, return. A lock's call blocks until the lock has acted, so it must never sit
-        // between the tap and the ring. A second tap while the first runs is refused (one send).
-        let begun = try widgetStepPerform(begin: { () throws -> (HaStoreSnapshot, AlarmOperation, HaConfig)? in
-            guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                    entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
-                  let operation = started.alarmOperation else { return nil }
-            StepTiming.mark("pending.written", operation.id)
-            return (started, operation, config)
-        }, step: { begun in
-            let (started, operation, config) = begun
+        // Write the pending step, then hand the step (its live read, its one call, its wait) to its own task. A lock's call blocks
+        // until the lock has acted, so the action's stay has its own limit. A second tap while the first runs is refused (one send).
+        guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
+                entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
+              let operation = started.alarmOperation else {
+            awake.end()
+            if action == LockAction.unlock.rawValue, HaConfigStore.context()?.lockHold?.holds(at: .now) == true {
+                StepTiming.mark("key.double-tap", action)   // held, nothing sent
+            }
+            return
+        }
+        StepTiming.mark("pending.written", operation.id)
+        await MainActor.run { RefreshSignal.shared.bump() }     // the app's own card; the widget is drawn when this returns
+        await alarmStepPerform(endWait: lockEndWait, handedOff: { task in awake.onExpiry { task.cancel() } }, step: { signals in
             let isCurrent: @Sendable () -> Bool = {
                 guard let current = HaConfigStore.context(), current.scope == scope,
                       current.alarmRevision == started.alarmRevision, haSameConnection(current.config, config),
@@ -76,21 +87,15 @@ enum LockStepRuntime {
                 return true
             }
             await run(store: store, scope: scope, operation: operation, client: HaClient(config), config: config,
-                      isCurrent: isCurrent, clock: clock)
+                      isCurrent: isCurrent, clock: clock, signals: signals)
             awake.end()
-        }, handedOff: { task in awake.onExpiry { task.cancel() } })
-        guard let begun else {
-            awake.end()
-            if action == LockAction.unlock.rawValue, HaConfigStore.context()?.lockHold?.holds(at: .now) == true {
-                StepTiming.mark("key.double-tap", action)   // held, nothing sent
-            }
-            return
-        }
-        StepTiming.mark("intent.return", begun.1.id)
+        })
+        StepTiming.mark("intent.return", operation.id)
     }
 
     private static func run(store: HaStateStore, scope: String, operation: AlarmOperation, client: HaClient,
-                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: WidgetDispatchClock) async {
+                            config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: WidgetDispatchClock,
+                            signals: AlarmStepSignals) async {
         let id = operation.id, entityID = operation.entityID
         let seen = StepStateSeen()
         let result: LockStepResult
@@ -118,7 +123,11 @@ enum LockStepRuntime {
                     StepTiming.mark("ha.call", id)
                     do {
                         try await client.callService(domain: command.domain, service: command.service,
-                            entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) })
+                            entityId: command.entityID, isAuthorized: {
+                                guard isCurrent(), clock.inTime(id: id) else { return false }
+                                signals.handedOver()
+                                return true
+                            })
                     } catch where clock.expiredAtBoundary {
                         throw WidgetNotSent()   // stopped at its dispatch boundary: "Lock wasn't sent" (N3)
                     }
@@ -152,6 +161,7 @@ enum LockStepRuntime {
             } else {
                 record { try store.finishAlarmOperation(expectedScope: scope, operationID: id, error: friendlyError(error)) }
             }
+            signals.ended()
             await notify()
             return
         }
@@ -159,11 +169,12 @@ enum LockStepRuntime {
         switch result {
         case .confirmed:
             LockConfirmSafety.cancel(id)
-            record { try store.finishLockStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
-            ActionHistoryStore.record(ActionHistoryRecord(timestamp: .now, entityIDs: [entityID],
-                                                          sourceKey: "alarm.\(operation.action)"), now: .now)
+            let isWritten = record { try store.finishLockStep(expectedScope: scope, operationID: id, outcome: nil, heldSince: nil) }
+            signals.ended()
+            if isWritten { note(operation) }        // the card's own reading has noted an end that it wrote
         case .held(let outcome, let baseline, let uncertain):
             record { try store.finishLockStep(expectedScope: scope, operationID: id, outcome: outcome, heldSince: baseline) }
+            signals.ended()
             // The card shows its held line first; Safety alerts' retry (Lock only, never after a
             // send of unknown delivery) comes after it.
             await notify()
@@ -179,6 +190,7 @@ enum LockStepRuntime {
             record { try store.finishAlarmOperation(expectedScope: scope, operationID: id,
                                                     error: "Action no longer available · Refresh to check") }
         }
+        signals.ended()
         await notify()
     }
 

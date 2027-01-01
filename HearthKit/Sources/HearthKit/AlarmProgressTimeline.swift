@@ -23,7 +23,7 @@ func widgetStepReloadAt(_ progress: WidgetProgress, now: Date) -> Date {
     return now < expected ? expected : progress.deadline.addingTimeInterval(widgetStepExpiryGrace + 1)
 }
 
-/// A door's step: its card is drawn once more shortly after its start, and the front door's four times after the step's end.
+/// A door's step: its card is drawn once more shortly after its start, and the front door's again after the step's end (`lockEndRedraws`).
 /// They are entries of the timeline handed over anyway: no command, no reading and no reload of their own.
 /// The first leaves iOS time to have the card itself: one already past would draw nothing.
 let doorStepRunningRedraw: TimeInterval = 0.75
@@ -33,7 +33,7 @@ let doorStepRedraws: [TimeInterval] = [0.75, 1, 2, 4]
 private func doorStepEndRedraws(_ context: HaStoreSnapshot, now: Date) -> [Date] {
     guard context.alarmOperation?.pending != true, let ended = context.lockEndedAt,
           ended.timeIntervalSince(now) <= 60 else { return [] }
-    return doorStepRedraws.map(ended.addingTimeInterval)
+    return lockEndRedraws.map(ended.addingTimeInterval)
 }
 
 /// The same times after Check again on the garage: that step is over, so the answer's card would come only once. None while the
@@ -64,6 +64,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
             let progress = WidgetProgress(action: step, startedAt: lock.startedAt, name: "")
             dates += progress.redrawDates(now: now)
             dates.append(lock.startedAt.addingTimeInterval(doorStepRunningRedraw))
+            if let sent = lock.dispatchedAt { dates += lockWaitRedraws.map(sent.addingTimeInterval) }
             let lockReload = widgetStepReloadAt(progress, now: now)
             reload = min(reload ?? lockReload, lockReload)
         } else if lock.unlockRetryOpen(now: now), let ended = lock.endedAt {
@@ -79,6 +80,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
         if context.alarmOperation?.pending != true { reload = min(reload ?? left.doorUntil, left.doorUntil) }
     }
     dates += doorStepEndRedraws(context, now: now)
+    if let again = lockReadsAgainAt(context, now: now) { reload = min(reload ?? again, again) }
     dates += garageCheckAgainRedraws(context, now: now)
     if let read = armNoticeReadAt(context.armNotices, now: now) { reload = min(reload ?? read, read) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()

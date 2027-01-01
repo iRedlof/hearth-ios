@@ -76,7 +76,7 @@ public struct HaStoreSnapshot: Sendable {
     public let armNotices: [ArmNotice]
     /// When the last Arm or Disarm ended, however it ended: its card is drawn again for two minutes (`addingAlarmStep`).
     public let alarmEndedAt: Date?
-    /// When the front door's last step ended: its card is drawn again a few times (`doorStepRedraws`). Not set by the end of a
+    /// When the front door's last step ended: its card is drawn again a few times (`lockEndRedraws`). Not set by the end of a
     /// Safety alerts' retry, nor when a command from the doors list ends a step older than 90 s.
     public let lockEndedAt: Date?
     /// Safety alerts' Lock retry that a Disarm ended.

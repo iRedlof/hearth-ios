@@ -15,7 +15,7 @@ enum AlarmActionRuntime {
                         jammedRetry: Bool = false) async throws {
         let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store else { return }
-        // The front door's Lock / Unlock is a progress step of its own (returns at the send).
+        // The front door's Lock / Unlock is a progress step of its own.
         if LockAction(rawValue: action) != nil {
             try await LockStepRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action,
                                               jammedRetry: jammedRetry)

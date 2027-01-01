@@ -452,6 +452,9 @@ public func alarmStateForRunningStep(_ operation: AlarmOperation, now: Date, set
 /// device has only `limit` to answer. What came is kept; a silent one is last known, as after any reading that failed.
 public func alarmReadingsForCard(_ context: HaStoreSnapshot, now: Date, limit: TimeInterval = alarmReturnReadLimit,
                                  request: (@Sendable (String) async throws -> String)? = nil) async -> AlarmFetchResult {
+    if !alarmEndIsNew(context, now: now), lockEndIsNew(context, now: now), let config = context.config {
+        return await alarmReadingsAfterLock(context, config: config, now: now, limit: limit, request: request)
+    }
     guard alarmEndIsNew(context, now: now), let config = context.config else {
         return await fetchAlarmReadings(context.config, previous: context.readings, now: now, request: request)
     }
@@ -470,7 +473,7 @@ public func alarmReadingsForCard(_ context: HaStoreSnapshot, now: Date, limit: T
 }
 
 /// The home's answer; after `limit` it counts as one that never came.
-private func alarmAnswer(within limit: TimeInterval, _ read: @escaping @Sendable () async throws -> String) async throws -> String {
+func alarmAnswer(within limit: TimeInterval, _ read: @escaping @Sendable () async throws -> String) async throws -> String {
     let answer = await withinTimeLimit(limit) { () async -> Result<String, any Error>? in
         do { return Result.success(try await read()) } catch { return Result.failure(error) }
     }

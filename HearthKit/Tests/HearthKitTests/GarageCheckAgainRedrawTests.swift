@@ -137,7 +137,7 @@ struct GarageCheckAgainRedrawTests {
         #expect(try timeline(door, 0.25) == AlarmProgressTimeline(redraws: dates([0.75, 3, 10, 20, 30]), reloadAt: ArmHoldHome.at(9)))
         _ = try #require(try door.store.finishLockStep(expectedScope: "fixture", operationID: lock, outcome: .noAnswer, heldSince: nil,
                                                        now: ArmHoldHome.at(30)))
-        #expect(try timeline(door, 30) == AlarmProgressTimeline(redraws: dates([30.75, 31, 32, 34]), reloadAt: nil))
+        #expect(try timeline(door, 30) == AlarmProgressTimeline(redraws: dates([30.75, 31, 32, 33, 34, 35, 36, 37, 38]), reloadAt: nil))
         _ = try #require(try door.store.recheckLockOperation(expectedScope: "fixture", operationID: lock, now: ArmHoldHome.at(40)))
         #expect(try timeline(door, 40) == AlarmProgressTimeline(redraws: [], reloadAt: nil))
 
