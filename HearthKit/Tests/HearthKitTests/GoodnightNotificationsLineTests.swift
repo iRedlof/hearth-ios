@@ -6,8 +6,9 @@ import Testing
 struct GoodnightNotificationsLineTests {
     @Test("The line stands only while Goodnight is on and notifications aren't allowed", arguments: [true, false], [true, false])
     func line(enabled: Bool, allowed: Bool) {
+        #expect(goodnightNotificationsLine(enabled: enabled, hasAlarm: false, notificationsAllowed: allowed) == nil, "without an alarm there is nothing to tell")
         let words = "Notifications are off, so Hearth can't tell you if the alarm didn't arm."
-        #expect(goodnightNotificationsLine(enabled: enabled, notificationsAllowed: allowed) == (enabled && !allowed ? words : nil))
+        #expect(goodnightNotificationsLine(enabled: enabled, hasAlarm: true, notificationsAllowed: allowed) == (enabled && !allowed ? words : nil))
     }
 
     @Test("Goodnight's page asks when it is switched on, never when it is only opened, and looks again on a return")
@@ -16,7 +17,7 @@ struct GoodnightNotificationsLineTests {
         #expect(page.components(separatedBy: "askOnce()").count == 2)
         #expect(page.contains("if newValue { Task { notificationsAllowed = await GoodnightNotificationsLine.askOnce() } }"))
         #expect(page.components(separatedBy: "GoodnightNotificationsLine.areAllowed()").count == 3)
-        #expect(page.contains("GoodnightNotificationsLine(enabled: config.enabled, notificationsAllowed: $notificationsAllowed)"))
+        #expect(page.contains("GoodnightNotificationsLine(enabled: config.enabled, hasAlarm: hasAlarm, notificationsAllowed: $notificationsAllowed)"))
     }
 
     @Test("Hearth's home page has the line once, never asks by itself, and looks again on a return")

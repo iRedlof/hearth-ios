@@ -924,7 +924,7 @@ public struct HaStateStore: Sendable {
                 stored.disarmUnanswered = nil
                 stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
                 if panelAction == .disarm { stored.disarmBegun = operation.id }
-                stored.armNotices = stored.armNotices.map { $0.overtaken(at: now) }
+                stored.armNotices = stored.armNotices.map { $0.overtaken(at: now, byDisarm: panelAction == .disarm) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
                 }

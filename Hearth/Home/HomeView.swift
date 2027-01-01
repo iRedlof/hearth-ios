@@ -82,7 +82,7 @@ struct HomeView: View {
                     }
                 }
 
-                GoodnightNotificationsLine(enabled: ha != .notSetUp && GoodnightStore.load().enabled,
+                GoodnightNotificationsLine(enabled: GoodnightStore.load().enabled, hasAlarm: config.isComplete,
                                            notificationsAllowed: $notificationsAllowed)
 
                 // Your widgets header + strip

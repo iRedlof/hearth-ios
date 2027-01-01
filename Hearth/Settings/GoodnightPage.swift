@@ -47,7 +47,7 @@ struct GoodnightPage: View {
                     }
                 }
 
-                GoodnightNotificationsLine(enabled: config.enabled, notificationsAllowed: $notificationsAllowed)
+                GoodnightNotificationsLine(enabled: config.enabled, hasAlarm: hasAlarm, notificationsAllowed: $notificationsAllowed)
 
                 // The last run left the house unarmed
                 if let note = lastRun?.note(now: Date(), time: { HearthTimeFormatter.shortTime($0) }) {

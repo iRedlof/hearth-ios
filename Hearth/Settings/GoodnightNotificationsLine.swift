@@ -7,10 +7,11 @@ import UserNotifications
 @MainActor
 struct GoodnightNotificationsLine: View {
     let enabled: Bool
+    let hasAlarm: Bool
     @Binding var notificationsAllowed: Bool
 
     var body: some View {
-        if let line = goodnightNotificationsLine(enabled: enabled, notificationsAllowed: notificationsAllowed) {
+        if let line = goodnightNotificationsLine(enabled: enabled, hasAlarm: hasAlarm, notificationsAllowed: notificationsAllowed) {
             Button {
                 Task { notificationsAllowed = await Self.turnOn() }
             } label: {
