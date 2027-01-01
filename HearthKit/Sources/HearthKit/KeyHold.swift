@@ -13,11 +13,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// word and whatever stood there before: from its first hand-over on. One only planned waits from its time on, and
     /// again from that hand-over. A tap in that time doesn't make it longer.
     static let retryHolds: TimeInterval = 5
-    /// How long Disarm waits in the place of "Check again", counted the same way. Never in the entry delay or while the alarm is
-    /// triggered (`HaStoreSnapshot.disarmRests`).
-    static let disarmHolds = retryHolds
-    /// And where this phone's own Arm was tapped, from that Arm's end on: iOS may draw the card with Disarm a few seconds after it.
-    static let disarmHoldsAfterArm: TimeInterval = 8
+    /// How long Disarm waits in the place of "Check again", or where this phone's own Arm was tapped, counted the same way.
+    /// Never in the entry delay or while the alarm is triggered (`HaStoreSnapshot.disarmRests`).
+    static let disarmHolds: TimeInterval = 8
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let redraws: [TimeInterval] = [2, 10, 30, 60, 120]
 
@@ -30,8 +28,6 @@ public struct KeyHold: Codable, Sendable, Equatable {
     private(set) var until: Date?
     /// The failed command after which the key was handed over and waits or has waited: drawn again it doesn't wait anew.
     private(set) var retried: String?
-    /// The old key was this phone's own Arm: Disarm in its place waits longer (`disarmHoldsAfterArm`).
-    private(set) var afterArm: Bool?
 
     /// Before it began (the clock was set back) it never blocks.
     public func holds(at date: Date) -> Bool {
@@ -73,18 +69,17 @@ public struct KeyHold: Codable, Sendable, Equatable {
             }
             if date <= now { next.retried = retry }
         } else if new, oldStood || oldPlanned != nil {
-            let shown = max(date, now), lasts = afterArm == true ? max(holds, Self.disarmHoldsAfterArm) : holds
-            next = KeyHold(oldStood: false, from: lasts < Self.holdsAfterTap ? shown : now, until: shown.addingTimeInterval(lasts),
-                           retried: retry, afterArm: shown > now ? afterArm : nil)      // only planned: it may still be replaced
+            let shown = max(date, now)
+            next = KeyHold(oldStood: false, from: holds < Self.holdsAfterTap ? shown : now, until: shown.addingTimeInterval(holds),
+                           retried: retry)
         }
         return next
     }
 
-    /// The old key was tapped, so it was there, also on a card drawn before this was kept. `isArm`: and it was an Arm.
-    func oldTapped(isArm: Bool = false) -> KeyHold {
+    /// The old key was tapped, so it was there, also on a card drawn before this was kept.
+    func oldTapped() -> KeyHold {
         var next = self
         next.oldStood = true
-        next.afterArm = isArm ? true : nil
         next.oldPlanned = nil
         return next
     }
@@ -93,16 +88,15 @@ public struct KeyHold: Codable, Sendable, Equatable {
     func forgettingOld() -> KeyHold {
         var next = self
         next.oldStood = false
-        next.afterArm = nil
         next.oldPlanned = nil
         return next
     }
 
     /// Disarm's wait from `now` on, before a card with it is handed over.
-    func resting(from now: Date, for seconds: TimeInterval = KeyHold.disarmHolds) -> KeyHold {
+    func resting(from now: Date) -> KeyHold {
         var next = self
         next.from = now
-        next.until = now.addingTimeInterval(seconds)
+        next.until = now.addingTimeInterval(Self.disarmHolds)
         return next
     }
 

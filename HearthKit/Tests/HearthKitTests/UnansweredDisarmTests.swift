@@ -51,10 +51,10 @@ struct UnansweredDisarmTests {
         #expect(card.actions == [.disarm] && card.alarmKeyTitle(for: "disarm") == nil && card.commandFeedback == nil && card.commandError == nil)
         #expect(try home.record() == nil && home.sends.isEmpty)
         let urgent = ["pending", "triggered"].contains(state)           // there it doesn't rest
-        for seconds in [101, 105.9] where !urgent { #expect(try tap(home, on: card, at: seconds) == nil) }
-        let sent = try #require(try tap(home, on: card, at: urgent ? 101.1 : 106))
+        for seconds in [101, 106, 108.9] where !urgent { #expect(try tap(home, on: card, at: seconds) == nil) }
+        let sent = try #require(try tap(home, on: card, at: urgent ? 101.1 : 109))
         #expect(sent.action == "disarm" && sent.id != id && sent.pending && sent.dispatchedAt == nil)
-        #expect(try tap(home, on: card, at: 107) == nil)
+        #expect(try tap(home, on: card, at: 110) == nil)
     }
 
     @Test("Tapped again while it still checks: nothing is sent, and the one good reading brings the key back once", arguments: [30.0, 91.5])
@@ -150,8 +150,8 @@ struct UnansweredDisarmTests {
         let card = try home.card()
         #expect(card.actions == [.disarm] && card.alarmKeyTitle(for: "disarm") == nil && card.commandFeedback == nil)
         #expect(try home.record() == nil && home.sends.isEmpty)
-        if state == "armed_away" { #expect(try tap(home, on: card, at: 304.9) == nil) }
-        let next = try #require(try tap(home, on: card, at: state == "armed_away" ? 305 : 300.1))
+        if state == "armed_away" { #expect(try tap(home, on: card, at: 307.9) == nil) }
+        let next = try #require(try tap(home, on: card, at: state == "armed_away" ? 308 : 300.1))
         #expect(next.action == "disarm" && next.pending && next.id != id)
     }
 

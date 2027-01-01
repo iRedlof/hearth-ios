@@ -402,7 +402,7 @@ extension HaCommandState {
     /// the entry delay or while it goes off (`disarmRests`).
     fileprivate mutating func restDisarm(after operation: AlarmOperation, at now: Date) {
         guard AlarmAction(rawValue: operation.action)?.isArm == true else { return }
-        disarmHold = (disarmHold ?? KeyHold()).resting(from: now, for: KeyHold.disarmHoldsAfterArm)
+        disarmHold = (disarmHold ?? KeyHold()).resting(from: now)
     }
 }
 

@@ -128,7 +128,7 @@ struct AlarmWasArmingTests {
         #expect(!Self.cards(context, at: 101).contains { $0.card.stateWord == "Was arming" })
     }
 
-    @Test("Within the 5 s after Check again answered, Disarm stays dimmed until their end")
+    @Test("Within the 8 s after Check again answered, Disarm stays dimmed until their end")
     func disarmWaits() throws {
         let home = Home("armed_home"), step = try home.begin("disarm"), id = step.operation.id
         #expect(try home.store.finishAlarmStep(expectedScope: Home.scope, operationID: id, end: .notSent, now: home.date) != nil)
@@ -139,7 +139,7 @@ struct AlarmWasArmingTests {
         let context = try home.store.snapshot(), first = Self.card(context, at: 167)
         let holds = try home.store.noteAlarmKeys(alarmWidgetCards(first, context, now: Self.at(167)), now: Self.at(167))
         let cards = alarmWidgetCards(first, context, holds: holds, now: Self.at(167))
-        let was = try #require(cards.first { $0.at == Self.at(170) }), free = try #require(cards.first { $0.at == Self.at(172) })
+        let was = try #require(cards.first { $0.at == Self.at(170) }), free = try #require(cards.first { $0.at == Self.at(175) })
         #expect(was.card.stateWord == "Was arming" && was.card.actions == [.disarm] && was.card.disarmDimmed == true)
         #expect(free.card.stateWord == "Was arming" && free.card.actions == [.disarm] && free.card.disarmDimmed != true)
     }

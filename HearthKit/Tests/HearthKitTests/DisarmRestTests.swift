@@ -2,13 +2,12 @@ import Foundation
 import Testing
 @testable import HearthKit
 
-/// Disarm in the place of "Check again" rests 5 s from the hand-over, 8 s if this phone's own Arm was tapped there before: a second
-/// tap in the same place sends nothing. In the entry
+/// Disarm in the place of "Check again" rests 8 s from the hand-over: a second tap in the same place sends nothing. In the entry
 /// delay and while the alarm is triggered it is live at once.
 /// Times are seconds since the card with Disarm was handed over, unless a test says otherwise.
-@Suite("Disarm in the place of Check again waits 5 s, but never in the entry delay or while the alarm is triggered")
+@Suite("Disarm in the place of Check again waits 8 s, but never in the entry delay or while the alarm is triggered")
 struct DisarmRestTests {
-    private static let panel = ArmHoldHome.panel, scope = "fixture", rest: TimeInterval = 5
+    private static let panel = ArmHoldHome.panel, scope = "fixture", rest: TimeInterval = 8
     private static func at(_ seconds: TimeInterval) -> Date { ArmHoldHome.at(seconds) }
 
     /// Armed; the last card a minute ago couldn't read the home and shows "Check again" alone.
@@ -42,11 +41,11 @@ struct DisarmRestTests {
                                               expectedScope: Self.scope, checkedAt: Self.at(seconds)))
     }
 
-    private func rests(_ home: ArmHoldHome, from start: TimeInterval = 0, for rest: TimeInterval = DisarmRestTests.rest) throws {
+    private func rests(_ home: ArmHoldHome, from start: TimeInterval = 0) throws {
         #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
         #expect(try home.tap("disarm", at: start + 0.4) == nil)
-        #expect(try home.tap("disarm", at: start + rest - 0.1) == nil)
-        #expect(try home.tap("disarm", at: start + rest) != nil)
+        #expect(try home.tap("disarm", at: start + Self.rest - 0.1) == nil)
+        #expect(try home.tap("disarm", at: start + Self.rest) != nil)
     }
 
     // MARK: Every Check again in Disarm's place
@@ -69,11 +68,11 @@ struct DisarmRestTests {
         }
         try home.draw(at: 0)
         #expect(home.card.alarmKeyTitle(for: "disarm") == nil)
-        try rests(home, for: 8)
+        try rests(home)
     }
 
     /// The front door's command takes the record's place; the card then has the alarm's keys again.
-    @Test("After a Disarm that had no answer: a real Disarm goes out once the 5 s are over, also within the minute after the first")
+    @Test("After a Disarm that had no answer: a real Disarm goes out once the 8 s are over, also within the minute after the first")
     func afterUnansweredDisarm() throws {
         let home = ArmHoldHome()
         home.set(Self.panel, "armed_home"); home.set(ArmHoldHome.lock, "unlocked")
@@ -158,13 +157,13 @@ struct DisarmRestTests {
         home.set(Self.panel, "armed_away")
         try home.draw(at: 3)
         #expect(home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 4.9) == nil)
-        try home.draw(at: 5)
+        #expect(try home.tap("disarm", at: 7.9) == nil)
+        try home.draw(at: 8)
         #expect(home.card.disarmDimmed != true)
-        #expect(try home.tap("disarm", at: 5.1) != nil)
+        #expect(try home.tap("disarm", at: 8.1) != nil)
     }
 
-    @Test("It is dimmed until the 5 s are over and then bright by an entry of the same timeline; taps in between change nothing")
+    @Test("It is dimmed until the 8 s are over and then bright by an entry of the same timeline; taps in between change nothing")
     func brightByItself() throws {
         let home = try unread()
         try home.draw(at: 0)
@@ -172,14 +171,14 @@ struct DisarmRestTests {
         #expect(home.cards.contains { $0.at == end })
         for (at, card) in home.cards { #expect((card.disarmDimmed == true) == (at < end)) }
         let before = try home.store.snapshot()
-        for seconds in [0, 1, 2.5, 4.9] { #expect(try home.tap("disarm", at: seconds) == nil) }
+        for seconds in [0, 1, 2.5, 5, 7.9] { #expect(try home.tap("disarm", at: seconds) == nil) }
         let after = try home.store.snapshot()
         #expect(after.disarmHold == before.disarmHold && after.armHold == before.armHold && after.alarmOperation == nil
                 && after.alarmRevision == before.alarmRevision)
         #expect(try home.tap("disarm", at: Self.rest) != nil)
     }
 
-    @Test("Another card that couldn't be read begins it again, and it is never longer than 5 s from the last hand-over")
+    @Test("Another card that couldn't be read begins it again, and it is never longer than 8 s from the last hand-over")
     func again() throws {
         let home = try unread()
         try home.draw(at: -3)
@@ -188,7 +187,7 @@ struct DisarmRestTests {
         try rests(home)
     }
 
-    @Test("Disarm that is only planned, behind the front door's running command, waits from its hand-over, 5 s")
+    @Test("Disarm that is only planned, behind the front door's running command, waits from its hand-over, 8 s")
     func behindDoorCommand() throws {
         let home = ArmHoldHome()
         home.set(Self.panel, "armed_home"); home.set(ArmHoldHome.lock, "unlocked")
