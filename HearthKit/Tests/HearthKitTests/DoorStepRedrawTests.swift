@@ -274,9 +274,9 @@ struct DoorStepRedrawTests {
                                                               reloadAt: ArmHoldHome.at(6)))
     }
 
-    /// The panel is arming since -82 with an exit delay of 60 s, read at -22: "Was arming" is due at 8. An Unlock runs from 0 to 5.
+    /// The panel is arming since -82 with an exit delay of 60 s, read at -21.5: "Was arming" is due 30 s after that, at 8.5, a time of its own. An Unlock runs from 0 to 5.
     /// `failed`: the panel's next reading fails. A good one would put "Was arming" off to 30 s after it.
-    @Test("Was arming falls on the door's card 3 s after an Unlock's end: exactly the door's cards, each once",
+    @Test("Was arming falls between the door's cards at 3 and 4 s after an Unlock's end: exactly those and it, each once",
           arguments: [false, true])
     func wasArmingBetween(failed: Bool) throws {
         let home = ArmHoldHome(), store = home.store, changed = ArmHoldHome.at(-82).ISO8601Format(), panel = ArmHoldHome.panel
@@ -284,9 +284,9 @@ struct DoorStepRedrawTests {
         try home.draw(at: -23)
         let arming = HaStateReading(entityID: panel, json: """
             {"entity_id":"\(panel)","state":"arming","last_changed":"\(changed)","attributes":{"supported_features":7,"exit_delay":60}}
-            """, checkedAt: ArmHoldHome.at(-22))
-        _ = try #require(try store.merge([panel: arming], expectedScope: "fixture", checkedAt: ArmHoldHome.at(-22)))
-        #expect(try store.snapshot().alarmWasArmingAt == ArmHoldHome.at(8))
+            """, checkedAt: ArmHoldHome.at(-21.5))
+        _ = try #require(try store.merge([panel: arming], expectedScope: "fixture", checkedAt: ArmHoldHome.at(-21.5)))
+        #expect(try store.snapshot().alarmWasArmingAt == ArmHoldHome.at(8.5))
 
         let step = try #require(try home.tap("unlock", at: 0, on: Self.id))
         #expect(try store.claimLockStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.125)) == .claimed)
@@ -301,11 +301,12 @@ struct DoorStepRedrawTests {
         }
 
         let context = try home.store.snapshot(), now = ArmHoldHome.at(5)     // `home`: its folder must stay until here
-        #expect(alarmProgressTimeline(context, now: now) == AlarmProgressTimeline(redraws: dates(after(5)), reloadAt: ArmHoldHome.at(65)))
+        let planned = (after(5) + [8.5]).sorted()
+        #expect(alarmProgressTimeline(context, now: now) == AlarmProgressTimeline(redraws: dates(planned), reloadAt: ArmHoldHome.at(65)))
         let cards = alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now)
-        #expect(cards.map(\.at) == dates([5] + after(5)))
+        #expect(cards.map(\.at) == dates([5] + planned))
         for (at, card) in cards {
-            #expect(card.stateWord == (at < ArmHoldHome.at(8) ? "Arming…" : "Was arming"), "at \(at)")
+            #expect(card.stateWord == (at < ArmHoldHome.at(8.5) ? "Arming…" : "Was arming"), "at \(at)")
             #expect(card.actions == (failed ? [] : [.disarm]))
             #expect(finished(card, "unlock") && card.doorState == "Unlocked")
         }

@@ -46,13 +46,16 @@ struct WidgetFormsFitTests {
         }
     }
 
-    /// From 10 s: with the number, the longest one; a lock's last words.
-    private static func numbered(_ action: WidgetProgressAction) -> [String] {
-        widgetProgressForms(WidgetProgress(action: action, startedAt: tap, name: "Front Door"), now: tap.addingTimeInterval(59)).map { $0.words }
+    /// From 10 s: with the number, the garage's at its last one. A lock's stands from 10 to 20 s.
+    private static let numbered: [(action: WidgetProgressAction, age: TimeInterval, number: String)] =
+        [(.garageOpen, 59, "50"), (.garageClose, 59, "50"),
+         (.lock, 12, "10"), (.lock, 19, "10"), (.unlock, 12, "10"), (.unlock, 19, "10")]
+    private static func forms(_ action: WidgetProgressAction, at age: TimeInterval) -> [String] {
+        widgetProgressForms(WidgetProgress(action: action, startedAt: tap, name: "Front Door"), now: tap.addingTimeInterval(age)).map { $0.words }
     }
 
     /// The row's sizes as the card really gets them: on a small iPhone its text and keys shrink with the row's height.
-    @Test("The garage's line fits with its number beside its key, on every iPhone, at both text sizes", arguments: textScales)
+    @Test("The garage's line, and a lock's, fits with its number beside the garage's key, on every iPhone, at both text sizes", arguments: textScales)
     func numberFitsTheRow(scale: CGFloat) {
         for screen in [320.0, 375, 390, 402, 414, 430, 440] {
             let card = homeScreenWidgetSize(screenWidth: screen)
@@ -71,11 +74,11 @@ struct WidgetFormsFitTests {
                 let text = Double(Self.width(word, size: CGFloat(layout.buttonTextSize), weight: 0.23))
                 let key = max(layout.buttonMinimumWidth, text + ring + 2 * AlarmDoorRowsMetrics.buttonHorizontalPadding)
                 let room = CGFloat(inside - key)
-                for action in [WidgetProgressAction.garageOpen, .garageClose] {
-                    let fitted = widgetFirstFitting(widgetFormCandidates(Self.numbered(action), wrapLines: 1, scales: scales), width: room) {
+                for (action, age, number) in Self.numbered {
+                    let fitted = widgetFirstFitting(widgetFormCandidates(Self.forms(action, at: age), wrapLines: 1, scales: scales), width: room) {
                         Self.width($0, size: CGFloat(layout.statusSize * $1), weight: 0.3)
                     }
-                    #expect(fitted?.lines.first?.hasSuffix("… 50\u{00A0}s+") == true, "\(word) on \(screen) pt, text \(scale)")
+                    #expect(fitted?.lines.first?.hasSuffix("… \(number)\u{00A0}s+") == true, "\(word) on \(screen) pt, text \(scale)")
                 }
             }
         }
@@ -83,9 +86,9 @@ struct WidgetFormsFitTests {
 
     @Test("A number never stands apart from its s+, on one line or on two")
     func numberStaysWhole() {
-        for action in [WidgetProgressAction.garageOpen, .garageClose] {
-            for candidate in widgetFormCandidates(Self.numbered(action), wrapLines: 2) {
-                #expect(candidate.lines.last?.hasSuffix("0\u{00A0}s+") == true)
+        for (action, age, number) in Self.numbered {
+            for candidate in widgetFormCandidates(Self.forms(action, at: age), wrapLines: 2) {
+                #expect(candidate.lines.last?.hasSuffix("\(number)\u{00A0}s+") == true)
             }
         }
     }
@@ -133,12 +136,15 @@ struct WidgetFormsFitTests {
 
     @Test("The rail's step line: whole on one or two lines; at accessibility sizes the shortest form shrinks whole")
     func railFits() {
+        let numbered: [[String]] = Self.numbered.map { Self.forms($0.action, at: $0.age) }
+        let last: [[String]] = WidgetProgressAction.allCases.map { Self.forms($0, at: 59) }
+        let sets: [[String]] = Self.heldSets + Self.workingSets + numbered + last
         for width in Self.mediumWidths {
             let room = beaconSplit(width: width).rail - 2 * 13
             for scale in Self.textScales {
                 for dynamic in Self.dynamicType {
                     let size = 12 * scale * dynamic
-                    for forms in Self.heldSets + Self.workingSets + WidgetProgressAction.allCases.map(Self.numbered) {
+                    for forms in sets {
                         let candidates = widgetFormCandidates(forms, wrapLines: 2)
                         let measure: (String, Double) -> CGFloat = { Self.width($0, size: size * $1, weight: 0.3) }
                         if dynamic == 1 {
