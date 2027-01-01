@@ -32,9 +32,11 @@ extension ArmHoldHome {
         try store.beginAlarmOperation(expectedScope: "fixture", expectedRevision: revision ?? (try store.snapshot().alarmRevision),
             entityID: LockAction(rawValue: action) == nil ? Self.panel : Self.lock, action: action, now: Self.at(seconds))?.alarmOperation?.id
     }
-    /// The Disarm worked.
+    /// The Disarm worked: its look at the panel says so, then its end is written.
     fileprivate func disarmed(_ id: String, at seconds: TimeInterval) throws {
         set(Self.panel, "disarmed")
+        _ = try #require(try store.observeAlarmOperation(expectedScope: "fixture", operationID: id,
+                                                         reading: Self.reading(Self.panel, "disarmed", at: seconds)))
         _ = try #require(try store.finishAlarmStep(expectedScope: "fixture", operationID: id, end: .confirmed, now: Self.at(seconds)))
     }
 }

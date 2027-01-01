@@ -396,7 +396,11 @@ struct AlarmStepTests {
         }
         try see("arming", at: 6)
         try home.draw(at: 6)
-        #expect(home.card.commandPending && home.cards.last?.at == ArmHoldHome.at(91) && home.cards.last?.card.actions == [.disarm])
+        #expect(home.card.commandPending)
+        // Where Arm was tapped the planned Disarm rests too, 8 s from its own time on; the last card has it live.
+        let planned = home.cards.filter { $0.at >= ArmHoldHome.at(91) }
+        #expect(planned.map(\.at) == [91, 99].map(ArmHoldHome.at) && planned.allSatisfy { $0.card.actions == [.disarm] })
+        #expect(planned.map { $0.card.disarmDimmed == true } == [true, false])
         try see("disarmed", at: end - 1)
         _ = try #require(try home.store.finishAlarmStep(expectedScope: scope, operationID: id, end: .failed("x"), now: ArmHoldHome.at(end)))
         try home.draw(at: end)
@@ -533,7 +537,7 @@ final class AlarmStepHome: @unchecked Sendable {
     struct Step { let started: HaStoreSnapshot, operation: AlarmOperation }
 
     static let panel = "alarm_control_panel.home", scope = "fixture"
-    let tap: Date
+    private(set) var tap: Date
     let store: HaStateStore
     /// What iOS holds of an Arm's notice.
     let phone: ArmNoticePhone
@@ -607,6 +611,12 @@ final class AlarmStepHome: @unchecked Sendable {
         return ([2, 4, 7, 10, 30, 60, limit] + ofSent + (disarm ? [12] : [])).filter { $0 > now }.sorted().map { tap.addingTimeInterval($0) }
     }
     func record() throws -> AlarmOperation? { try store.snapshot().alarmOperation }
+    /// The next command is tapped so long after everything before it: time goes on between two commands.
+    func nextTap(after pause: TimeInterval) {
+        tap = date.addingTimeInterval(pause)
+        seconds = 0
+        sentAt = nil
+    }
     func card() throws -> AlarmSnapshot { alarmStoredSnapshot(try store.snapshot(), now: date) }
     func claim(_ step: Step, at seconds: TimeInterval) throws {
         let claim = try store.claimLockStepDispatch(expectedScope: Self.scope, operationID: step.operation.id, now: tap.addingTimeInterval(seconds))

@@ -125,6 +125,7 @@ struct LateArmTests {
         let home = Home("disarmed", fault: fault)
         _ = try await home.run(try home.begin("armAway"))
         #expect(try home.store.snapshot().lateArm == nil)
+        home.nextTap(after: 60)
         try await disarm(home)
         #expect(try reload(home) == home.date.addingTimeInterval(12))
         #expect(try home.store.snapshot().lateArmOldAt == nil)
