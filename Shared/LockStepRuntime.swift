@@ -86,16 +86,19 @@ enum LockStepRuntime {
                       Date().timeIntervalSince(active.startedAt) <= 90 else { return false }
                 return true
             }
-            await run(store: store, scope: scope, operation: operation, client: HaClient(config), config: config,
-                      isCurrent: isCurrent, clock: clock, signals: signals)
+            let client = HaClient(config)
+            let isRepeated = await run(store: store, scope: scope, operation: operation, client: client, config: config,
+                                       isCurrent: isCurrent, clock: clock, signals: signals)
+            if !isRepeated { await tellAfterDisarm(operation, client: client, config: config, store: store) }
             awake.end()
         })
         StepTiming.mark("intent.return", operation.id)
     }
 
+    /// Returns whether Safety alerts repeated the Lock: then that has told how it ended.
     private static func run(store: HaStateStore, scope: String, operation: AlarmOperation, client: HaClient,
                             config: HaConfig, isCurrent: @escaping @Sendable () -> Bool, clock: WidgetDispatchClock,
-                            signals: AlarmStepSignals) async {
+                            signals: AlarmStepSignals) async -> Bool {
         let id = operation.id, entityID = operation.entityID
         let seen = StepStateSeen()
         let result: LockStepResult
@@ -150,7 +153,7 @@ enum LockStepRuntime {
         } catch is CancellationError {
             // iOS took the time back: the step stays pending for its deadline entry and the next
             // reload's check to settle.
-            return
+            return false
         } catch {
             // After its one send, an error mid-wait is no answer (Check again), never a retry.
             let snapshot: HaStoreSnapshot?
@@ -163,7 +166,7 @@ enum LockStepRuntime {
             }
             signals.ended()
             await notify()
-            return
+            return false
         }
         defer { LockConfirmSafety.settle(store: store, scope: scope, name: lockName(config)) }
         switch result {
@@ -178,11 +181,10 @@ enum LockStepRuntime {
             // The card shows its held line first; Safety alerts' retry (Lock only, never after a
             // send of unknown delivery) comes after it.
             await notify()
-            if !uncertain, await safetyRetry(outcome, operation: operation, scope: scope, client: client,
-                                              config: config, store: store) {
-                await notify()   // its result, HA's honest state ("Locked" when it went through)
-            }
-            return
+            guard !uncertain, await safetyRetry(outcome, operation: operation, scope: scope, client: client,
+                                                config: config, store: store) else { return false }
+            await notify()   // its result, HA's honest state ("Locked" when it went through)
+            return true
         case .obsolete:
             record { try store.finishAlarmOperation(expectedScope: scope, operationID: id,
                                                     error: "Update interrupted · Refresh to check") }
@@ -192,6 +194,35 @@ enum LockStepRuntime {
         }
         signals.ended()
         await notify()
+        return false
+    }
+
+    /// Safety alerts, after a Disarm took the card over from a Lock that had left: one look at the door, no command (`lockAfterDisarm`).
+    private static func tellAfterDisarm(_ operation: AlarmOperation, client: HaClient, config: HaConfig, store: HaStateStore) async {
+        let entityID = operation.entityID
+        do {
+            let end = try await lockAfterDisarm(operation, enabled: HouseFeaturesStore.safetyEnabled, left: { try store.snapshot().lockRetryLeft },
+                read: { HaStateReading(entityID: entityID, json: try await client.stateJson(entityID), checkedAt: .now) },
+                sleep: { try await Task.sleep(for: .seconds($0)) })
+            guard let end else { return }
+            LockConfirmSafety.cancel(operation.id)      // decided now: only one of the two messages
+            switch end {
+            case .locked: break
+            case .notLocked: postWontLock(entityID)
+            case .unknown:
+                HouseNotify.postImmediate(id: LockSafetyText.cantConfirmID(operation.id), title: LockSafetyText.cantConfirm(lockName(config)),
+                                          body: LockSafetyText.cantConfirmBody)
+            }
+        } catch is CancellationError {
+            // iOS took the time back.
+        } catch {
+            logger.error("lock not looked at after a Disarm: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private static func postWontLock(_ entityID: String) {
+        let name = entityID.dropFirst("lock.".count).replacingOccurrences(of: "_", with: " ").capitalized
+        HouseNotify.postImmediate(id: "safety-\(entityID)-\(LockAction.lock.rawValue)", title: "\(name) won't lock", body: "Tap to check")
     }
 
     /// Safety alerts (an automation, ruling F-59): after the card's Lock step ended in a definite
@@ -269,8 +300,7 @@ enum LockStepRuntime {
             },
             onFinalFailure: {
                 guard sameDoor()?.tellsLockFailure(id) == true else { return }
-                let name = entityID.dropFirst("lock.".count).replacingOccurrences(of: "_", with: " ").capitalized
-                HouseNotify.postImmediate(id: "safety-\(entityID)-\(action)", title: "\(name) won't lock", body: "Tap to check")
+                postWontLock(entityID)
             })
         record { try store.endLockSafetyRetry(expectedScope: scope, operationID: id, locked: locked.value); return nil }
         return ran
