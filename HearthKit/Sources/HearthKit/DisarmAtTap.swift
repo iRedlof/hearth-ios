@@ -84,7 +84,9 @@ extension HaStateStore {
               after.armNotices.allSatisfy({ notice in before.armNotices.contains { $0.id == notice.id } }) else { return nil }
         return try beginAlarmOperation(expectedScope: expectedScope, expectedRevision: expectedRevision, entityID: entityID,
                                        action: action, owesNotice: owesNotice, seen: seen, now: now()).map {
-            AlarmTap(started: $0, byReading: true, look: after.alarmOperation?.id == before.alarmOperation?.id ? look : nil)
+            // In the record just written a Goodnight's notice that this Disarm settled still stands; the step clears it before it compares again.
+            let isSame = after.alarmOperation?.id == before.alarmOperation?.id && !CommandsSoFar($0).differ(from: asked)
+            return AlarmTap(started: $0, byReading: true, look: isSame ? look : nil)
         }
     }
 }

@@ -127,7 +127,11 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
     do {
         let result = try await executeAlarmAction(entityID: operation.entityID, action: operation.action, isCurrent: isCurrent,
             read: {
-                if let look = facts.takeTapLook(), try look.counts(at: instant(), store.snapshot()) { return look.reading }
+                if let look = facts.takeTapLook() {
+                    let now = instant()
+                    // A store that can't be read at this moment: the alarm is asked, as without that answer.
+                    if let known = try? store.snapshot(), look.counts(at: now, known) { return look.reading }
+                }
                 return try await read()
             },
             send: { command in

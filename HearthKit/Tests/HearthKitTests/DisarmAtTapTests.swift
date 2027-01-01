@@ -58,13 +58,15 @@ struct DisarmAtTapTests {
     }
 
     /// Runs the step this tap began, `later` after the tap's answer came. The home needs `takes` for each answer.
-    private func run(_ tap: AlarmTap, _ store: HaStateStore, at clock: Clock, takes: TimeInterval = 0.3, later: Duration = .zero) async throws -> Sent {
+    private func run(_ tap: AlarmTap, _ store: HaStateStore, at clock: Clock, takes: TimeInterval = 0.3, later: Duration = .zero,
+                     onUse: @escaping @Sendable () -> Void = {}, onRead: @escaping @Sendable () -> Void = {}) async throws -> Sent {
         let sent = Sent(), operation = try #require(tap.started.alarmOperation), start = Self.answered
         let nobody = ArmNoticeKeeper(enabled: { false }, add: { _, _, _, _ in }, remove: { _, _ in }, failed: { _ in })
         _ = try await runAlarmStep(store: store, started: tap.started, operation: operation,
             clock: WidgetDispatchClock(tap: clock.date, now: { (clock.date, start) }, start: start), notices: nobody,
-            signals: AlarmStepSignals(handedOver: {}, answered: {}), tapLook: tap.look, instant: { start + later }, looks: 1, now: { clock.date },
+            signals: AlarmStepSignals(handedOver: {}, answered: {}), tapLook: tap.look, instant: { onUse(); return start + later }, looks: 1, now: { clock.date },
             read: {
+                onRead()
                 sent.look()
                 clock.pass(takes)
                 return Self.reading(sent.at.isEmpty ? "triggered" : "disarmed", at: clock.now)
@@ -112,6 +114,29 @@ struct DisarmAtTapTests {
         }))
         let sent = try await run(begun, store, at: clock)
         #expect(begun.byReading && sent.at.count == 1 && sent.asked == 1)
+        #expect(try home.store.snapshot().alarmOperation == nil)
+    }
+
+    @Test("Goodnight's Arm leaves after this Disarm began: the alarm is asked again before the send")
+    func commandAfter() async throws {
+        let home = try resting(), store = home.store, clock = Clock(1)
+        let keeper = ArmNoticeKeeper(enabled: { true }, add: { _, _, _, _ in }, remove: { _, _ in }, failed: { _ in })
+        await keeper.goodnightBegan("run", entityID: Self.panel, action: "armNight", at: ArmHoldHome.at(-20), store: store)
+        let begun = try #require(try await tap(home, at: clock, says: "triggered"))
+        #expect(begun.look != nil)
+        keeper.goodnightSends("run", action: "armNight", at: ArmHoldHome.at(1.4), reading: nil, store: store)
+        let sent = try await run(begun, store, at: clock)
+        #expect(sent.at.count == 1 && sent.asked == 1)
+        #expect(try home.store.snapshot().alarmOperation == nil)
+    }
+
+    @Test("The store can't be read at the moment the answer would count: the alarm is asked, and the one Disarm still leaves")
+    func unreadable() async throws {
+        let home = try resting(), clock = Clock(1), begun = try #require(try await tap(home, at: clock, says: "triggered"))
+        nonisolated(unsafe) let file = home
+        @Sendable func version(_ number: Int) { do { try file.editFile { $0["version"] = number } } catch { Issue.record(error) } }
+        let sent = try await run(begun, home.store, at: clock, onUse: { version(2) }, onRead: { version(1) })
+        #expect(sent.at.count == 1 && sent.asked == 1)
         #expect(try home.store.snapshot().alarmOperation == nil)
     }
 
