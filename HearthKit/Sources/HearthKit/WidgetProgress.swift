@@ -33,6 +33,8 @@ public struct WidgetProgressTiming: Sendable, Equatable {
 public let widgetProgressWaitingAfter: TimeInterval = 3
 /// Every so often after the tap it also says how long it has waited at least.
 public let widgetProgressCountsEvery: TimeInterval = 10
+/// So long after its tap a Lock or Unlock that isn't confirmed sends people to the door, where they see it.
+public let lockUnconfirmedAfter: TimeInterval = 20
 /// A failed Unlock's Try again is offered this long after the failure (security review of Android #61).
 public let unlockRetryWindow: TimeInterval = 30
 
@@ -67,6 +69,11 @@ extension WidgetProgressAction {
 
     /// The short form's waiting word, where the full line does not fit.
     public static let shortWaitingLine = "Confirming…"
+
+    /// A Lock or Unlock from `lockUnconfirmedAfter` on, and its short form. Also true when the lock is done and the card couldn't be
+    /// drawn since.
+    public static let unconfirmedLine = "Not confirmed. Look at the door."
+    public static let shortUnconfirmedLine = "Not confirmed."
 
     /// HA refused, errored, or it settled on the wrong end.
     public var failedTitle: String {
@@ -199,17 +206,18 @@ public struct WidgetProgress: Codable, Equatable, Sendable {
     public func drawnTime(now: Date) -> Date { min(now, deadline.addingTimeInterval(-1)) }
 
     public func line(now: Date) -> WidgetProgressLine {
-        line(now: now, waiting: action.waitingLine, named: action.word(name: name))
+        line(now: now, waiting: action.waitingLine, named: action.word(name: name), unconfirmed: WidgetProgressAction.unconfirmedLine)
     }
 
     /// The same step in short words, where the full line does not fit.
     public func shortLine(now: Date) -> WidgetProgressLine {
-        line(now: now, waiting: WidgetProgressAction.shortWaitingLine, named: action.keyWord)
+        line(now: now, waiting: WidgetProgressAction.shortWaitingLine, named: action.keyWord, unconfirmed: WidgetProgressAction.shortUnconfirmedLine)
     }
 
-    private func line(now: Date, waiting: String, named: String) -> WidgetProgressLine {
+    private func line(now: Date, waiting: String, named: String, unconfirmed: String) -> WidgetProgressLine {
         let age = drawnTime(now: now).timeIntervalSince(startedAt)
         guard age >= widgetProgressWaitingAfter else { return .named(named) }
+        if [.lock, .unlock].contains(action), age >= lockUnconfirmedAfter { return .named(unconfirmed) }
         let steps = Int(age / widgetProgressCountsEvery)
         return steps > 0 ? .waitingOver(waiting, seconds: steps * Int(widgetProgressCountsEvery)) : .waiting(waiting)
     }
@@ -237,6 +245,7 @@ public func widgetProgressForms(_ progress: WidgetProgress, now: Date) -> [Widge
     var forms = [full]
     if short != full { forms.append(short) }
     if case .waitingOver = full { return forms }
+    if full == .named(WidgetProgressAction.unconfirmedLine) { return forms }
     // The first word alone, unless it is already the whole short form.
     if firstWord != short.words { forms.append(.named(firstWord)) }
     return forms

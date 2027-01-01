@@ -46,7 +46,7 @@ struct WidgetFormsFitTests {
         }
     }
 
-    /// From 10 s: with the number, the longest one.
+    /// From 10 s: with the number, the longest one; a lock's last words.
     private static func numbered(_ action: WidgetProgressAction) -> [String] {
         widgetProgressForms(WidgetProgress(action: action, startedAt: tap, name: "Front Door"), now: tap.addingTimeInterval(59)).map { $0.words }
     }
@@ -83,7 +83,7 @@ struct WidgetFormsFitTests {
 
     @Test("A number never stands apart from its s+, on one line or on two")
     func numberStaysWhole() {
-        for action in WidgetProgressAction.allCases {
+        for action in [WidgetProgressAction.garageOpen, .garageClose] {
             for candidate in widgetFormCandidates(Self.numbered(action), wrapLines: 2) {
                 #expect(candidate.lines.last?.hasSuffix("0\u{00A0}s+") == true)
             }
