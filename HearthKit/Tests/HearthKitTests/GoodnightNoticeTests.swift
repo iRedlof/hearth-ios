@@ -289,14 +289,50 @@ struct GoodnightNoticeTests {
         #expect(try home.owed.isEmpty)
     }
 
-    @Test("A Goodnight's run has seen it armed: that counts for a later one that iOS stopped")
-    func seenByAnother() async throws {
+    @Test("A Goodnight's run has seen it armed: that counts for a later one that iOS stopped, also if a card read it disarmed before", arguments: [nil, 10.0])
+    func seenByAnother(disarmedAt: TimeInterval?) async throws {
         let home = GoodnightNoticeHome()
         await home.keeper.goodnightBegan("older", entityID: ArmHoldHome.panel, action: "armNight", at: home.start, store: home.store)
         await home.begin()
         #expect(home.phone.onlyWaits)
+        if let disarmedAt { try home.keep("disarmed", at: disarmedAt) }
         await home.keeper.goodnightEnded("older", .confirmed, action: "armNight", leftAt: home.start.addingTimeInterval(20),
                                          seen: home.reading("armed_night", at: 25), store: home.store)
+        #expect(home.phone.silent)
+    }
+
+    @Test("A notice taken back comes again only in the first 30 minutes after Goodnight's start; after that it is settled in silence",
+          arguments: [(200, true), (1_799, true), (1_800, false), (28_800, false)] as [(TimeInterval, Bool)])
+    func comesBack(seconds: TimeInterval, again: Bool) async throws {
+        let home = GoodnightNoticeHome(), now = home.start.addingTimeInterval(seconds)
+        await home.begin()
+        try await home.read("armed_home", at: 60)
+        try home.keep("disarmed", at: seconds)
+        #expect(try home.store.planArmNoticesAgain(now: now).count == (again ? 1 : 0))
+        #expect(try home.store.settleArmNotices(now: now).map(\.decision) == (again ? [] : [.silent]))
+    }
+
+    @Test("Held back after a Disarm: armed again since then, nothing is told; an \"armed\" from before it doesn't count", arguments: [(70, ["Arm wasn't sent"]), (50, [])] as [(TimeInterval, [String])])
+    func armedAgain(offSeen: TimeInterval, titles: [String]) async throws {
+        let home = GoodnightNoticeHome()
+        await home.begin()
+        try home.keep("armed_home", at: 60)
+        await home.keeper.goodnightEnded("run", .heldBack, action: "armNight", leftAt: nil, offSeen: home.start.addingTimeInterval(offSeen), store: home.store)
+        #expect(home.phone.titles == titles)
+        #expect(home.phone.bodies.allSatisfy { $0 == "Tap to check" })
+        #expect(home.phone.waiting.isEmpty)
+    }
+
+    @Test("Disarm is tapped on the card during the run and the alarm is armed again at once: the run stops, and nothing is told")
+    func armedAgainAfterTheCard() async throws {
+        let home = GoodnightNoticeHome()
+        let result = await home.run { request in
+            guard request == 2 else { return }
+            try home.tap("disarm")
+            try home.keep("armed_home", at: Date.now.timeIntervalSince(home.start) + 0.5)
+        }
+        #expect(result.arm == .stopped)
+        #expect(home.house.services.isEmpty)
         #expect(home.phone.silent)
     }
 

@@ -23,6 +23,8 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
     /// The panel in its last reading; nil: none yet.
     private var panelLast: AlarmState?
     private var seen = false
+    /// When the last reading came that said off.
+    private var offAt: Date?
     /// Off, but nobody can say yet whether it was on meanwhile: the home's log is asked.
     private var doubt: Doubt?
 
@@ -56,6 +58,7 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
             let before = panelLast
             panelLast = now
             guard Self.isOff(now) else { return }
+            offAt = reading?.checkedAt
             guard let before else {
                 if now.lastChanged.map({ $0 < started.addingTimeInterval(-Self.clockMargin) }) != true { doubt = .readLate }
                 return
@@ -65,6 +68,9 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
             }
         }
     }
+
+    /// An "armed" that came later than this is a new one.
+    var offSeenAt: Date? { lock.withLock { offAt } }
 
     /// The panel in the last reading that showed it; nil: none yet.
     var panel: AlarmState? { lock.withLock { panelLast } }

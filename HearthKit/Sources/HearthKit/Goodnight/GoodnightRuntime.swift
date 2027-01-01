@@ -74,6 +74,9 @@ public enum GoodnightArm: Sendable, Equatable {
 public enum GoodnightRuntime {
     /// The alarm is armed, and a garage closed, at most this long after Goodnight started.
     static let armLimit: TimeInterval = 120
+    /// So long after its start a later reading still says something about Goodnight: "armed" ends its page's note, and "disarmed" brings back a
+    /// notice that an earlier "armed" had taken back.
+    static let followedFor: TimeInterval = 30 * 60
 
     /// Executes Goodnight automation: close garages, turn off lights, lock, arm.
     ///
@@ -184,7 +187,8 @@ public enum GoodnightRuntime {
             lastReadArmed = run.last.flatMap { AlarmState.fromJson($0.json) }?.state.hasPrefix("armed") == true
             if let notices {
                 await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,
-                                                    leftAt: run.leftAt, seen: run.lastKnown, store: notices.store)
+                                                    leftAt: run.leftAt, seen: run.lastKnown, offSeen: disarms.offSeenAt,
+                                                    store: notices.store)
             }
         } else {
             arm = .noAlarm  // No alarm configured = not applicable = success

@@ -294,6 +294,18 @@ struct GoodnightDisarmTests {
         #expect(!house.services.contains(Self.arm) && result.arm == .unsure)
     }
 
+    @Test("The watch keeps when it last read the alarm off, whoever switched it off")
+    func offSeen() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), watch = GoodnightDisarmWatch(entityID: Self.panel, store: nil, started: start)
+        func reading(_ state: String, _ seconds: TimeInterval) -> HaStateReading {
+            HaStateReading(entityID: Self.panel, json: #"{"entity_id":"\#(Self.panel)","state":"\#(state)","attributes":{}}"#, checkedAt: start.addingTimeInterval(seconds))
+        }
+        watch.began(reading("armed_home", 0))
+        #expect(watch.offSeenAt == nil)
+        for (state, seconds) in [("disarmed", 10.0), ("disarmed", 20), ("unavailable", 30), ("armed_home", 40)] { watch.saw(reading(state, seconds)) }
+        #expect(watch.offSeenAt == start.addingTimeInterval(20))
+    }
+
     // MARK: - The mark
 
     @Test("Only a Disarm that began leaves a mark: no refused one, no Arm, no Lock")

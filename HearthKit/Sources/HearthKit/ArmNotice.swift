@@ -25,6 +25,8 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     /// Goodnight's: taken back from iOS, because the alarm read armed before this Goodnight's own Arm left. It is still owed: should
     /// somebody disarm and the run then fail, that is told.
     public private(set) var withdrawn: Bool?
+    /// When the reading came that withdrew it: only a "disarmed" from after that brings it back.
+    public private(set) var armedReadAt: Date?
     /// Goodnight's: somebody disarmed then, before its Arm left. An "armed" read before that says nothing any more.
     public private(set) var disarmedAt: Date?
 
@@ -61,9 +63,10 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         next.seen = reading.flatMap { $0.checkedAt > startedAt ? alarmObservation($0, entityID: entityID)?.state : nil }
         return next
     }
-    func withdrawing() -> ArmNotice {
+    func withdrawing(armedReadAt: Date?) -> ArmNotice {
         var next = self
         next.withdrawn = true
+        next.armedReadAt = armedReadAt
         next.disarmedAt = nil
         return next
     }
@@ -74,6 +77,8 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         next.disarmedAt = disarmedAt ?? now
         return next
     }
+    /// So long after Goodnight's start a withdrawn one can still come back. Later somebody has only got up and disarmed.
+    func canComeBack(at now: Date) -> Bool { now < startedAt.addingTimeInterval(GoodnightRuntime.followedFor) }
     /// Only a reading from after this says something about it.
     var countsFrom: Date { sentAt ?? disarmedAt ?? startedAt }
     /// Goodnight's run is over. `leftAt`: when its Arm left, in case that couldn't be written then.
@@ -192,11 +197,15 @@ func armNoticeReadAt(_ notices: [ArmNotice], now: Date) -> Date? {
 
 extension HaStateStore {
     /// Decides this Arm's notice at the end of its run. Returns it to the one caller that decided it. `seen`: the alarm as the run
-    /// read it last, where the store doesn't know that.
-    public func endArmNotice(operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, now: Date = .now) throws -> ArmNotice? {
-        try decideArmNotices(with: { readings in
-            if end == .heldBack { readings = [:]; return }
+    /// read it last, where the store doesn't know that. `offSeen`: when the run last read it disarmed. An Arm that was held back is judged only by
+    /// a reading from after the Disarm, the run's or the card's.
+    public func endArmNotice(operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, offSeen: Date? = nil,
+                             now: Date = .now) throws -> ArmNotice? {
+        try decideArmNotices(with: { readings, notices in
             readings.take(seen)
+            guard end == .heldBack else { return }
+            let since = [offSeen, notices.first { $0.operationID == operationID }?.disarmedAt].compactMap { $0 }.max()
+            readings = readings.filter { reading in since.map { reading.value.checkedAt > $0 } == true }
         }) { notice, readings, _ in
             guard notice.operationID == operationID else { return nil }
             if end == .confirmed { return .silent }
@@ -211,8 +220,9 @@ extension HaStateStore {
     /// does "armed" decide at once.
     /// `seen`: the alarm as a Goodnight's run has just read it; it counts for every notice.
     public func settleArmNotices(seen: HaStateReading? = nil, now: Date = .now) throws -> [ArmNotice] {
-        try decideArmNotices(with: { $0.take(seen) }) { notice, readings, running in
+        try decideArmNotices(with: { readings, _ in readings.take(seen) }) { notice, readings, running in
             guard running != notice.operationID else { return nil }
+            if notice.withdrawn == true, !notice.canComeBack(at: now) { return .silent }
             let reading = readings[notice.entityID]
             if notice.runs(at: now) { return notice.sentAt != nil && readsArmed(notice, reading) ? .silent : nil }
             return armNoticeDecision(notice, reading: reading, now: now)
@@ -229,7 +239,7 @@ extension HaStateStore {
                     && readsArmed(notice, readings[notice.entityID])
             }.map(\.id))
             guard !ids.isEmpty else { return (false, []) }
-            state.armNotices = state.armNotices.map { ids.contains($0.id) ? $0.withdrawing() : $0 }
+            state.armNotices = state.armNotices.map { ids.contains($0.id) ? $0.withdrawing(armedReadAt: readings[$0.entityID]?.checkedAt) : $0 }
             return (true, state.armNotices.filter { ids.contains($0.id) })
         }.value
     }
@@ -238,10 +248,10 @@ extension HaStateStore {
     func planArmNoticesAgain(now: Date = .now) throws -> [ArmNotice] {
         try transactCommands { state -> (changed: Bool, value: [ArmNotice]) in
             let ids = Set(state.armNotices.filter { notice in
-                guard notice.decision == nil, notice.withdrawn == true else { return false }
+                guard notice.decision == nil, notice.withdrawn == true, notice.canComeBack(at: now) else { return false }
                 guard notice.disarmedAt == nil else { return true }
                 return state.readings[notice.entityID].map { reading in
-                    reading.checkedAt > notice.countsFrom
+                    reading.checkedAt > max(notice.countsFrom, notice.armedReadAt ?? .distantPast)
                         && ["disarmed", "disarming"].contains(alarmObservation(reading, entityID: notice.entityID)?.state)
                 } == true
             }.map(\.id))
@@ -285,13 +295,13 @@ extension HaStateStore {
         }
     }
 
-    private func decideArmNotices(with change: (inout [String: HaStateReading]) -> Void = { _ in },
+    private func decideArmNotices(with change: (inout [String: HaStateReading], [ArmNotice]) -> Void = { _, _ in },
                                   _ decide: (ArmNotice, [String: HaStateReading], _ running: String?) -> ArmNotice.Decision?)
         throws -> [ArmNotice] {
         try transactCommands { state -> (changed: Bool, value: [ArmNotice]) in
             let running = state.alarmOperation.flatMap { $0.pending ? $0.id : nil }
             var readings = state.readings
-            change(&readings)
+            change(&readings, state.armNotices)
             let decided = state.armNotices.compactMap { notice -> ArmNotice? in
                 guard notice.decision == nil, let decision = decide(notice, readings, running) else { return nil }
                 return notice.deciding(decision, reading: readings[notice.entityID])
@@ -383,16 +393,16 @@ public struct ArmNoticeKeeper: Sendable {
 
     /// `seen`: the alarm as the run read it last.
     func goodnightEnded(_ id: String, _ end: ArmNoticeEnd, action: String, leftAt: Date?, seen: HaStateReading? = nil,
-                        store: HaStateStore) async {
+                        offSeen: Date? = nil, store: HaStateStore) async {
         do { try store.changeGoodnightNotice(id) { $0.goodnightEnded(leftAt: leftAt, action: action) } } catch { failed(error); return }
-        await ended(id, end, seen: leftAt == nil ? seen : nil, store: store)
+        await ended(id, end, seen: leftAt == nil ? seen : nil, offSeen: offSeen, store: store)
         // It counts for another Goodnight's notice too.
         if let seen, AlarmState.fromJson(seen.json)?.state.hasPrefix("armed") == true { await settle(store, seen: seen) }
     }
 
     /// The Arm's run ended. One that armed may have done so while a Goodnight still goes on.
-    public func ended(_ operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, store: HaStateStore) async {
-        do { if let notice = try store.endArmNotice(operationID: operationID, end, seen: seen) { await tell(notice, store) } } catch { failed(error) }
+    public func ended(_ operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, offSeen: Date? = nil, store: HaStateStore) async {
+        do { if let notice = try store.endArmNotice(operationID: operationID, end, seen: seen, offSeen: offSeen) { await tell(notice, store) } } catch { failed(error) }
         if end == .confirmed { await settle(store) }
     }
 
