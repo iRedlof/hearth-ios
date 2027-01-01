@@ -335,7 +335,8 @@ extension HaStateStore {
                 state.alarmRevision = UUID().uuidString
             }
             guard operation.isUnsentDisarm || operation.isUnansweredDisarm else { return (false, false) }
-            operation.recheckAt = now
+            // Without an answer the first check counts, so tapping again in a slow home doesn't throw its answer away.
+            operation.recheckAt = operation.isUnansweredDisarm ? min(operation.recheckAt ?? now, now) : now
             state.alarmOperation = operation
             return (true, true)
         }
@@ -390,8 +391,10 @@ public let alarmReturnReadLimit: TimeInterval = 1
 /// The card's own Disarm ended just before `now`, so the card being made is the one at its action's return.
 func disarmEndIsNew(_ context: HaStoreSnapshot, now: Date) -> Bool {
     guard let ended = context.alarmEndedAt, abs(now.timeIntervalSince(ended)) < 3 else { return false }
-    // An end past the limit is written by a later reading or by "Check again", long after the action's return: that card waits as usual.
-    if let operation = context.alarmOperation, ended.timeIntervalSince(operation.startedAt) > alarmStepLimit { return false }
+    // Not an end past the limit, which a later reading or "Check again" writes, and not once somebody has tapped "Check again": that
+    // card comes after the action's return and waits as usual.
+    if let operation = context.alarmOperation,
+       operation.recheckAt != nil || ended.timeIntervalSince(operation.startedAt) > alarmStepLimit { return false }
     return lastEndIsDisarm(context)
 }
 

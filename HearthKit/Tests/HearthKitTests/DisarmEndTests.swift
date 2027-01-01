@@ -246,16 +246,17 @@ struct DisarmEndTests {
     }
 
     /// Nothing had ended the Disarm: Check again does it, or the store before a reading.
-    @Test("An end written past the 90 s is no action's return: that card waits for its readings as before", arguments: ["check", "store", "answer"])
+    @Test("An end written past the 90 s is no action's return: that card waits for its readings as before", arguments: ["check", "store", "answer", "early check"])
     func pastLimit(by: String) throws {
         let home = Home("armed_home"), step = try home.begin("disarm")
         try home.claim(step, at: 2)
-        home.seconds = by == "answer" ? 30 : 92
+        home.seconds = ["answer", "early check"].contains(by) ? 3 : 92
         switch by {
         case "check": try home.store.recheckDisarm(now: home.date)
         case "store": _ = try home.store.expireAlarmOperation(now: home.date)
         default: _ = try home.store.finishAlarmStep(expectedScope: Home.scope, operationID: step.operation.id, end: .noAnswer, now: home.date)
         }
+        if by == "early check" { try home.store.recheckDisarm(now: home.date.addingTimeInterval(0.3)) }        // right after "No answer"
         let context = try home.store.snapshot()
         #expect(context.alarmEndedAt == home.date && context.alarmOperation?.pending == false)
         #expect(disarmEndIsNew(context, now: home.date.addingTimeInterval(0.5)) == (by == "answer"))

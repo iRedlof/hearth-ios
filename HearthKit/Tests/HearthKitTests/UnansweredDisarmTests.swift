@@ -102,7 +102,7 @@ struct UnansweredDisarmTests {
         #expect(callers == ["WidgetRefreshIntent.swift"])
     }
 
-    @Test("A reading from before the check, a failed one, or one that says nothing certain never brings it back; the next good one does")
+    @Test("A reading from before the first check, a failed one, or one that says nothing certain never brings it back; the next good one does")
     func whichReading() throws {
         let (home, id) = try unanswered()
         try home.store.recheckDisarm(now: ArmHoldHome.at(100))
@@ -113,9 +113,28 @@ struct UnansweredDisarmTests {
         _ = try home.store.merge([:], expectedScope: Self.scope, failures: [Self.panel: "Can't reach home"], checkedAt: ArmHoldHome.at(106))
         #expect(try home.record()?.id == id)
         try home.store.recheckDisarm(now: ArmHoldHome.at(200))
-        #expect(try settle(home, id, "armed_away", asked: 199) == false)
+        #expect(try settle(home, id, "armed_away", asked: 99.9) == false)       // still from before the first one
         #expect(try checksAgain(home))
-        #expect(try settle(home, id, "armed_away", asked: 200))
+        #expect(try settle(home, id, "armed_away", asked: 199))
+    }
+
+    @Test("Tapped every few seconds in a slow home: an answer asked for after the first tap counts, one from before it doesn't; nothing is sent",
+          arguments: on)
+    func impatient(state: String) throws {
+        let (home, id) = try unanswered()
+        for seconds in [100.0, 105, 110] { try home.store.recheckDisarm(now: ArmHoldHome.at(seconds)) }
+        #expect(try settle(home, id, state, asked: 99.9) == false)
+        #expect(try checksAgain(home) && home.record()?.id == id)
+        #expect(try settle(home, id, state, asked: 100.2))
+        #expect(try home.record() == nil && home.card().actions == [.disarm] && home.sends.isEmpty)
+    }
+
+    @Test("The clock was set back since the first check: the next one counts")
+    func clockSetBack() throws {
+        let (home, id) = try unanswered()
+        try home.store.recheckDisarm(now: ArmHoldHome.at(4000))
+        try home.store.recheckDisarm(now: ArmHoldHome.at(400))
+        #expect(try settle(home, id, "armed_away", asked: 401))
     }
 
     @Test("The check's own reading fails: the check stays valid, and a later good reading brings the key back without a second tap; nothing is sent",
