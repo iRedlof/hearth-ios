@@ -8,6 +8,8 @@ public struct GoodnightResult: Sendable, Equatable {
     public let arm: GoodnightArm
     /// Not done, or not for every light, because somebody disarmed first.
     public let lightsStopped: Bool, lockStopped: Bool
+    /// The run's last look said armed, in whatever mode.
+    public var lastReadArmed = false
     /// Seen armed as asked, or there is no alarm.
     public var armed: Bool { arm == .armed || arm == .noAlarm }
 
@@ -168,6 +170,7 @@ public enum GoodnightRuntime {
 
         // Step 4: Arm
         let arm: GoodnightArm
+        var lastReadArmed = false
         if let armMode = plan.armMode {
             let run = GoodnightArmRun()
             await look()
@@ -178,6 +181,7 @@ public enum GoodnightRuntime {
                 guard let notices else { return }
                 notices.keeper.goodnightSends(runID, action: action, at: date, reading: reading, store: notices.store)
             }
+            lastReadArmed = run.last.flatMap { AlarmState.fromJson($0.json) }?.state.hasPrefix("armed") == true
             if let notices {
                 await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,
                                                     leftAt: run.leftAt, seen: run.lastKnown, store: notices.store)
@@ -191,8 +195,9 @@ public enum GoodnightRuntime {
             await commandsDone()
             garages = await garageStep.lookAgain(garages)
         }
-        let result = GoodnightResult(garages: garages, lightsOff: lights == .done, locked: locked, arm: arm,
+        var result = GoodnightResult(garages: garages, lightsOff: lights == .done, locked: locked, arm: arm,
                                      lightsStopped: lights == .stopped, lockStopped: lock == .stopped)
+        result.lastReadArmed = lastReadArmed
 
         // Record action history if all safety-critical steps succeeded (Routines learning hook)
         // This runs AFTER the outcome is decided and must NEVER delay or throw into the execution path.

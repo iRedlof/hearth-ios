@@ -380,6 +380,32 @@ struct GoodnightDisarmTests {
         #expect(GoodnightStore.lastRun(defaults: defaults) == nil)
     }
 
+    @Test("The alarm read armed, in any mode, ends the page's note only in the first 30 minutes after the start", arguments: [
+        ("armed_night", 1, true), ("armed_home", 1_799, true), ("armed_away", 1_800, false), ("armed_night", 28_800, false), ("armed_night", -1, false),
+        ("disarmed", 60, false), ("arming", 60, false)] as [(String, TimeInterval, Bool)])
+    func armedEndsTheNote(state: String, after seconds: TimeInterval, clears: Bool) throws {
+        let name = "goodnight-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func reading(_ id: String) -> HaStateReading {
+            HaStateReading(entityID: id, json: #"{"entity_id":"\#(id)","state":"\#(state)","attributes":{}}"#, checkedAt: start.addingTimeInterval(seconds))
+        }
+        for run in [GoodnightLastRun(startedAt: start), GoodnightLastRun(startedAt: start, unarmed: "Words."), GoodnightLastRun(startedAt: start, unconfirmed: true)] {
+            GoodnightStore.saveLastRun(run, defaults: defaults)
+            GoodnightStore.alarmRead(reading("alarm_control_panel.other"), entityID: Self.panel, defaults: defaults)
+            #expect(GoodnightStore.lastRun(defaults: defaults) == run, "another alarm says nothing")
+            GoodnightStore.alarmRead(reading(Self.panel), entityID: Self.panel, defaults: defaults)
+            #expect(GoodnightStore.lastRun(defaults: defaults) == (clears ? nil : run))
+        }
+    }
+
+    /// The reading place isn't in this package, so its text is looked at.
+    @Test("Every reading of the alarm in the app and the widget goes there, but not one that failed")
+    func readingsEndTheNote() throws {
+        let text = try CpWidgetRefreshArrowTests.source("Shared/AlarmLiveSnapshot.swift")
+        #expect(text.contains("result.errors[id] == nil, let reading = result.readings[id] {\n                GoodnightStore.alarmRead(reading, entityID: id)"))
+    }
+
     /// `notDone` with the garages by id: what a door is called is tested apart.
     private func named(_ result: GoodnightResult) -> [String] {
         let doors = result.garages.filter { $0.end == .stopped }, first = result.lockStopped ? 1 : 0

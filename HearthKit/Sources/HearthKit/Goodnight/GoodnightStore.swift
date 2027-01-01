@@ -40,6 +40,12 @@ public enum GoodnightStore {
         (defaults ?? defaultDefaults).data(forKey: lastRunKey).flatMap { try? JSONDecoder().decode(GoodnightLastRun.self, from: $0) }
     }
 
+    /// The app or the widget has just read the alarm: soon after Goodnight's start "armed" ends the page's note.
+    public static func alarmRead(_ reading: HaStateReading, entityID: String, defaults: UserDefaults? = nil) {
+        guard let run = lastRun(defaults: defaults), run.isCleared(by: reading, entityID: entityID) else { return }
+        saveLastRun(nil, defaults: defaults)
+    }
+
     /// Written when a run begins, so it stands there also if iOS stops Hearth; nil: the run armed.
     public static func saveLastRun(_ run: GoodnightLastRun?, defaults: UserDefaults? = nil) {
         let store = defaults ?? defaultDefaults

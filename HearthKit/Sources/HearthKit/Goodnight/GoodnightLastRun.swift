@@ -16,6 +16,15 @@ public struct GoodnightLastRun: Codable, Equatable, Sendable {
     /// The page shows it at most this long.
     static let shownFor: TimeInterval = 24 * 60 * 60
 
+    /// The alarm read armed, in any mode, so soon after the start ends the note. Later it stays: that the house stood open must not be
+    /// wiped out by somebody who arms when they leave in the morning.
+    static let armedClearsFor: TimeInterval = 30 * 60
+
+    func isCleared(by reading: HaStateReading, entityID: String) -> Bool {
+        let after = reading.checkedAt.timeIntervalSince(startedAt)
+        return after > 0 && after < Self.armedClearsFor && alarmObservation(reading, entityID: entityID)?.state.hasPrefix("armed") == true
+    }
+
     /// What the page says; nil: nothing. `time`: how a time is written.
     public func note(now: Date, time: (Date) -> String) -> (title: String, detail: String)? {
         let age = now.timeIntervalSince(startedAt)
@@ -32,7 +41,7 @@ extension GoodnightResult {
     public func lastRun(startedAt: Date) -> GoodnightLastRun? {
         switch arm {
         case .noAlarm, .armed, .arming, .already: nil
-        case .unknown: GoodnightLastRun(startedAt: startedAt, unconfirmed: true)
+        case .unknown: lastReadArmed ? nil : GoodnightLastRun(startedAt: startedAt, unconfirmed: true)
         case .refused, .notSent, .stopped, .unsure: GoodnightLastRun(startedAt: startedAt, unarmed: closing)
         }
     }

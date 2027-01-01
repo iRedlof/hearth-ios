@@ -119,12 +119,13 @@ struct GoodnightNoticeTests {
         #expect(home.phone.silent)
     }
 
-    @Test("After the Arm the run reads another mode: the house is armed, so no notice")
-    func anotherMode() async throws {
-        let home = GoodnightNoticeHome(armsTo: "armed_home")
-        #expect(await home.run().arm == .unknown)
-        #expect(home.phone.silent)
-        #expect(try home.owed.isEmpty)
+    @Test("After the Arm the run reads another mode: the house is armed, so no notice and nothing on Goodnight's page", arguments: [true, false])
+    func anotherMode(armed: Bool) async throws {
+        let home = GoodnightNoticeHome(armsTo: armed ? "armed_home" : "disarmed"), result = await home.run()
+        #expect(result.arm == .unknown)
+        #expect(home.phone.silent == armed)
+        #expect(try home.owed.isEmpty == armed)
+        #expect((result.lastRun(startedAt: home.start) == nil) == armed)
     }
 
     @Test("Safety alerts off: a refused Arm is told all the same, and one that nobody confirmed keeps its timed notice", arguments: [true, false])
