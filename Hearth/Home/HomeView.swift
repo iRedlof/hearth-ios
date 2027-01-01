@@ -82,6 +82,9 @@ struct HomeView: View {
                     }
                 }
 
+                GoodnightNotificationsLine(enabled: ha != .notSetUp && GoodnightStore.load().enabled,
+                                           notificationsAllowed: $notificationsAllowed)
+
                 // Your widgets header + strip
                 YourWidgetsHeader(onAdd: { onRoute(.addWidget) })
                 YourWidgetsStrip(items: builtItems(), previews: previewData(kinds),
@@ -125,7 +128,10 @@ struct HomeView: View {
         .onDisappear { thermostat.close() }
         // Back from the Home Screen (a widget may have just been added): look again.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await loadPlacement() } }
+            if phase == .active {
+                Task { await loadPlacement() }
+                Task { notificationsAllowed = await GoodnightNotificationsLine.areAllowed() }
+            }
             if homeReturn.phaseChanged(active: phase == .active, hasReading: alarm != nil) {
                 rereadAlarm(.comingBack)
             }
@@ -374,7 +380,7 @@ struct HomeView: View {
         }
         homeName = HaContactStore.homeName()
         lastContact = HaContactStore.lastContact()
-        notificationsAllowed = Self.allowsNotifications(await HouseNotify.authorizationStatus())
+        notificationsAllowed = await GoodnightNotificationsLine.areAllowed()
         let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
         for kind in kinds where ![.car, .alarm, .chargePoint, .thermostat].contains(kind) {
             await preview.load(kind, config: config)
@@ -389,10 +395,6 @@ struct HomeView: View {
         }
         #endif
         return CpHomeCheck.needed(haConfigured: HaConfigStore.context()?.config != nil, verdict: CpBrainModeCache.current())
-    }
-
-    private static func allowsNotifications(_ status: UNAuthorizationStatus) -> Bool {
-        [.authorized, .provisional, .ephemeral].contains(status)
     }
 
     private func detectSignInTransition(newConfig: HaConfig) {

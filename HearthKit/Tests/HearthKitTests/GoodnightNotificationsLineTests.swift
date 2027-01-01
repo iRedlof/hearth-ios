@@ -19,6 +19,14 @@ struct GoodnightNotificationsLineTests {
         #expect(page.contains("GoodnightNotificationsLine(enabled: config.enabled, notificationsAllowed: $notificationsAllowed)"))
     }
 
+    @Test("Hearth's home page has the line once, never asks by itself, and looks again on a return")
+    func home() throws {
+        let home = try Self.source("Hearth/Home/HomeView.swift")
+        #expect(home.components(separatedBy: "GoodnightNotificationsLine(enabled:").count == 2)
+        #expect(!home.contains("askOnce()") && !home.contains("requestPermission"))
+        #expect(home.components(separatedBy: "GoodnightNotificationsLine.areAllowed()").count == 3)
+    }
+
     @Test("iOS's question comes only if it was never asked; otherwise a tap opens iOS's Settings")
     func asks() throws {
         let line = try Self.source("Hearth/Settings/GoodnightNotificationsLine.swift")
