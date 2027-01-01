@@ -257,6 +257,18 @@ struct DisarmRestTests {
         try entryDelay(try ownArm(sentBefore: 90, endedAfter: 21, .failed("x"), reads: "pending"), at: 0)
     }
 
+    @Test("A card is drawn by the wait that began with it, not by the one in the store before it: bright for a late card, grey for an early one",
+          arguments: [(90.0, false), (25.0, true)])
+    func drawnByItsOwnWait(sentBefore: TimeInterval, grey: Bool) throws {
+        let home = try ownArm(sentBefore: sentBefore, endedAfter: 21, .failed("x"), reads: "pending")
+        let before = try home.store.snapshot(), first = alarmStoredSnapshot(before, now: Self.at(0))
+        #expect(before.disarmHold?.restsAfterOwnArm == true)
+        let holds = try home.store.noteAlarmKeys(alarmWidgetCards(first, before, now: Self.at(0)), now: Self.at(0))
+        let card = try #require(alarmWidgetCards(first, before, holds: holds, now: Self.at(0)).first?.card)
+        #expect(card.actions == [.disarm] && (card.disarmDimmed == true) == grey)
+        #expect(try home.store.snapshot().disarmRests(at: Self.at(0)) == grey)
+    }
+
     @Test("The clock is set back after the Arm: \"pending\" makes Disarm work at once")
     func pendingAfterClockSetBack() throws {
         try entryDelay(try ownArm(sentBefore: 5, endedAfter: 1, .arming, reads: "pending"), at: -100)
