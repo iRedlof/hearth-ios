@@ -36,10 +36,12 @@ extension HaStateStore {
         let lastRead = before.readings[entityID].flatMap { alarmObservation($0, entityID: entityID) }?.state
         guard let seen = answer, !Task.isCancelled, let panel = alarmObservation(seen, entityID: entityID),
               endsDisarmRest(panel.state, lastRead: lastRead) else { return nil }
-        // Nothing began since the tap: no command of the card's (its number) and no Arm of Goodnight's (its notice). A second tap
-        // that read at the same time begins nothing either, as the first one changes the number.
+        // Nobody else's Arm began since the tap: it would owe a new notice. What the card itself began meanwhile the store tells by the
+        // card's number, under its lock: a Lock or Unlock that only went on keeps the tap, an Arm or another Disarm does not. So a
+        // second tap that read at the same time begins nothing either.
         let after = try snapshot()
-        guard after.scope == before.scope, after.alarmRevision == before.alarmRevision, after.armNotices == before.armNotices else { return nil }
+        guard after.scope == before.scope,
+              after.armNotices.allSatisfy({ notice in before.armNotices.contains { $0.id == notice.id } }) else { return nil }
         return try beginAlarmOperation(expectedScope: expectedScope, expectedRevision: expectedRevision, entityID: entityID,
                                        action: action, owesNotice: owesNotice, seen: seen, now: now()).map { AlarmTap(started: $0, byReading: true) }
     }

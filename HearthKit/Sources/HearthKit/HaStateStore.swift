@@ -232,6 +232,15 @@ public struct HaStateStore: Sendable {
             lateArm = try? values.decodeIfPresent(LateArm.self, forKey: .lateArm)
             disarmUnanswered = try? values.decodeIfPresent(Bool.self, forKey: .disarmUnanswered)
         }
+        /// Before each write: this phone's own Arm has left (`KeyHold.ownArmSent`), or the alarm has read armed or disarmed since.
+        mutating func noteOwnArm() {
+            if let arm = alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, let sent = arm.dispatchedAt {
+                disarmHold = (disarmHold ?? KeyHold()).ownArm(sent: sent)
+            }
+            guard let sent = disarmHold?.ownArmSent, let id = config?.entityId, let reading = readings[id], reading.checkedAt >= sent,
+                  let state = alarmObservation(reading, entityID: id)?.state, state == "disarmed" || state.hasPrefix("armed_") else { return }
+            disarmHold = disarmHold?.ownArm(sent: nil)
+        }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
                 climateRevision: climateRevision, climateOperation: climateOperation,
@@ -363,6 +372,7 @@ public struct HaStateStore: Sendable {
             stored.lockRetryLeft = nil
             stored.lateArm = nil
             stored.disarmUnanswered = nil
+            stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
         }
         if config == nil || haCollectionSelectionChanged(stored.config, config) {
             let carCache = connectionChanged ? nil : stored.collectionCaches["car"]
@@ -905,6 +915,7 @@ public struct HaStateStore: Sendable {
                 if panelAction.isArm || stored.snapshot.lateArmIsOver(at: now) { stored.lateArm = nil }
                 if panelAction == .disarm, stored.disarmUnanswered == true { operation.afterUnanswered = true }
                 stored.disarmUnanswered = nil
+                stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
                 stored.armNotices = stored.armNotices.map { $0.overtaken(at: now) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
@@ -1082,6 +1093,8 @@ public struct HaStateStore: Sendable {
     private func write(_ stored: Stored, climatePhase: ClimateOperationPersistencePhase? = nil) throws {
         let staged = directory.appendingPathComponent(".ha-state-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: staged) }
+        var stored = stored
+        stored.noteOwnArm()
         let data = try JSONEncoder().encode(stored)
         if let climatePhase, let climateWriter { try climateWriter(climatePhase, data, staged) }
         else { try data.write(to: staged, options: .withoutOverwriting) }
