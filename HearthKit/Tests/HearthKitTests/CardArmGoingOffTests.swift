@@ -28,14 +28,29 @@ struct CardArmGoingOffTests {
         #expect(home.sends.count == 2)
     }
 
-    @Test("The entry delay after \"arming\": the Arm is over already, and Disarm works at once, also within its rest", arguments: ["armHome", "armAway"])
-    func entryDelay(action: String) async throws {
+    @Test("\"pending\" after \"arming\", with no armed reading between: it may still be the exit delay, so Disarm works once its rest is over", arguments: ["armHome", "armAway"])
+    func pendingAfterArming(action: String) async throws {
         let home = Home("disarmed", fault: .armingFor(600))
         #expect(try await home.run(try home.begin(action)))
         #expect(home.looksAfterSend == 1 && home.sends.count == 1)
-        #expect(try home.store.snapshot().disarmRests(at: home.date))
+        let end = home.date
         home.turns("pending")
         try home.read("pending", at: home.seconds + 1)
+        let context = try home.store.snapshot()
+        #expect(context.disarmRests(at: end.addingTimeInterval(7.9)) && !context.disarmRests(at: end.addingTimeInterval(8)))
+        home.seconds += 8
+        try await disarm(home)
+        #expect(home.sends.count == 2)
+    }
+
+    @Test("The entry delay after an armed reading, or the siren, also right after \"arming\": Disarm works at once, within its rest",
+          arguments: [("armed_away", "pending"), ("armed_away", "triggered"), ("arming", "triggered")])
+    func entryDelay(first: String, then: String) async throws {
+        let home = Home("disarmed", fault: first == "arming" ? .armingFor(600) : .none)
+        #expect(try await home.run(try home.begin("armAway")))
+        #expect(try home.store.snapshot().disarmRests(at: home.date))
+        home.turns(then)
+        try home.read(then, at: home.seconds + 1)
         #expect(try home.record() == nil && !home.store.snapshot().disarmRests(at: home.date))
         let card = try home.card()
         #expect(card.actions == [.disarm] && !card.commandPending && card.disarmDimmed != true)

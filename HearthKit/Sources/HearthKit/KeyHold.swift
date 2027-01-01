@@ -261,7 +261,7 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
                              handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
     let handed = max(handedOver ?? now, now)
     var holds = holds
-    if context.disarmUrgent { holds.disarm = KeyHold() }     // live at once, also in the middle of a wait
+    if context.disarmUrgent(at: now) { holds.disarm = KeyHold() }     // live at once, also in the middle of a wait
     func cards(_ dates: [Date]) -> [(at: Date, card: AlarmSnapshot)] {
         [(at: now, card: first)] + dates.map { (at: $0, card: alarmCurrentFeedback(first, context: context, now: $0)) }
     }

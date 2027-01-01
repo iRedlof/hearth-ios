@@ -171,6 +171,62 @@ struct DisarmRestTests {
         #expect(try home.tap("disarm", at: 2.1) != nil)
     }
 
+    // MARK: A panel that says "pending" for its exit delay
+
+    /// This phone's own Arm went out at -5 and has ended at -1; the panel has said only `says` since. The card with Disarm at 0.
+    private func ownArm(_ end: AlarmStepEnd, says: String = "pending", sent: Bool = true) throws -> ArmHoldHome {
+        let home = try disarmed(), id = try #require(try home.tap("armAway", at: -6))
+        if sent { #expect(try home.store.claimLockStepDispatch(expectedScope: Self.scope, operationID: id, now: Self.at(-5)) == .claimed) }
+        #expect(try home.tap("disarm", at: -4.8) == nil)        // the double tap: the Arm runs
+        _ = try #require(try home.store.observeAlarmOperation(expectedScope: Self.scope, operationID: id, reading: ArmHoldHome.reading(Self.panel, says, at: -4)))
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: end, now: Self.at(-1)))
+        home.set(Self.panel, says)
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm])
+        return home
+    }
+
+    @Test("Right after this phone's own Arm it is no entry delay: one Arm and no Disarm for 8 s, then Disarm works", arguments: [AlarmStepEnd.failed("x"), .arming])
+    func pendingExitDelay(end: AlarmStepEnd) throws {
+        try rests(try ownArm(end))
+    }
+
+    @Test("Each new \"pending\" reading and card leaves the 8 s as they are: none begins them again")
+    func pendingAgain() throws {
+        let home = try ownArm(.failed("x"))
+        for seconds in 1...7 {
+            try home.draw(at: TimeInterval(seconds))
+            #expect(home.card.disarmDimmed == true)
+            #expect(try home.tap("disarm", at: TimeInterval(seconds) + 0.5) == nil)
+        }
+        try home.draw(at: 8)
+        #expect(home.cards.allSatisfy { $0.card.disarmDimmed != true })
+        #expect(try home.tap("disarm", at: 8) != nil)
+    }
+
+    @Test("Armed was read in between, the alarm goes off, or the Arm was never sent: live at once", arguments: ["armed", "siren", "never sent"])
+    func pendingIsEntryDelay(why: String) throws {
+        let home = try ownArm(.failed("x"), sent: why != "never sent")
+        if why == "armed" { try read(home, "armed_away", at: 1) }
+        try read(home, why == "siren" ? "triggered" : "pending", at: 2)
+        #expect(try home.tap("disarm", at: 2.1) != nil)
+    }
+
+    @Test("More than 5 minutes after the own Arm, or after a Disarm, \"pending\" is the entry delay again", arguments: [false, true])
+    func pendingLater(disarmed: Bool) throws {
+        let home = try ownArm(.failed("x")), start: TimeInterval = disarmed ? 100 : 400
+        if disarmed {
+            let id = try #require(try home.tap("disarm", at: 10))
+            _ = try #require(try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: .confirmed, now: Self.at(12)))
+        }
+        home.set(Self.panel, "disarmed")
+        try home.draw(at: start - 50)
+        home.set(Self.panel, "pending")
+        try home.draw(at: start)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true)
+        #expect(try home.tap("disarm", at: start + 0.1) != nil)
+    }
+
     // MARK: In the place of Settings or Sign in
 
     private static let signIn = "Signed out: sign in again", settings = "Not found: check the entity"
