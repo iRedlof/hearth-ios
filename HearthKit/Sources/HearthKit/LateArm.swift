@@ -1,6 +1,6 @@
 import Foundation
 
-/// So long after a Disarm's end the card reads the alarm once more, if the home never answered the Arm before it.
+/// So long after a Disarm's end the card reads the alarm once more. If the home never answered the card's own Arm before it, "Disarmed" also turns old without that reading (`LateArm`).
 let lateArmReadAfter: TimeInterval = 12
 /// If that reading failed or didn't come: once more, so long after it was due.
 let lateArmSecondRead: TimeInterval = 18
@@ -61,6 +61,15 @@ extension HaStoreSnapshot {
     func lateArmRead(after now: Date) -> Date? {
         guard let due = lateArmDue, due.timeIntervalSince(now) <= lateArmReadAfter else { return nil }
         return [due, due.addingTimeInterval(lateArmSecondRead)].first { $0 > now.addingTimeInterval(lateArmSlack) }
+    }
+
+    /// The one more reading after any Disarm of the card's that ended as done, while the card says "Disarmed". iOS may bring it later.
+    func disarmedRead(after now: Date) -> Date? {
+        guard alarmOperation == nil, let ended = alarmEndedAt, lastEndIsDisarm(self), let id = config?.entityId, let reading = readings[id] else { return nil }
+        let due = ended.addingTimeInterval(lateArmReadAfter)
+        guard due.timeIntervalSince(now) <= lateArmReadAfter, due > now.addingTimeInterval(lateArmSlack),
+              reading.checkedAt < due.addingTimeInterval(-lateArmSlack) else { return nil }
+        return due
     }
 
     /// From then on "Disarmed" is drawn as old, until a reading comes.

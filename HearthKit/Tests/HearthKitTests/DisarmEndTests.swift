@@ -306,7 +306,7 @@ struct DisarmEndTests {
         #expect(card.house?.rows.map(\.value) == ["Was shut"] && card.house?.rows.map(\.old) == [true])
         #expect(card.doorLocked == false && !card.doorStale)
         #expect(card.garage?.open == true && card.garage?.stale == false)
-        #expect(again == DisarmHouse.at(60.2))
+        #expect(again == DisarmHouse.at(12))            // the one more reading after every Disarm has them all
     }
 
     @Test("Nothing answers in time: still Disarmed, as just read, and every door is last known")
@@ -316,7 +316,7 @@ struct DisarmEndTests {
         let (card, again) = try await house.card(at: 0.2, silent: [DisarmHouse.panel, DisarmHouse.lock, DisarmHouse.garage, DisarmHouse.side])
         #expect(card.stateWord == "Disarmed" && card.error == nil && !card.stale)
         #expect(card.doorStale && card.garage?.stale == true && card.house?.rows.map(\.old) == [true])
-        #expect(again == DisarmHouse.at(60.2))
+        #expect(again == DisarmHouse.at(12))            // the one more reading after every Disarm has them all
     }
 
     @Test("Doors read just before the end don't count: they are asked again all the same")
@@ -325,8 +325,8 @@ struct DisarmEndTests {
         try house.disarm()
         try house.read(at: -2)
         let others: Set = [DisarmHouse.lock, DisarmHouse.garage, DisarmHouse.side]
-        #expect(try await house.card(at: 0.2, silent: others).again == DisarmHouse.at(60.2))
-        #expect(try await house.card(at: 0.4, silent: []).again == nil)
+        #expect(try await house.card(at: 0.2, silent: others).again == DisarmHouse.at(12))
+        #expect(try await house.card(at: 0.4, silent: []).again == DisarmHouse.at(12))         // and not for the doors any more
     }
 
     @Test("Another error of the alarm right after its Disarm stands on the card")
@@ -334,7 +334,7 @@ struct DisarmEndTests {
         let house = DisarmHouse()
         try house.disarm()
         let (card, again) = try await house.card(at: 0.2, silent: [], signedOut: true)
-        #expect(card.error == DisarmHouse.signedOutMessage && again == DisarmHouse.at(60.2))
+        #expect(card.error == DisarmHouse.signedOutMessage && again == DisarmHouse.at(12))
     }
 
     @Test("An alarm without doors that gave no answer is asked again too")
@@ -431,6 +431,30 @@ struct DisarmEndTests {
         let context = try home.store.snapshot()
         #expect(alarmEndIsNew(context, now: home.date.addingTimeInterval(1)))
         #expect(alarmProgressTimeline(context, now: home.date).redraws == home.redrawDates(after: home.seconds))
+    }
+
+    @Test("Every Disarm that is done: one more reading 12 s after its end, and the card follows it", arguments: [true, false])
+    func onceMore(sent: Bool) async throws {
+        // Not sent: the alarm already read disarmed.
+        let home = Home("armed_home")
+        let step = try home.begin("disarm")
+        if !sent { home.turns("disarmed") }
+        #expect(try await home.run(step))
+        #expect(home.sends.count == (sent ? 1 : 0))
+        let end = home.seconds, due = home.date.addingTimeInterval(12)
+        func next(_ seconds: TimeInterval) throws -> Date? {
+            alarmProgressTimeline(try home.store.snapshot(), now: home.tap.addingTimeInterval(end + seconds)).reloadAt
+        }
+        #expect(try next(0.5) == due && next(9) == due)
+        try home.read("disarmed", at: end + 0.5)
+        #expect(try next(1) == due)                         // the card at the action's return doesn't take its place
+        #expect(try next(12) == nil && next(-60) == nil)    // one, and none far ahead
+        let cards = alarmWidgetCards(try home.card(), try home.store.snapshot(), now: home.date)
+        #expect(cards.allSatisfy { $0.card.error == nil && $0.card.actions == [.armHome, .armAway] })      // a help only: nothing looks old
+        try home.read("armed_night", at: end + 12)
+        #expect(try home.card().actions == [.disarm] && home.card().commandFeedback == nil)
+        #expect(try next(12) == nil)
+        #expect(home.sends.count == (sent ? 1 : 0))
     }
 
     /// Tap at 0, the request leaves at `sent`, the card is made at `now`, and the home never answers.

@@ -215,7 +215,7 @@ struct LockRetryDisarmTests {
         #expect(try next(12) == Home.at(46))        // its second one: nothing for the door
         try home.disarmed(disarm, at: 13)
         #expect(try next(13.5) == Home.at(17))
-        #expect(try next(17) == nil)
+        #expect(try next(17) == Home.at(25))        // only the one after every Disarm
         home.set(Home.lock, "locked")
         try home.draw(at: 17)
         #expect(home.card.doorLocked == true && home.card.doorDimmed != true)

@@ -116,7 +116,7 @@ struct LateArmTests {
         #expect(try reload(home) == home.tap.addingTimeInterval(18))
     }
 
-    @Test("An Arm the home answered, or that never went out, asks for nothing", arguments: [
+    @Test("An Arm the home answered, or that never went out, leaves nothing behind: only the reading after every Disarm", arguments: [
         AlarmStepHome.Fault.stays("triggered"), .stays("disarmed"), .none, .refused, .lateBeforeClaim, .lateAtRequest, .signInFails,
     ])
     func answered(fault: Home.Fault) async throws {
@@ -124,10 +124,11 @@ struct LateArmTests {
         _ = try await home.run(try home.begin("armAway"))
         #expect(try home.store.snapshot().lateArm == nil)
         try await disarm(home)
-        #expect(try reload(home) == home.date.addingTimeInterval(60))       // only the door's, which this card came without
+        #expect(try reload(home) == home.date.addingTimeInterval(12))
+        #expect(try home.store.snapshot().lateArmOldAt == nil)
     }
 
-    @Test("An ordinary Disarm asks for nothing; the next Arm or another alarm ends the wait", arguments: ["ordinary", "next Arm", "other alarm"])
+    @Test("An ordinary Disarm is behind no such Arm; the next Arm or another alarm ends the wait", arguments: ["ordinary", "next Arm", "other alarm"])
     func ends(how: String) async throws {
         let home = Home(how == "ordinary" ? "armed_home" : "disarmed", fault: how == "ordinary" ? .none : .deliveryUnknown)
         if how != "ordinary" {
@@ -170,7 +171,7 @@ struct LateArmTests {
         #expect(try home.store.snapshot().lateArm?.readAt == (asks ? ArmHoldHome.at(tapped + 14) : nil))
     }
 
-    @Test("Once its reading has come it is over: armed at the keypad and disarmed again, no more reading and no \"Not checked recently\"")
+    @Test("Once its reading has come it is over: armed at the keypad and disarmed again, only the reading after every Disarm and no \"Not checked recently\"")
     func readingCame() throws {
         let home = try unanswered(seen: 40)
         try disarm(home, at: 50)
@@ -181,7 +182,7 @@ struct LateArmTests {
         try disarm(home, at: 110)
         #expect(try home.store.snapshot().lateArm == nil)
         try home.draw(at: 113)
-        #expect(alarmProgressTimeline(try home.store.snapshot(), now: ArmHoldHome.at(113)).reloadAt == nil)
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: ArmHoldHome.at(113)).reloadAt == ArmHoldHome.at(124))
         #expect(home.cards.allSatisfy { $0.card.error == nil && $0.card.actions == [.armHome, .armAway] })
     }
 

@@ -347,9 +347,9 @@ struct AlarmStepTests {
         #expect(alarmStoredSnapshot(context, now: home.tap.addingTimeInterval(89)).alarmKeyTitle(for: "disarm") == AlarmKeyText.working)
         let late = alarmStoredSnapshot(context, now: home.tap.addingTimeInterval(91))
         #expect(late.commandFeedback == alarmNoAnswer && late.alarmKeyTitle(for: "disarm") == AlarmKeyText.checkAgain)
-        // Confirmed before it (read at 6.2 s): the new timeline has nothing left of it, only the door that wasn't read with it.
+        // Confirmed before it (read at 6.2 s): the new timeline has nothing left of it, only the one more reading 12 s after the end.
         #expect(try home.settle(step, "disarmed", requestedAt: 6))
-        #expect(try next(6.5) == AlarmProgressTimeline(redraws: home.redrawDates(after: 6.2), reloadAt: home.tap.addingTimeInterval(66.5)))
+        #expect(try next(6.5) == AlarmProgressTimeline(redraws: home.redrawDates(after: 6.2), reloadAt: home.tap.addingTimeInterval(6.2).addingTimeInterval(12)))
     }
 
     @Test("A key of a Working card sends nothing while the command runs and after each end", arguments: [

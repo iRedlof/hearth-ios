@@ -421,6 +421,13 @@ private func lastEndIsAlarmStep(_ context: HaStoreSnapshot) -> Bool {
     context.alarmOperation.map { $0.isAlarmStep && !$0.pending } ?? (context.alarmEndedAt != nil)
 }
 
+/// The card's last Arm or Disarm that ended was a Disarm, and nothing runs since.
+func lastEndIsDisarm(_ context: HaStoreSnapshot) -> Bool {
+    if let operation = context.alarmOperation { return operation.action == AlarmAction.disarm.rawValue && !operation.pending }
+    guard let id = context.config?.entityId, let panel = context.readings[id].flatMap({ alarmObservation($0, entityID: id) }) else { return false }
+    return panel.state == AlarmAction.disarm.target
+}
+
 /// When that card's devices are asked for again, or nil: this card's own reading, begun at `now`, has them all.
 func alarmReadsAgainAt(_ context: HaStoreSnapshot, now: Date) -> Date? {
     guard alarmEndIsNew(context, now: now), let config = context.config else { return nil }
@@ -515,7 +522,7 @@ extension AlarmProgressTimeline {
         if let ended = context.alarmEndedAt, context.alarmOperation?.pending != true {
             dates += (KeyHold.redraws + (lastEndIsAlarmStep(context) ? alarmEndRedraws : [])).map(ended.addingTimeInterval)
         }
-        if let read = context.lateArmRead(after: now) { reload = min(reload ?? read, read) }
+        for read in [context.lateArmRead(after: now), context.disarmedRead(after: now)].compactMap({ $0 }) { reload = min(reload ?? read, read) }
         if let old = context.lateArmOldAt { dates.append(old) }
         if let read = context.entryDelayRead(after: now) { reload = min(reload ?? read, read) }
         if let operation = context.alarmOperation, operation.isAlarmStep, operation.pending {
