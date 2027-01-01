@@ -86,7 +86,7 @@ public enum GoodnightRuntime {
     ///   - injectedTurnOffLights: Optional injected closure for turning off lights (for testing).
     ///   - injectedRecord: Optional injected closure for recording action history (for testing). Defaults to ActionHistoryStore.record.
     ///   - client: Optional Home Assistant client (for testing). The garage, lock and alarm steps have no stand-in: a test runs their real checks (QA-216).
-    ///   - notices: Tells when the Arm fails, also when iOS stops Hearth; nil with Safety alerts off.
+    ///   - notices: Tells when the Arm fails, also when iOS stops Hearth and with Safety alerts off; nil: no store.
     ///   - store: Knows what Hearth just sent to a garage; without it no garage gets a Close.
     ///   - commandsDone: Called before the garages are looked at again: every command has had its turn, and the cards may be drawn.
     ///   - garageRead: A garage is read at most this long.
@@ -178,7 +178,7 @@ public enum GoodnightRuntime {
             }
             if let notices {
                 await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,
-                                                    leftAt: run.leftAt, store: notices.store)
+                                                    leftAt: run.leftAt, seen: run.lastKnown, store: notices.store)
             }
         } else {
             arm = .noAlarm  // No alarm configured = not applicable = success
@@ -400,12 +400,12 @@ public enum GoodnightRuntime {
         switch arm {
         case .noAlarm, .armed, .arming, .already: return .confirmed
         // Nobody may think the house is armed.
-        case .stopped, .unsure: return .notSent
+        case .stopped, .unsure: return .heldBack
         case .refused: return .refused
         case .notSent, .unknown:
-            // Going off, or armed with a bypass.
+            // Going off, or armed in another way.
             if let state = run.last.flatMap({ AlarmState.fromJson($0.json)?.state }),
-               armSettled(state, asked: AlarmAction(rawValue: action)?.target) { return .confirmed }
+               state.hasPrefix("armed") || armSettled(state, asked: AlarmAction(rawValue: action)?.target) { return .confirmed }
             return arm == .notSent ? .notSent : .open
         }
     }
@@ -438,6 +438,12 @@ private final class GoodnightArmRun: @unchecked Sendable {
     /// Kept back right before it would have left: somebody disarmed, or nobody can say.
     var held: Bool { lock.withLock { _held } }
     var last: HaStateReading? { lock.withLock { _last } }
+    /// The last reading that says something; nil: none, or the panel was unavailable then.
+    var lastKnown: HaStateReading? {
+        last.flatMap { reading in
+            AlarmState.fromJson(reading.json).flatMap { ["unavailable", "unknown"].contains($0.state) ? nil : reading }
+        }
+    }
     func left(at date: Date) { lock.withLock { _leftAt = date } }
     func hold() { lock.withLock { _held = true } }
     func refuse() { lock.withLock { _refused = true } }

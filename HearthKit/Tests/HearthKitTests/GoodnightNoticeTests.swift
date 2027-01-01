@@ -80,7 +80,7 @@ struct GoodnightNoticeTests {
         #expect(home.phone.silent)
     }
 
-    @Test("Safety alerts off, or no alarm: no notice, and the lock is locked as before", arguments: [true, false])
+    @Test("No store for a notice, or no alarm: no notice, and the lock is locked as before", arguments: [true, false])
     func noNotice(off: Bool) async throws {
         let home = GoodnightNoticeHome()
         let result = await home.run(lock: ArmHoldHome.lock, alarm: off ? ArmHoldHome.panel : "", notices: !off)
@@ -102,14 +102,41 @@ struct GoodnightNoticeTests {
         #expect(home.phone.silent)
     }
 
-    @Test("After the Arm another mode, \"pending\" or still disarmed: unknown, the timed notice stays until a card reads it armed",
-          arguments: ["armed_home", "pending", "disarmed"])
+    @Test("After the Arm \"pending\" or still disarmed: unknown, the timed notice stays until a card reads it armed, in any mode",
+          arguments: ["pending", "disarmed"])
     func unknown(state: String) async throws {
         let home = GoodnightNoticeHome(armsTo: state)
         #expect(await home.run().arm == .unknown)
         #expect(home.phone.onlyWaits)
-        try await home.read("armed_night", at: 60)
+        try await home.read(state == "pending" ? "armed_night" : "armed_home", at: 60)
         #expect(home.phone.silent)
+    }
+
+    @Test("After the Arm the run reads another mode: the house is armed, so no notice")
+    func anotherMode() async throws {
+        let home = GoodnightNoticeHome(armsTo: "armed_home")
+        #expect(await home.run().arm == .unknown)
+        #expect(home.phone.silent)
+        #expect(try home.owed.isEmpty)
+    }
+
+    @Test("Safety alerts off: a refused Arm is told all the same, and one that nobody confirmed keeps its timed notice", arguments: [true, false])
+    func alertsOff(refused: Bool) async throws {
+        let home = GoodnightNoticeHome(armsTo: "disarmed", refused: refused ? [Self.night] : [], alerts: false)
+        _ = await home.run()
+        #expect(home.phone.titles == (refused ? ["Home alarm won't arm (Night)"] : []))
+        #expect(home.phone.waiting.count == (refused ? 0 : 1))
+    }
+
+    @Test("Safety alerts are switched off while Goodnight runs: a card's notice goes, Goodnight's stays")
+    func switchedOff() async throws {
+        let home = GoodnightNoticeHome()
+        await home.keeper.began(try home.tap("armHome"), store: home.store)
+        home.keeper.switchedOff(home.store)
+        #expect(home.phone.silent)
+        await home.begin()
+        home.keeper.switchedOff(home.store)
+        #expect(home.phone.onlyWaits)
     }
 
     @Test("Going off, before the Arm or after it: no notice, and the end calls the alarm a fault as before", arguments: [true, false])
@@ -168,16 +195,82 @@ struct GoodnightNoticeTests {
 
     // MARK: Stopped by iOS, and the card meanwhile
 
-    @Test("Stopped before the Arm or after it: the timed notice stays; no card decides at first, later \"armed\" takes it back",
+    @Test("Stopped before the Arm or after it: the timed notice stays; \"armed\" decides it at once after the Arm, before it only later",
           arguments: [false, true])
     func stopped(sent: Bool) async throws {
         let home = GoodnightNoticeHome()
         await home.begin()
         if sent { home.keeper.goodnightSends("run", action: "armNight", at: home.start.addingTimeInterval(20), reading: nil, store: home.store) }
         try home.keep("armed_night", at: 60)
-        #expect(try home.store.settleArmNotices(now: home.start.addingTimeInterval(60)).isEmpty)
         #expect(home.phone.onlyWaits)
-        #expect(try home.store.settleArmNotices(now: home.start.addingTimeInterval(151)).map(\.decision) == [.silent])
+        #expect(try home.store.settleArmNotices(now: home.start.addingTimeInterval(60)).map(\.decision) == (sent ? [.silent] : []))
+        #expect(try home.store.settleArmNotices(now: home.start.addingTimeInterval(151)).map(\.decision) == (sent ? [] : [.silent]))
+    }
+
+    @Test("A card reads it armed in the first 150 s, in any mode, before Goodnight's Arm or after it: iOS has no notice any more",
+          arguments: ["armed_night", "armed_home", "armed_away"], [false, true])
+    func armedEarly(state: String, sent: Bool) async throws {
+        let home = GoodnightNoticeHome()
+        await home.begin()
+        if sent { home.sends(at: 20) }
+        try await home.read(state, at: 60)
+        #expect(home.phone.silent)
+        #expect(try home.owed.isEmpty == sent, "before its Arm the run may still fail")
+    }
+
+    @Test("Read armed before the Arm left, in the store or never again: what the run says at its end decides", arguments: [
+        ("nothing newer", ArmNoticeEnd.notSent, String?.none, [String]()), ("disarmed since", .notSent, "disarmed", ["Arm wasn't sent"]),
+        ("still armed", .notSent, "armed_home", []), ("somebody disarmed", .heldBack, nil, ["Arm wasn't sent"])])
+    func withdrawnEnds(name: String, end: ArmNoticeEnd, last: String?, titles: [String]) async throws {
+        let home = GoodnightNoticeHome()
+        await home.begin()
+        try await home.read("armed_home", at: 60)
+        await home.keeper.goodnightEnded("run", end, action: "armNight", leftAt: nil, seen: last.map { home.reading($0, at: 80) }, store: home.store)
+        #expect(home.phone.titles == titles)
+        #expect(home.phone.bodies.allSatisfy { $0 == "Tap to check" }, "never \"already on\"")
+        #expect(home.phone.waiting.isEmpty)
+        #expect(try home.owed.isEmpty)
+    }
+
+    @Test("Read armed, disarmed again, and then Goodnight's Arm leaves: the timed notice is back with iOS")
+    func plannedAgain() async throws {
+        let home = GoodnightNoticeHome()
+        await home.begin()
+        try await home.read("armed_home", at: 60)
+        #expect(home.phone.silent)
+        home.sends(at: 80)
+        for _ in 0..<200 where home.phone.waiting.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(home.phone.onlyWaits)
+    }
+
+    @Test("iOS takes the notice only after a card has read it armed: it is taken back then")
+    func slowPhoneArmed() async throws {
+        let home = GoodnightNoticeHome(limit: 0.05)
+        let answer = home.phone.holdAnswers()
+        await home.begin()
+        try await home.read("armed_home", at: 60)
+        answer.finish()
+        for _ in 0..<200 where home.phone.removedLate == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(home.phone.silent)
+    }
+
+    @Test("The card's own Arm is confirmed while Goodnight still runs: no notice of either waits")
+    func cardArms() async throws {
+        let home = GoodnightNoticeHome()
+        await home.begin()
+        let arm = try home.tap("armHome")
+        await home.keeper.began(arm, store: home.store)
+        #expect(home.phone.waiting.count == 2)
+        try home.keep("armed_home", at: 60)
+        await home.keeper.ended(arm, .confirmed, store: home.store)
+        #expect(home.phone.silent)
+    }
+
+    @Test("The action passes the notices whatever Safety alerts say")
+    func actionPassesNotices() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Shared/RunGoodnightIntent.swift"), encoding: .utf8)
+        #expect(text.contains("notices: notices") && !text.contains("safetyEnabled"))
     }
 
     @Test("A card that reads \"arming\" while Goodnight still looks decides nothing")
@@ -291,13 +384,14 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
     var failures: Int { errors.value }
     var owed: [ArmNotice] { get throws { try store.snapshot().armNotices } }
 
-    init(panel: String = "disarmed", armsTo: String? = nil, refused: Set<String> = [], panelFails: Int = 0, limit: TimeInterval = 5) {
+    init(panel: String = "disarmed", armsTo: String? = nil, refused: Set<String> = [], panelFails: Int = 0, limit: TimeInterval = 5,
+         alerts: Bool = true) {
         let phone = ArmNoticePhone(), errors = GoodnightCount()
         self.phone = phone
         self.errors = errors
         start = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         house = GoodnightTestHouse(panel: panel, refused: refused, armsTo: armsTo, panelFails: panelFails)
-        keeper = ArmNoticeKeeper(enabled: { true }, add: { try await phone.add($0, $1, $2, $3) },
+        keeper = ArmNoticeKeeper(enabled: { alerts }, add: { try await phone.add($0, $1, $2, $3) },
                                  remove: { phone.remove($0, shown: $1) }, failed: { _ in errors.add() }, limit: limit)
     }
 
@@ -331,10 +425,15 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
     /// The store keeps this reading of the panel, as a card's.
     func keep(_ state: String, at seconds: TimeInterval = -60, exitDelay: Double? = nil) throws {
         let delay = exitDelay.map { #","exit_delay":\#($0)"# } ?? ""
-        let json = #"{"entity_id":"\#(ArmHoldHome.panel)","state":"\#(state)","attributes":{"supported_features":7\#(delay)}}"#
-        let reading = HaStateReading(entityID: ArmHoldHome.panel, json: json, checkedAt: start.addingTimeInterval(seconds))
         let scope = try store.snapshot().scope
-        _ = try #require(try store.merge([ArmHoldHome.panel: reading], expectedScope: scope))
+        _ = try #require(try store.merge([ArmHoldHome.panel: reading(state, at: seconds, more: delay)], expectedScope: scope))
+    }
+    func reading(_ state: String, at seconds: TimeInterval, more: String = "") -> HaStateReading {
+        let json = #"{"entity_id":"\#(ArmHoldHome.panel)","state":"\#(state)","attributes":{"supported_features":7\#(more)}}"#
+        return HaStateReading(entityID: ArmHoldHome.panel, json: json, checkedAt: start.addingTimeInterval(seconds))
+    }
+    func sends(at seconds: TimeInterval) {
+        keeper.goodnightSends("run", action: "armNight", at: start.addingTimeInterval(seconds), reading: nil, store: store)
     }
     func read(_ state: String, at seconds: TimeInterval) async throws {
         try keep(state, at: seconds)

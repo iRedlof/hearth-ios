@@ -22,6 +22,9 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     public private(set) var seen: String?
     /// Goodnight's: whether its run still goes on. nil: a card's Arm.
     public private(set) var goodnightRuns: Bool?
+    /// Goodnight's: taken back from iOS, because the alarm read armed before this Goodnight's own Arm left. It is still owed: should
+    /// somebody disarm and the run then fail, that is told.
+    public private(set) var withdrawn: Bool?
 
     init(_ operation: AlarmOperation, exitDelay: TimeInterval?) {
         operationID = operation.id; entityID = operation.entityID; action = operation.action
@@ -38,11 +41,13 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     }
 
     /// Its own for every Arm: an old one's late cancel never takes a newer one's.
+    var isGoodnight: Bool { goodnightRuns != nil }
     public var id: String { ArmNoticeText.idPrefix + operationID }
 
     func sent(at date: Date, reading: HaStateReading?, action: String? = nil) -> ArmNotice {
         var next = self
         next.sentAt = date
+        next.withdrawn = nil
         if let action { next.action = action }
         next.changedBefore = reading.flatMap { alarmObservation($0, entityID: entityID)?.lastChanged }
         return next
@@ -52,6 +57,11 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         var next = self
         next.decision = decision
         next.seen = reading.flatMap { $0.checkedAt > startedAt ? alarmObservation($0, entityID: entityID)?.state : nil }
+        return next
+    }
+    func withdrawing() -> ArmNotice {
+        var next = self
+        next.withdrawn = true
         return next
     }
     /// Goodnight's run is over. `leftAt`: when its Arm left, in case that couldn't be written then.
@@ -74,6 +84,8 @@ public enum ArmNoticeEnd: Sendable, Equatable {
     case refused
     /// Stopped by its dispatch deadline.
     case notSent
+    /// Goodnight's Arm was held back because somebody disarmed, or nobody can say: an earlier "armed" means nothing then.
+    case heldBack
     /// Anything else: the last look decides, if it can.
     case open
 }
@@ -133,7 +145,8 @@ func armNoticeDecision(_ notice: ArmNotice, reading: HaStateReading?, now: Date)
           let panel = alarmObservation(reading, entityID: notice.entityID),
           let asked = AlarmAction(rawValue: notice.action)?.target else { return nil }
     // Another mode isn't what was asked for, and "pending" is an exit delay on some panels: neither settles it.
-    if armSettled(panel.state, asked: asked) { return .silent }
+    // Goodnight's does: the house is armed.
+    if armSettled(panel.state, asked: asked) || (notice.isGoodnight && panel.state.hasPrefix("armed")) { return .silent }
     // Once it was due it has been told. A panel that has changed since may have been arming, or someone was at the keypad.
     guard now < notice.dueAt, panel.state == "disarmed", let sent = notice.sentAt,
           reading.checkedAt.timeIntervalSince(sent) >= ArmNoticeText.settled,
@@ -158,23 +171,45 @@ func armNoticeReadAt(_ notices: [ArmNotice], now: Date) -> Date? {
 }
 
 extension HaStateStore {
-    /// Decides this Arm's notice at the end of its run. Returns it to the one caller that decided it.
-    public func endArmNotice(operationID: String, _ end: ArmNoticeEnd, now: Date = .now) throws -> ArmNotice? {
-        try decideArmNotices { notice, readings, _ in
+    /// Decides this Arm's notice at the end of its run. Returns it to the one caller that decided it. `seen`: the alarm as the run
+    /// read it last, where the store doesn't know that.
+    public func endArmNotice(operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, now: Date = .now) throws -> ArmNotice? {
+        try decideArmNotices(with: { readings in
+            if end == .heldBack { readings = [:]; return }
+            guard let seen, readings[seen.entityID].map({ $0.checkedAt <= seen.checkedAt }) ?? true else { return }
+            readings[seen.entityID] = seen
+        }) { notice, readings, _ in
             guard notice.operationID == operationID else { return nil }
             if end == .confirmed { return .silent }
             if let seen = armNoticeDecision(notice, reading: readings[notice.entityID], now: now) { return seen }
-            guard now < notice.dueAt else { return nil }
-            if end == .notSent || notice.sentAt == nil { return .notSent }
+            guard now < notice.dueAt || notice.withdrawn == true else { return nil }
+            if end == .notSent || end == .heldBack || notice.sentAt == nil { return .notSent }
             return end == .refused ? .wontArm : nil
         }.first
     }
 
-    /// Decides owed notices from the readings kept now, never while the Arm's own run still looks.
+    /// Decides owed notices from the readings kept now, never while the Arm's own run still looks. Only once Goodnight's Arm has left
+    /// does "armed" decide at once.
     public func settleArmNotices(now: Date = .now) throws -> [ArmNotice] {
         try decideArmNotices { notice, readings, running in
-            running == notice.operationID || notice.runs(at: now) ? nil : armNoticeDecision(notice, reading: readings[notice.entityID], now: now)
+            guard running != notice.operationID else { return nil }
+            let reading = readings[notice.entityID]
+            if notice.runs(at: now) { return notice.sentAt != nil && readsArmed(notice, reading) ? .silent : nil }
+            return armNoticeDecision(notice, reading: reading, now: now)
         }
+    }
+
+    /// The notices of a Goodnight whose Arm hasn't left, while the alarm reads armed: iOS mustn't show them. They stay owed.
+    func withdrawArmNotices(now: Date = .now) throws -> [ArmNotice] {
+        try transactCommands { state -> (changed: Bool, value: [ArmNotice]) in
+            let ids = Set(state.armNotices.filter { notice in
+                notice.decision == nil && notice.withdrawn != true && notice.sentAt == nil && notice.runs(at: now)
+                    && readsArmed(notice, state.readings[notice.entityID])
+            }.map(\.id))
+            guard !ids.isEmpty else { return (false, []) }
+            state.armNotices = state.armNotices.map { ids.contains($0.id) ? $0.withdrawing() : $0 }
+            return (true, state.armNotices.filter { ids.contains($0.id) })
+        }.value
     }
 
     /// Goodnight begins: older notices go, its own is owed. false: the alarm is another one by now.
@@ -198,8 +233,8 @@ extension HaStateStore {
         }
     }
 
-    /// Safety alerts were switched off.
-    public func silenceArmNotices() throws -> [ArmNotice] { try decideArmNotices { _, _, _ in .silent } }
+    /// Safety alerts were switched off. Goodnight's doesn't depend on them.
+    public func silenceArmNotices() throws -> [ArmNotice] { try decideArmNotices { notice, _, _ in notice.isGoodnight ? nil : .silent } }
 
     /// iOS knows the decision: nothing is owed any more.
     public func dropArmNotice(_ operationID: String) throws {
@@ -211,13 +246,16 @@ extension HaStateStore {
         }
     }
 
-    private func decideArmNotices(_ decide: (ArmNotice, [String: HaStateReading], _ running: String?) -> ArmNotice.Decision?)
+    private func decideArmNotices(with change: (inout [String: HaStateReading]) -> Void = { _ in },
+                                  _ decide: (ArmNotice, [String: HaStateReading], _ running: String?) -> ArmNotice.Decision?)
         throws -> [ArmNotice] {
         try transactCommands { state -> (changed: Bool, value: [ArmNotice]) in
             let running = state.alarmOperation.flatMap { $0.pending ? $0.id : nil }
+            var readings = state.readings
+            change(&readings)
             let decided = state.armNotices.compactMap { notice -> ArmNotice? in
-                guard notice.decision == nil, let decision = decide(notice, state.readings, running) else { return nil }
-                return notice.deciding(decision, reading: state.readings[notice.entityID])
+                guard notice.decision == nil, let decision = decide(notice, readings, running) else { return nil }
+                return notice.deciding(decision, reading: readings[notice.entityID])
             }
             guard !decided.isEmpty else { return (false, []) }
             state.armNotices = state.armNotices.map { old in decided.first { $0.operationID == old.operationID } ?? old }
@@ -226,8 +264,15 @@ extension HaStateStore {
     }
 }
 
+/// The alarm read armed, in any mode, after this notice's Arm left or, before that, after its Goodnight began.
+private func readsArmed(_ notice: ArmNotice, _ reading: HaStateReading?) -> Bool {
+    guard notice.isGoodnight, let reading, reading.checkedAt > notice.sentAt ?? notice.startedAt else { return false }
+    return alarmObservation(reading, entityID: notice.entityID)?.state.hasPrefix("armed") == true
+}
+
 /// Keeps iOS's notices in step with the store's.
 public struct ArmNoticeKeeper: Sendable {
+    /// Safety alerts. Goodnight's notice is told without them too.
     let enabled: @Sendable () -> Bool
     /// Hands iOS a notice, now or in so many seconds, and returns once iOS has it.
     let add: @Sendable (_ id: String, _ title: String, _ body: String, _ after: TimeInterval?) async throws -> Void
@@ -257,7 +302,8 @@ public struct ArmNoticeKeeper: Sendable {
                 try await add(notice.id, ArmNoticeText.cantConfirm.title, ArmNoticeText.cantConfirm.body,
                               max(1, notice.dueAt.timeIntervalSinceNow))
                 // iOS may answer long after the Arm: by then it may not be owed any more. If the store can't say, it stays.
-                if try owed(operationID, store) == nil { remove(notice.id, false) }
+                let now = try owed(operationID, store)
+                if now == nil || now?.withdrawn == true { remove(notice.id, false) }
             } catch { failed(error) }
             done.finish()
         }
@@ -275,23 +321,33 @@ public struct ArmNoticeKeeper: Sendable {
 
     /// Right before Goodnight's Arm leaves. It leaves also when only this can't be written.
     func goodnightSends(_ id: String, action: String, at date: Date, reading: HaStateReading?, store: HaStateStore) {
-        do { try store.changeGoodnightNotice(id) { $0.sent(at: date, reading: reading, action: action) } } catch { failed(error) }
+        do {
+            let isWithdrawn = try owed(id, store)?.withdrawn == true
+            try store.changeGoodnightNotice(id) { $0.sent(at: date, reading: reading, action: action) }
+            if isWithdrawn { Task { await began(id, store: store) } }      // the Arm doesn't wait for it
+        } catch { failed(error) }
     }
 
-    func goodnightEnded(_ id: String, _ end: ArmNoticeEnd, action: String, leftAt: Date?, store: HaStateStore) async {
+    /// `seen`: the alarm as the run read it last.
+    func goodnightEnded(_ id: String, _ end: ArmNoticeEnd, action: String, leftAt: Date?, seen: HaStateReading? = nil,
+                        store: HaStateStore) async {
         do { try store.changeGoodnightNotice(id) { $0.goodnightEnded(leftAt: leftAt, action: action) } } catch { failed(error); return }
-        await ended(id, end, store: store)
+        await ended(id, end, seen: leftAt == nil ? seen : nil, store: store)
     }
 
-    /// The Arm's run ended.
-    public func ended(_ operationID: String, _ end: ArmNoticeEnd, store: HaStateStore) async {
-        do { if let notice = try store.endArmNotice(operationID: operationID, end) { await tell(notice, store) } } catch { failed(error) }
+    /// The Arm's run ended. One that armed may have done so while a Goodnight still goes on.
+    public func ended(_ operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, store: HaStateStore) async {
+        do { if let notice = try store.endArmNotice(operationID: operationID, end, seen: seen) { await tell(notice, store) } } catch { failed(error) }
+        if end == .confirmed { await settle(store) }
     }
 
     /// A card reading is in.
     public func settle(_ store: HaStateStore) async {
         clean(store)
-        do { for notice in try store.settleArmNotices() { await tell(notice, store) } } catch { failed(error) }
+        do {
+            for notice in try store.settleArmNotices() { await tell(notice, store) }
+            for notice in try store.withdrawArmNotices() { remove(notice.id, false) }
+        } catch { failed(error) }
     }
 
     public func switchedOff(_ store: HaStateStore) {
@@ -311,7 +367,7 @@ public struct ArmNoticeKeeper: Sendable {
 
     private func tell(_ notice: ArmNotice, _ store: HaStateStore) async {
         do {
-            if let words = ArmNoticeText.told(notice), enabled() {
+            if let words = ArmNoticeText.told(notice), notice.isGoodnight || enabled() {
                 // Shown first: showing one doesn't take back the waiting one with its id (QA-478).
                 try await add(notice.id, words.title, words.body, nil)
                 remove(notice.id, false)

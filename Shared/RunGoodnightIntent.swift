@@ -35,7 +35,7 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Execute Goodnight automation
-        let notices = HouseFeaturesStore.safetyEnabled ? HaConfigStore.store.map { (keeper: ArmNotices.keeper, store: $0) } : nil
+        let notices = HaConfigStore.store.map { (keeper: ArmNotices.keeper, store: $0) }      // also with Safety alerts off
         GoodnightStore.saveLastRun(haConfig.entityId.hasPrefix("alarm_control_panel.") ? GoodnightLastRun(startedAt: now) : nil)
         let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now, notices: notices,
                                                store: HaConfigStore.store, commandsDone: {
