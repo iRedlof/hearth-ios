@@ -79,7 +79,7 @@ struct WidgetProgressTests {
         #expect(progress.line(now: Self.tap.addingTimeInterval(19.9)) == .waitingOver("Waiting for the lock…", seconds: 10))
         for age in [20, 25, 29.9, 40] {
             let now = Self.tap.addingTimeInterval(age)
-            #expect(widgetProgressForms(progress, now: now).map(\.words) == ["Not confirmed. Look at the door.", "Not confirmed."])
+            #expect(widgetProgressForms(progress, now: now).map(\.words) == ["Not confirmed. Look at the door.", "Look at the door."])
             #expect(progress.line(now: now).spoken == "Not confirmed. Look at the door.")
         }
         #expect(progress.redrawDates(now: Self.tap).contains(Self.tap.addingTimeInterval(20)))      // planned with the first card

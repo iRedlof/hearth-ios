@@ -70,10 +70,10 @@ extension WidgetProgressAction {
     /// The short form's waiting word, where the full line does not fit.
     public static let shortWaitingLine = "Confirming…"
 
-    /// A Lock or Unlock from `lockUnconfirmedAfter` on, and its short form. Also true when the lock is done and the card couldn't be
-    /// drawn since.
+    /// A Lock or Unlock from `lockUnconfirmedAfter` on. Also true when the lock is done and the card couldn't be drawn since. The short
+    /// form keeps what to do; the key beside it still says that the door locks or unlocks.
     public static let unconfirmedLine = "Not confirmed. Look at the door."
-    public static let shortUnconfirmedLine = "Not confirmed."
+    public static let shortUnconfirmedLine = "Look at the door."
 
     /// HA refused, errored, or it settled on the wrong end.
     public var failedTitle: String {
