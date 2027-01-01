@@ -28,12 +28,15 @@ struct CardArmGoingOffTests {
         #expect(home.sends.count == 2)
     }
 
-    @Test("The entry delay after \"arming\" ends it too: the armed alarm came and went between two looks", arguments: ["armHome", "armAway"])
+    @Test("The entry delay after \"arming\": the Arm is over already, and Disarm works at once, also within its rest", arguments: ["armHome", "armAway"])
     func entryDelay(action: String) async throws {
-        let home = Home("disarmed", fault: .armingThen("pending"))
-        #expect(try await home.run(try home.begin(action)) == false)
-        #expect(home.looksAfterSend == 3 && home.sends.count == 1)
-        #expect(try home.record() == nil)
+        let home = Home("disarmed", fault: .armingFor(600))
+        #expect(try await home.run(try home.begin(action)))
+        #expect(home.looksAfterSend == 1 && home.sends.count == 1)
+        #expect(try home.store.snapshot().disarmRests(at: home.date))
+        home.turns("pending")
+        try home.read("pending", at: home.seconds + 1)
+        #expect(try home.record() == nil && !home.store.snapshot().disarmRests(at: home.date))
         let card = try home.card()
         #expect(card.actions == [.disarm] && !card.commandPending && card.disarmDimmed != true)
         try await disarm(home)
@@ -91,7 +94,7 @@ struct CardArmGoingOffTests {
 
     /// `seconds`: when that reading is asked for, from the tap.
     @Test("It ends an Arm that still ran: Disarm on the card drawn meanwhile sends nothing, on the new card it works",
-          arguments: [("armed_away", 6.0), ("arming", 26.0)])
+          arguments: [("armed_away", 6.0), ("arming", 6.0)])
     func ownReadingBehindOldCard(state: String, seconds: TimeInterval) throws {
         let home = ArmHoldHome(), panel = ArmHoldHome.panel, scope = "fixture"
         try home.draw(at: -600)
@@ -112,7 +115,7 @@ struct CardArmGoingOffTests {
     }
 
     /// Seconds count from the card that has Disarm beside the Arm without an answer.
-    @Test("A late answer to an Arm, or the siren: the Disarm on the card from before it works, once, but not in its 5 s; Arm never does",
+    @Test("A late answer to an Arm, or the siren: the Disarm on the card from before it works, once, but not in its 8 s; Arm never does",
           arguments: [("pending", "triggered"), ("armed_home", "triggered"), ("armed_home", "armed_away"), ("armed_home", "arming")])
     func lateAnswerBehindOldCard(state: String, late: String) throws {
         let home = ArmHoldHome(), panel = ArmHoldHome.panel, scope = "fixture"
@@ -129,16 +132,17 @@ struct CardArmGoingOffTests {
         #expect(try home.store.snapshot().alarmOperation == nil)
         // No new card was drawn.
         #expect(try home.tap("armAway", at: 3.5) == nil)
-        if late != "triggered" { #expect(try home.tap("disarm", at: 4) == nil) }
-        #expect(try home.tap("disarm", at: late == "triggered" ? 4 : 5.5) != nil)
-        #expect(try home.tap("disarm", at: 6) == nil)
+        if late != "triggered" { #expect(try home.tap("disarm", at: 7.9) == nil) }
+        #expect(try home.tap("disarm", at: late == "triggered" ? 4 : 8) != nil)
+        #expect(try home.tap("disarm", at: 8.5) == nil)
     }
 
     @Test("In the entry delay the alarm is read again 15 s and 65 s after the Arm's end, until it says something else")
     func readsAgain() async throws {
-        let home = Home("disarmed", fault: .armingThen("pending"))
+        let home = Home("disarmed", fault: .armingFor(600))
         _ = try await home.run(try home.begin("armAway"))
         let end = home.seconds
+        try home.read("pending", at: end)
         func next(_ seconds: TimeInterval) throws -> TimeInterval? {
             alarmProgressTimeline(try home.store.snapshot(), now: home.tap.addingTimeInterval(end + seconds)).reloadAt?
                 .timeIntervalSince(home.tap.addingTimeInterval(end))

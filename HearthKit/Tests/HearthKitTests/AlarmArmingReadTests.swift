@@ -17,9 +17,9 @@ struct AlarmArmingReadTests {
         context(state, lastChanged: at(changed).ISO8601Format(), failed: failed, notices: notices)
     }
     private static func context(_ state: String, lastChanged: String?, failed: Bool = false,
-                                notices: [ArmNotice] = []) -> HaStoreSnapshot {
+                                notices: [ArmNotice] = [], exitDelay: TimeInterval? = nil) -> HaStoreSnapshot {
         let since = lastChanged.map { #""last_changed":"\#($0)","# } ?? ""
-        let json = #"{"entity_id":"\#(panel)","state":"\#(state)",\#(since)"attributes":{"supported_features":7}}"#
+        let json = #"{"entity_id":"\#(panel)","state":"\#(state)",\#(since)"attributes":{"supported_features":7\#(exitDelay.map { ",\"exit_delay\":\($0)" } ?? "")}}"#
         return HaStoreSnapshot(config: config, scope: "fixture",
             readings: [panel: HaStateReading(entityID: panel, json: json, checkedAt: at(7))],
             failures: failed ? [panel: HaStateFailure(message: "Can't reach home", checkedAt: at(67))] : [:], armNotices: notices)
@@ -32,6 +32,12 @@ struct AlarmArmingReadTests {
     @Test("Read 7 s after Goodnight's Arm, the card reads again after a minute: just after a 60 s exit delay")
     func afterGoodnight() {
         #expect(Self.next(Self.context(), at: 7) == 67)
+    }
+
+    @Test("The panel says how long its exit delay is: the card reads just after its end, and a minute later if it is still arming",
+          arguments: [(30.0, 7.0, 32.0), (30, 32, 92), (120, 7, 67), (120, 67, 122)] as [(TimeInterval, TimeInterval, TimeInterval)])
+    func afterExitDelay(delay: TimeInterval, now: TimeInterval, next: TimeInterval) {
+        #expect(Self.next(Self.context("arming", lastChanged: Self.at(0).ISO8601Format(), exitDelay: delay), at: now) == next)
     }
 
     @Test("A panel that stays on arming: a few early readings in three hours, whatever the home's clock says",

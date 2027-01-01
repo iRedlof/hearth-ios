@@ -82,7 +82,7 @@ struct AlarmWasArmingTests {
     @Test("After this card's own Arm that ended while the panel was arming, it is planned among the cards drawn again")
     func afterOwnArm() async throws {
         let home = Home("disarmed", fault: .armingFor(600))
-        #expect(try await home.run(try home.begin("armAway")) == false)
+        #expect(try await home.run(try home.begin("armAway")))
         let context = try home.store.snapshot(), due = try #require(context.alarmWasArmingAt)
         let cards = alarmWidgetCards(try home.card(), context, now: home.date)
         #expect(cards.map(\.at) == [home.date] + (home.redrawDates(after: home.seconds) + [due]).sorted())

@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import HearthKit
 
-/// Disarm in the place of "Check again" rests 5 s from the hand-over: a second tap in the same place sends nothing. In the entry
+/// Disarm in the place of "Check again" rests 5 s from the hand-over, 8 s if this phone's own Arm was tapped there before: a second
+/// tap in the same place sends nothing. In the entry
 /// delay and while the alarm is triggered it is live at once.
 /// Times are seconds since the card with Disarm was handed over, unless a test says otherwise.
 @Suite("Disarm in the place of Check again waits 5 s, but never in the entry delay or while the alarm is triggered")
@@ -41,11 +42,11 @@ struct DisarmRestTests {
                                               expectedScope: Self.scope, checkedAt: Self.at(seconds)))
     }
 
-    private func rests(_ home: ArmHoldHome, from start: TimeInterval = 0) throws {
+    private func rests(_ home: ArmHoldHome, from start: TimeInterval = 0, for rest: TimeInterval = DisarmRestTests.rest) throws {
         #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
         #expect(try home.tap("disarm", at: start + 0.4) == nil)
-        #expect(try home.tap("disarm", at: start + Self.rest - 0.1) == nil)
-        #expect(try home.tap("disarm", at: start + Self.rest) != nil)
+        #expect(try home.tap("disarm", at: start + rest - 0.1) == nil)
+        #expect(try home.tap("disarm", at: start + rest) != nil)
     }
 
     // MARK: Every Check again in Disarm's place
@@ -68,7 +69,7 @@ struct DisarmRestTests {
         }
         try home.draw(at: 0)
         #expect(home.card.alarmKeyTitle(for: "disarm") == nil)
-        try rests(home)
+        try rests(home, for: 8)
     }
 
     /// The front door's command takes the record's place; the card then has the alarm's keys again.

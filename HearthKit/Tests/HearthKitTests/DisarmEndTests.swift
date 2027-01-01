@@ -110,36 +110,112 @@ struct DisarmEndTests {
         #expect(home.looksAfterSend == 4 && home.sends.count == 1 && home.recordAtEnd == [nil])
     }
 
-    @Test("Armed a moment after the tap: Disarm stands where Arm was, and takes no tap for 5 s, whoever saw it armed",
-          arguments: [true, false])
-    func disarmRestsAfterArm(byStep: Bool) async throws {
-        let home = Home("disarmed"), step = try home.begin("armHome")
+    @Test("Armed or arming a moment after the tap: Disarm stands where Arm was, and takes no tap for 8 s, whoever saw it",
+          arguments: [true, false], ["armed_home", "arming"])
+    func disarmRestsAfterArm(byStep: Bool, state: String) async throws {
+        let home = Home("disarmed", fault: .stays(state)), step = try home.begin("armHome")
         if byStep { #expect(try await home.run(step)) } else {
             try home.claim(step, at: 0.3)
             _ = try #require(try home.store.settleAlarmStep(expectedScope: Home.scope, operationID: step.operation.id,
-                reading: ArmHoldHome.reading(Home.panel, "armed_home", at: 1), requestedAt: ArmHoldHome.at(1), now: ArmHoldHome.at(1)))
+                reading: ArmHoldHome.reading(Home.panel, state, at: 1), requestedAt: ArmHoldHome.at(1), now: ArmHoldHome.at(1)))
             home.seconds = 1
         }
         let end = home.date, holds = try home.store.noteAlarmKeys([(at: end, card: home.card())], now: end)
         let cards = alarmWidgetCards(try home.card(), try home.store.snapshot(), holds: holds, now: end)
-        #expect(cards.allSatisfy { $0.card.actions == [.disarm] && ($0.card.disarmDimmed == true) == ($0.at < end.addingTimeInterval(5)) })
-        #expect(cards.contains { $0.at == end.addingTimeInterval(5) })
+        #expect(cards.allSatisfy { $0.card.actions == [.disarm] && ($0.card.disarmDimmed == true) == ($0.at < end.addingTimeInterval(8)) })
+        #expect(cards.contains { $0.at == end.addingTimeInterval(8) })
         func tap(_ seconds: TimeInterval) throws -> Bool {
             try home.store.beginAlarmOperation(expectedScope: Home.scope, expectedRevision: home.store.snapshot().alarmRevision, entityID: Home.panel,
                                                action: "disarm", now: end.addingTimeInterval(seconds)) != nil
         }
-        for seconds in [0, 1, 4.9] { #expect(try !tap(seconds)) }
-        #expect(try tap(5))
+        for seconds in [0, 1, 5, 7.9] { #expect(try !tap(seconds)) }
+        #expect(try tap(8))
     }
 
-    @Test("It doesn't rest while the alarm is arming, in the entry delay or when it goes off", arguments: ["arming", "pending", "triggered"])
-    func noRest(state: String) async throws {
-        let home = Home("disarmed", fault: state == "arming" ? .armingFor(600) : .none)
-        _ = try await home.run(try home.begin("armAway"))
-        if state != "arming" {
-            #expect(try home.store.snapshot().disarmRests(at: home.date))
-            try home.read(state, at: home.seconds + 1)
+    @Test("However late the card with Disarm comes, it rests 8 s from that card on", arguments: [6.5, 10, 60] as [TimeInterval])
+    func lateCardRests(card: TimeInterval) throws {
+        let home = ArmHoldHome(), until = card + 8
+        try home.draw(at: -600)
+        let id = try #require(try home.tap("armHome", at: 0))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: id, now: ArmHoldHome.at(0.5)) == .claimed)
+        try home.draw(at: 4.5)                              // the action's return: "Working…"
+        #expect(home.card.commandPending)
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: id, end: .confirmed, now: ArmHoldHome.at(6)))
+        home.set(ArmHoldHome.panel, "armed_home")
+        try home.draw(at: card)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
+        #expect(home.cards.contains { $0.at == ArmHoldHome.at(until) && $0.card.disarmDimmed != true })
+        #expect(try home.tap("disarm", at: until - 0.1) == nil)
+        #expect(try home.tap("disarm", at: until) != nil)
+    }
+
+    @Test("A home that can't be reached before the tap: no Arm leaves, and the card says so", arguments: ["armHome", "armAway"])
+    func armUnreachable(action: String) async throws {
+        let home = Home("disarmed", fault: .firstReadFails)
+        #expect(try await home.run(try home.begin(action), pauses: alarmStepPauses) == false)
+        #expect(home.sends.isEmpty && home.events.isEmpty && home.redraws == 1)
+        #expect(try home.card().commandFeedback == alarmFailureWord(action) && home.card().alarmKeyTitle(for: action) == AlarmKeyText.tryAgain)
+    }
+
+    @Test("The home refuses the Arm: no second one follows by itself, and nothing is looked for", arguments: ["armHome", "armAway"])
+    func armRefusedOnce(action: String) async throws {
+        let home = Home("disarmed", fault: .refused)
+        #expect(try await home.run(try home.begin(action), pauses: alarmStepPauses) == false)
+        #expect(home.sends.count == 1 && home.looksAfterSend == 0 && home.redraws == 1)
+        #expect(try home.card().commandFeedback == alarmFailureWord(action) && home.card().alarmKeyTitle(for: action) == AlarmKeyText.tryAgain)
+        #expect(try !home.store.snapshot().disarmRests(at: home.date))
+    }
+
+    @Test("The Arm keys are back after a refused Arm: armed elsewhere later, Disarm works at once")
+    func noRestAfterRefusedArm() throws {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        let id = try #require(try home.tap("armHome", at: 0))
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: id, end: .failed("x"), now: ArmHoldHome.at(1)))
+        try home.draw(at: 1.5)
+        #expect(home.card.actions == [.armHome, .armAway])
+        home.set(ArmHoldHome.panel, "armed_away")
+        try home.draw(at: 30)
+        #expect(home.card.disarmDimmed != true)
+        #expect(try home.tap("disarm", at: 30.1) != nil)
+    }
+
+    @Test("The card is old and says Disarmed, but somebody armed elsewhere: Arm sends nothing, and the Disarm that comes rests",
+          arguments: ["armed_home", "armed_away", "arming"])
+    func oldCard(alarm: String) async throws {
+        let home = Home(alarm)
+        _ = try await home.run(try home.begin("armHome"), pauses: alarmStepPauses)
+        #expect(home.sends.isEmpty)
+        // Before any card is handed over: from the Arm's end.
+        let before = try home.store.snapshot()
+        #expect(before.disarmRests(at: home.date.addingTimeInterval(7.9)) && !before.disarmRests(at: home.date.addingTimeInterval(8)))
+        let card = home.date.addingTimeInterval(0.5), holds = try home.store.noteAlarmKeys([(at: card, card: home.card())], now: card)
+        let cards = alarmWidgetCards(try home.card(), try home.store.snapshot(), holds: holds, now: card)
+        #expect(cards.allSatisfy { $0.card.actions == [.disarm] && ($0.card.disarmDimmed == true) == ($0.at < card.addingTimeInterval(8)) })
+        func tap(_ seconds: TimeInterval) throws -> Bool {
+            try home.store.beginAlarmOperation(expectedScope: Home.scope, expectedRevision: home.store.snapshot().alarmRevision, entityID: Home.panel,
+                                               action: "disarm", now: card.addingTimeInterval(seconds)) != nil
         }
+        for seconds in [0, 1, 7.9] { #expect(try !tap(seconds)) }
+        #expect(try tap(8))
+    }
+
+    @Test("The same old card, but the entry delay runs or the alarm goes off: Disarm works at once", arguments: ["pending", "triggered"])
+    func oldCardUrgent(alarm: String) async throws {
+        let home = Home(alarm)
+        #expect(try await home.run(try home.begin("armHome"), pauses: alarmStepPauses) == false)
+        #expect(home.sends.isEmpty)
+        try home.store.noteAlarmKeys([(at: home.date, card: home.card())], now: home.date)
+        #expect(try home.store.beginAlarmOperation(expectedScope: Home.scope, expectedRevision: home.store.snapshot().alarmRevision, entityID: Home.panel,
+                                                   action: "disarm", now: home.date.addingTimeInterval(0.1)) != nil)
+    }
+
+    @Test("It doesn't rest in the entry delay or when the alarm goes off", arguments: ["pending", "triggered"])
+    func noRest(state: String) async throws {
+        let home = Home("disarmed")
+        _ = try await home.run(try home.begin("armAway"))
+        #expect(try home.store.snapshot().disarmRests(at: home.date))
+        try home.read(state, at: home.seconds + 1)
         #expect(try !home.store.snapshot().disarmRests(at: home.date))
         #expect(try home.store.beginAlarmOperation(expectedScope: Home.scope, expectedRevision: home.store.snapshot().alarmRevision, entityID: Home.panel,
                                                    action: "disarm", now: home.date) != nil)

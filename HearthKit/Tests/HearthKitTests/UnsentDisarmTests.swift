@@ -169,7 +169,7 @@ struct UnsentDisarmTests {
         #expect(try tap(home, on: card, at: 305))
     }
 
-    @Test("Arm wasn't sent, then armed at the keypad: Disarm there waits too, 5 s")
+    @Test("Arm wasn't sent, then armed at the keypad: Disarm there waits too, 8 s")
     func afterUnsentArm() throws {
         let home = ArmHoldHome()
         try home.draw(at: -600)
@@ -180,8 +180,8 @@ struct UnsentDisarmTests {
         home.set(Self.panel, "armed_home")
         try home.draw(at: 0)
         #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 4.9) == nil)
-        #expect(try home.tap("disarm", at: 5) != nil)
+        #expect(try home.tap("disarm", at: 7.9) == nil)
+        #expect(try home.tap("disarm", at: 8) != nil)
     }
 
     @Test("A clock set back blocks nothing")

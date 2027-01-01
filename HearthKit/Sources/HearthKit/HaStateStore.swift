@@ -866,7 +866,9 @@ public struct HaStateStore: Sendable {
             }
             if held { try write(stored); return nil }
             if panelAction == .disarm { stored.armHold = (stored.armHold ?? KeyHold()).oldTapped() }
-            if panelAction != nil { stored.disarmHold = stored.disarmHold?.forgettingOld() }
+            // However late the card comes that has Disarm where Arm is tapped now, it rests from then on.
+            if panelAction?.isArm == true { stored.disarmHold = (stored.disarmHold ?? KeyHold()).oldTapped(isArm: true) }
+            else if panelAction != nil { stored.disarmHold = stored.disarmHold?.forgettingOld() }
             if action == LockAction.lock.rawValue { stored.lockHold = (stored.lockHold ?? KeyHold()).oldTapped() }
             if var counterpart = stored.doorOperation, counterpart.pending, counterpart.entityID == entityID {
                 let age = now.timeIntervalSince(counterpart.startedAt)

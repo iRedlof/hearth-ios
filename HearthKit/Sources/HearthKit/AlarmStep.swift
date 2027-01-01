@@ -18,11 +18,13 @@ let alarmUnconfirmedAfter: TimeInterval = 12
 let alarmEndRedraws: [TimeInterval] = (1...8).map(TimeInterval.init)
 /// The same while it runs, so long after its request left: from the latest return of its action on (`alarmEndWait`).
 let alarmWaitRedraws: [TimeInterval] = alarmEndRedraws.map { $0 + TimeInterval(alarmEndWait.components.seconds) }
-/// While a command is pending, "arming" or "triggered" settles it only in a reading begun this long after its send: before, the task still
-/// looks, and draws the armed alarm as soon as it is.
+/// While a command is pending, "triggered" settles it only in a reading begun this long after its send: before, the request may still
+/// be on its way.
 let alarmArmingSettlesAfter: TimeInterval = 25
-/// How soon the card reads again while the panel is arming.
+/// How soon the card reads again while the panel is arming, if it isn't known when its exit delay ends.
 let alarmArmingReadAgain: TimeInterval = 60
+/// So long after the exit delay's end the card reads it, so that "Arming…" becomes "Armed". iOS may bring the reading later.
+let alarmArmedReadAfter: TimeInterval = 2
 /// Only while the panel's last change is less than this away, before or after now: the home's clock may be wrong, and a
 /// panel that stays on arming must not be read every minute without an end.
 let alarmArmingReadsFor: TimeInterval = 5 * 60
@@ -104,8 +106,8 @@ private final class AlarmStepFacts: @unchecked Sendable {
 }
 
 /// The Alarm card's one Arm or Disarm: reads the panel, claims its send in the store, sends once, looks until the panel
-/// shows it, and writes the record's end. `redraw`: the card has something new to show. An Arm's notice is with iOS before
-/// anything is sent, and follows the written end. Returns whether it is confirmed.
+/// shows it, or for an Arm that it is arming, and writes the record's end. `redraw`: the card has something new to show. An Arm's notice is with iOS before
+/// anything is sent, and follows the written end. Returns whether it did what it should.
 public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, clock: WidgetDispatchClock,
                          notices: ArmNoticeKeeper, signals: AlarmStepSignals, looks: Int = 10, now: @escaping @Sendable () -> Date = { .now },
                          read: @escaping @Sendable () async throws -> HaStateReading,
@@ -127,8 +129,10 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
             observe: { reading in
                 let state = alarmObservation(reading, entityID: operation.entityID)?.state
                 guard try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading) != nil else { return }
-                if facts.handedOver, AlarmAction(rawValue: operation.action)?.isArm == true,
-                   state == "triggered" || (state == "pending" && facts.lastState == "arming") { throw AlarmGoesOff() }
+                if facts.handedOver, AlarmAction(rawValue: operation.action)?.isArm == true {
+                    if state == "arming" { throw AlarmIsArming() }
+                    if state == "triggered" { throw AlarmGoesOff() }
+                }
                 guard facts.saw(state), state != AlarmAction(rawValue: operation.action)?.target else { return }
                 await redraw()          // the state asked for is drawn with the record's end, just after this
             },
@@ -136,7 +140,9 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
             passesFailedLook: {
                 facts.sendOver.map { now().timeIntervalSince($0) < alarmFailedLooksPass } == true
             })
-        end = alarmStepEnd(result, operation: operation, facts: facts)
+        end = alarmStepEnd(result, facts: facts)
+    } catch is AlarmIsArming {
+        end = .arming
     } catch is AlarmGoesOff {
         end = .goingOff
     } catch {
@@ -150,7 +156,7 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
     if isWritten { await redraw() }
     await notices.ended(id, armNoticeEnd(end, facts: facts), store: store)
     // One that the card's own reading ended meanwhile has been noted there.
-    return end == .confirmed && isWritten
+    return [.confirmed, .arming].contains(end) && isWritten
 }
 
 /// The one send, behind the store's claim and Hearth's last check right before the request.
@@ -182,9 +188,10 @@ private func sendAlarmStep(_ command: AlarmCommand, store: HaStateStore, scope: 
 
 private let alarmInterrupted = "Update interrupted · Refresh to check"
 
-/// The alarm goes off after this card's own Arm, or its entry delay runs: the Arm's wait is over at once, as no Disarm can begin
-/// before. "pending" alone isn't enough, some panels say it for their exit delay; after "arming" it is the entry delay, and the
-/// armed alarm came and went between two looks. The looks come after the Arm's request ended, so an Arm the home has
+/// The panel's exit delay runs: the Arm did what it should, and the card says "Arming…" with a Disarm.
+private struct AlarmIsArming: Error {}
+/// The alarm goes off after this card's own Arm: the Arm's wait is over at once, as no Disarm can begin before. "pending" isn't
+/// enough, some panels say it for their exit delay. The looks come after the Arm's request ended, so an Arm the home has
 /// answered can't arrive after that Disarm; one that had no answer still can (`LateArm`).
 private struct AlarmGoesOff: Error {}
 
@@ -202,15 +209,12 @@ public enum AlarmStepEnd: Sendable, Equatable {
     case noAnswer
 }
 
-private func alarmStepEnd(_ result: AlarmActionResult, operation: AlarmOperation, facts: AlarmStepFacts) -> AlarmStepEnd {
+private func alarmStepEnd(_ result: AlarmActionResult, facts: AlarmStepFacts) -> AlarmStepEnd {
     switch result {
     case .confirmed: return .confirmed
     case .rejected: return .failed("Action no longer available · Refresh to check")
     case .obsolete: return facts.handedOver ? .noAnswer : .failed(alarmInterrupted)
-    case .unconfirmed:
-        // The store turns this into no answer when the send's delivery was unknown.
-        return facts.lastState == "arming" && AlarmAction(rawValue: operation.action)?.isArm == true
-            ? .arming : .failed("Couldn't confirm · Refresh to check")
+    case .unconfirmed: return .failed("Couldn't confirm · Refresh to check")      // the store: no answer if the send's delivery was unknown
     }
 }
 
@@ -253,7 +257,8 @@ extension AlarmOperation {
     func alarmAnswered(by state: String, requestedAt: Date) -> Bool {
         guard isAlarmStep, let sent = dispatchedAt, requestedAt >= sent, let action = AlarmAction(rawValue: action) else { return false }
         if state == action.target { return true }
-        return action.isArm && ["arming", "triggered"].contains(state) && (!pending || requestedAt.timeIntervalSince(sent) >= alarmArmingSettlesAfter)
+        guard action.isArm else { return false }
+        return state == "arming" || (state == "triggered" && (!pending || requestedAt.timeIntervalSince(sent) >= alarmArmingSettlesAfter))
     }
 
     /// Ends the record without an answer: it may have gone out (`sent`), or it was too late to send it. Where nothing else is
@@ -308,7 +313,6 @@ extension HaStateStore {
             switch end {
             case .confirmed, .arming, .goingOff:
                 state.alarmOperation = nil
-                if end == .confirmed { state.restDisarm(after: operation, at: now) }
             case .failed(let message) where operation.sendUncertain != true:
                 operation.error = message
                 state.alarmOperation = operation
@@ -316,6 +320,9 @@ extension HaStateStore {
                 operation.endUnanswered(sent: end != .notSent)
                 state.alarmOperation = operation
             }
+            // Also if nothing was sent: the card was old, and the alarm is on in another mode or arming.
+            let isOn = state.readings[operation.entityID].flatMap { alarmObservation($0, entityID: operation.entityID) }.map { alarmReadsOn($0.state) } == true
+            if isOn || [.confirmed, .arming].contains(end) { state.restDisarm(after: operation, at: now) }
             state.alarmEndedAt = now
             state.alarmRevision = UUID().uuidString
             return (true, true)
@@ -375,7 +382,7 @@ extension HaStateStore {
             // The siren says nothing about the Arm itself.
             state.lateArm = LateArm.after(operation, answered: observed.state != "triggered", at: now, state.lateArm)
             state.alarmOperation = nil
-            if operation.pending, observed.state == AlarmAction(rawValue: operation.action)?.target { state.restDisarm(after: operation, at: now) }
+            if operation.pending { state.restDisarm(after: operation, at: now) }
             state.alarmEndedAt = reading.checkedAt
             // Beside an Arm without an answer the card may already have a working Disarm: tapped at this moment it still counts.
             // Only a Disarm does, and its wait goes on, so a second tap on Arm sends nothing. While the Arm ran the card's Disarm
@@ -391,11 +398,11 @@ extension HaStateStore {
 public let alarmReturnReadLimit: TimeInterval = 1
 
 extension HaCommandState {
-    /// Disarm comes where Arm was tapped, now soon after the tap: a second tap there must not turn the alarm off again. Not while
-    /// the alarm is arming, as somebody may have to go back in, and never in the entry delay or while it goes off (`disarmRests`).
+    /// Disarm comes where Arm was tapped, now soon after the tap: a second tap there must not turn the alarm off again. Never in
+    /// the entry delay or while it goes off (`disarmRests`).
     fileprivate mutating func restDisarm(after operation: AlarmOperation, at now: Date) {
         guard AlarmAction(rawValue: operation.action)?.isArm == true else { return }
-        disarmHold = (disarmHold ?? KeyHold()).resting(from: now)
+        disarmHold = (disarmHold ?? KeyHold()).resting(from: now, for: KeyHold.disarmHoldsAfterArm)
     }
 }
 
@@ -500,8 +507,8 @@ extension AlarmSnapshot {
 
 extension AlarmProgressTimeline {
     /// With what an Arm or Disarm needs: the same card a few times while it runs, no answer drawn just after the limit once
-    /// it was sent, and the next reading. While the panel is arming, a reading a minute later, also after a failed one, for 5
-    /// minutes at most, and "Was arming" planned for when the exit delay has passed. After its end the same card a few times
+    /// it was sent, and the next reading. While the panel is arming, a reading when its exit delay ends, otherwise a minute later,
+    /// also after a failed one, for 5 minutes at most, and "Was arming" planned for when the exit delay has passed. After its end the same card a few times
     /// more, the last after 2 minutes, and each second at first. So the new card doesn't depend on the end of the key's action alone.
     func addingAlarmStep(_ context: HaStoreSnapshot, now: Date) -> AlarmProgressTimeline {
         var dates = redraws + [context.alarmWasArmingAt].compactMap { $0 }, reload = reloadAt
@@ -523,8 +530,9 @@ extension AlarmProgressTimeline {
         } else if let id = context.config?.entityId, let reading = context.readings[id],
                   let panel = alarmObservation(reading, entityID: id), panel.state == "arming",
                   let changed = panel.lastChanged, abs(now.timeIntervalSince(changed)) < alarmArmingReadsFor {
-            let next = now.addingTimeInterval(alarmArmingReadAgain)
-            reload = min(reload ?? next, next)
+            let over = alarmExitDelay(reading.json).map { changed.addingTimeInterval($0 + alarmArmedReadAfter) }
+            let next = [over, now.addingTimeInterval(alarmArmingReadAgain)].compactMap { $0 }.filter { $0 > now }.min()
+            reload = [reload, next].compactMap { $0 }.min()
         }
         if let again = alarmReadsAgainAt(context, now: now) { reload = min(reload ?? again, again) }
         return AlarmProgressTimeline(redraws: Set(dates.filter { $0 > now }).sorted(), reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })

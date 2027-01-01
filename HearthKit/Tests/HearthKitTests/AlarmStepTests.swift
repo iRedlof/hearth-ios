@@ -215,39 +215,33 @@ struct AlarmStepTests {
         let home = Home("disarmed", fault: .cancelledDuringLooks, tap: .now)
         let step = try home.begin("armAway", owesNotice: true)
         _ = try await home.run(step)
-        #expect(try home.settle(step, "arming", requestedAt: 6) == false)
+        #expect(try home.settle(step, "disarmed", requestedAt: 6) == false)
         await home.notices.settle(home.store)
         #expect(home.phone.onlyWaits)
-        #expect(try home.settle(step, "armed_away", requestedAt: 41))
+        #expect(try home.settle(step, "arming", requestedAt: 7))
         await home.notices.settle(home.store)
         #expect(home.phone.silent)
     }
 
     // MARK: Arming
 
-    @Test("While the panel is arming the task looks on, and asks for a redraw at each change")
+    @Test("The first look that says arming ends the Arm: the card says Arming…, with Disarm and without a word about an answer")
     func arming() async throws {
-        let home = Home("disarmed", fault: .armingFor(10))
-        let step = try home.begin("armAway")
-        home.onLook = { seconds in
-            guard seconds >= 6, seconds < 8 else { return }
-            // The card's own reading in between leaves it alone.
-            let ended = try home.settle(step, "arming", requestedAt: seconds)
-            #expect(!ended)
-        }
-        #expect(try await home.run(step))
-        #expect(home.redraws == 2)
+        let home = Home("disarmed", fault: .armingFor(600))
+        #expect(try await home.run(try home.begin("armAway")))
+        #expect(home.looksAfterSend == 1 && home.sends.count == 1 && home.redraws == 1 && home.recordAtEnd == [nil])
         #expect(try home.record() == nil)
+        let card = try home.card()
+        #expect(card.stateWord == "Arming…" && card.actions == [.disarm] && !card.commandPending && card.commandFeedback == nil)
+        #expect(alarmProgressTimeline(try home.store.snapshot(), now: home.date).reloadAt == home.date.addingTimeInterval(60))
     }
 
-    @Test("Still arming at the last look: the card is the panel's, without a word about an answer")
-    func armingAtLastLook() async throws {
-        let home = Home("disarmed", fault: .armingFor(600))
+    @Test("Arming before the Arm was sent ends nothing")
+    func armingBefore() async throws {
+        let home = Home("arming")
         #expect(try await home.run(try home.begin("armAway")) == false)
-        #expect(home.looksAfterSend == 10)
-        #expect(try home.record() == nil)
-        #expect(try home.card().commandFeedback == nil)
-        #expect(alarmProgressTimeline(try home.store.snapshot(), now: home.date).reloadAt == home.date.addingTimeInterval(60))
+        #expect(home.sends.isEmpty)
+        #expect(try home.record()?.pending == false)
     }
 
     // MARK: The card's own readings
@@ -260,7 +254,7 @@ struct AlarmStepTests {
             #expect(try home.settle(step, state, requestedAt: at) == ends, "\(state) at \(at)")
             #expect(try home.record()?.pending == (ends ? nil : true))
         }
-        for (state, at, ends) in [("armed_away", 6.0, true), ("arming", 6, false), ("arming", 26.9, false), ("arming", 41, true), ("armed_home", 41, false)] {
+        for (state, at, ends) in [("armed_away", 6.0, true), ("arming", 1, false), ("arming", 6, true), ("triggered", 26.9, false), ("triggered", 27, true), ("armed_home", 41, false)] {
             let home = Home("disarmed"), step = try home.begin("armAway")
             try home.claim(step, at: 2)
             #expect(try home.settle(step, state, requestedAt: at) == ends, "\(state) at \(at)")
