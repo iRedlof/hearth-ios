@@ -22,12 +22,18 @@ enum AlarmActionRuntime {
             return
         }
         _ = try store.expireAlarmOperation()
-        guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action, owesNotice: HouseFeaturesStore.safetyEnabled), let config = started.config,
-              let operation = started.alarmOperation else {
+        // A Disarm that still rests reads the alarm once: in the entry delay, or while it goes off, this tap is the Disarm.
+        let tap = try await store.beginAlarmTap(expectedScope: scope, expectedRevision: revision, entityID: entityID, action: action,
+                                                owesNotice: HouseFeaturesStore.safetyEnabled, read: {
+            guard let config = try store.snapshot().config else { throw HaError("Couldn't read the selected device") }
+            return HaStateReading(entityID: entityID, json: try await HaClient(config).stateJson(entityID), checkedAt: .now)
+        })
+        guard let tap, let config = tap.started.config, let operation = tap.started.alarmOperation else {
             markRefused(action)
             return
         }
+        let started = tap.started
+        if tap.byReading { StepTiming.mark("key.read-at-tap", operation.id) }
         StepTiming.mark("pending.written", operation.id)
         await MainActor.run { RefreshSignal.shared.bump() }     // the app's own card; the widget is drawn when this returns
         let awake = CpProcessAwake(reason: "Alarm command")

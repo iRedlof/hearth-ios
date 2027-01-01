@@ -843,9 +843,10 @@ public struct HaStateStore: Sendable {
     /// `jammedRetry`: the tap is the gated Try again of this door's own failed Unlock that left it
     /// jammed; accepted only within its window (`lockJammedUnlockRetryAllowed`), checked here
     /// under the command lock, and marked on the new operation for the send.
+    /// `seen`: the alarm as this tap has just read it, because its Disarm rests (`beginAlarmTap`). Kept only if the Disarm begins.
     public func beginAlarmOperation(expectedScope: String, expectedRevision: String, entityID: String,
                                     action: String, jammedRetry: Bool = false, owesNotice: Bool = false,
-                                    now: Date = .now) throws -> HaStoreSnapshot? {
+                                    seen: HaStateReading? = nil, now: Date = .now) throws -> HaStoreSnapshot? {
         try locked {
             var stored = try read()
             let isDisarm = action == AlarmAction.disarm.rawValue, isDoor = LockAction(rawValue: action) != nil
@@ -866,6 +867,10 @@ public struct HaStateStore: Sendable {
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
             }
             let panelAction = AlarmAction(rawValue: action)
+            if panelAction == .disarm, let seen, seen.entityID == entityID, stored.readings[entityID].map({ $0.checkedAt <= seen.checkedAt }) ?? true {
+                stored.readings[entityID] = seen
+                stored.failures.removeValue(forKey: entityID)
+            }
             if panelAction == .disarm, stored.snapshot.disarmRests(at: now) { return nil }     // nothing is written
             let held = switch action {
             case LockAction.unlock.rawValue: Stored.held(&stored.lockHold, at: now, unnoted: KeyHold.doorHolds)
