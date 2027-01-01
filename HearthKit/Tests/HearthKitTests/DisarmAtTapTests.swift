@@ -191,6 +191,50 @@ struct DisarmAtTapTests {
         #expect(try store.snapshot().alarmOperation?.action != "disarm")
     }
 
+    @Test("A Lock ends while it reads, so the card's number is a new one: the siren still makes this tap the one Disarm", arguments: [false, true])
+    func lockEndsMeanwhile(locked: Bool) async throws {
+        let home = ArmHoldHome(), store = home.store
+        home.set(ArmHoldHome.lock, "unlocked")
+        try home.draw(at: -600)
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0)
+        let lock = try #require(try home.tap("lock", at: 0.5, on: ArmHoldHome.lock)), number = try store.snapshot().alarmRevision
+        let begun = try await tap(home, at: Clock(1), says: "triggered", meanwhile: {
+            _ = try #require(try store.finishLockStep(expectedScope: Self.scope, operationID: lock, outcome: locked ? nil : .noAnswer, heldSince: nil,
+                                                      now: ArmHoldHome.at(1.2)))
+            #expect(try store.snapshot().alarmRevision != number)
+        })
+        #expect(begun?.byReading == true && begun?.started.alarmOperation?.action == "disarm")
+        #expect(try await tap(home, at: Clock(2), says: "triggered") == nil)
+    }
+
+    @Test("The same Lock ends, but the alarm only says armed: nothing is sent")
+    func lockEndsArmed() async throws {
+        let home = ArmHoldHome(), store = home.store
+        home.set(ArmHoldHome.lock, "unlocked")
+        try home.draw(at: -600)
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0)
+        let lock = try #require(try home.tap("lock", at: 0.5, on: ArmHoldHome.lock))
+        #expect(try await tap(home, at: Clock(1), says: "armed_away", meanwhile: {
+            _ = try store.finishLockStep(expectedScope: Self.scope, operationID: lock, outcome: nil, heldSince: nil, now: ArmHoldHome.at(1.2))
+        }) == nil)
+        #expect(try store.snapshot().alarmOperation == nil)
+    }
+
+    @Test("A notice that was owed before the tap changes while it reads: only a new one counts")
+    func noticeSettles() async throws {
+        let home = try resting(), store = home.store, phone = ArmNoticePhone()
+        let keeper = ArmNoticeKeeper(enabled: { true }, add: { try await phone.add($0, $1, $2, $3) }, remove: { phone.remove($0, shown: $1) }, failed: { _ in })
+        await keeper.goodnightBegan("run", entityID: Self.panel, action: "armNight", at: ArmHoldHome.at(-20), store: store)
+        let before = try store.snapshot().armNotices
+        let begun = try await tap(home, at: Clock(1), says: "triggered", meanwhile: {
+            keeper.goodnightSends("run", action: "armNight", at: ArmHoldHome.at(1), reading: nil, store: store)
+            #expect(try store.snapshot().armNotices != before && store.snapshot().armNotices.map(\.id) == before.map(\.id))
+        })
+        #expect(begun?.byReading == true)
+    }
+
     @Test("The action is ended while it reads: nothing is sent")
     func cancelled() async throws {
         let home = try resting(), store = home.store, scope = home.card.requestScope, revision = home.card.alarmRevision
