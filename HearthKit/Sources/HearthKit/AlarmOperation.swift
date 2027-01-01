@@ -112,6 +112,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
             result.commandFeedback = progress.line(now: drawn).spoken      // only read out: the rail draws the step itself
             result.lockProgress = progress
             result.lockProgressDrawnAt = drawn
+            result.disarmStays = snapshot.actions.contains(.disarm) ? true : nil
             result.actions = []
             result.doorAction = nil
             return result

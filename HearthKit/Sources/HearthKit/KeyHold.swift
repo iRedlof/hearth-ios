@@ -204,8 +204,9 @@ public struct AlarmKeyHolds: Sendable, Equatable {
 
 /// The panel's keys that send, as `AlarmBeaconView` draws them.
 private func panelKeys(_ card: AlarmSnapshot) -> [AlarmAction] {
-    guard !card.requestScope.isEmpty, !card.alarmRevision.isEmpty, !card.setup, !card.commandPending,
+    guard !card.requestScope.isEmpty, !card.alarmRevision.isEmpty, !card.setup,
           !beaconNeedsSettings(card.error) else { return [] }     // sign-in errors too
+    if card.commandPending { return card.disarmStays == true ? [.disarm] : [] }
     return card.actions
 }
 

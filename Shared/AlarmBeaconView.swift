@@ -355,8 +355,10 @@ public struct AlarmBeaconView: View {
             ForEach(snap.actionSlots, id: \.self) { action in
                 if hasOrigin && snap.commandPending {
                     // The pressed key reads "Working…", the rest dim. They stay keys, so a tap doesn't open Hearth; the
-                    // store refuses it, also after the command has ended.
-                    sendingKey(action, held: snap.alarmKeyTitle(for: action.rawValue) == nil)
+                    // store refuses it, also after the command has ended. Beside the front door's command Disarm takes a tap,
+                    // so it is dimmed only while it rests.
+                    sendingKey(action, held: action == .disarm && snap.disarmStays == true ? snap.disarmDimmed == true
+                                                                                          : snap.alarmKeyTitle(for: action.rawValue) == nil)
                 } else if !hasOrigin || !snap.actions.contains(action) {
                     actionLabel(action, held: snap.lockHeld?.key == .busy)
                 } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,

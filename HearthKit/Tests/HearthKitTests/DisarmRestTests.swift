@@ -310,7 +310,7 @@ struct DisarmRestTests {
         try rests(home)
     }
 
-    @Test("Disarm that is only planned, behind the front door's running command, waits from its hand-over, 8 s")
+    @Test("Disarm in the place of Check again on the card of the front door's running command waits from that hand-over, 8 s, and not again after it")
     func behindDoorCommand() throws {
         let home = ArmHoldHome()
         home.set(Self.panel, "armed_home"); home.set(ArmHoldHome.lock, "unlocked")
@@ -320,14 +320,15 @@ struct DisarmRestTests {
         let id = try #require(try home.store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: home.card.alarmRevision,
             entityID: ArmHoldHome.lock, action: "lock", now: Self.at(-10))?.alarmOperation?.id)
         try home.draw(at: -9)
-        #expect(home.card.commandPending && home.cards.last?.card.actions == [.disarm])
-        let planned = try #require(home.cards.first { $0.card.actions == [.disarm] })
-        #expect(planned.card.disarmDimmed == true)
-        #expect(home.cards.contains { $0.at == planned.at.addingTimeInterval(Self.rest) && $0.card.disarmDimmed != true })
+        #expect(home.card.commandPending && home.card.disarmStays == true && home.cards.last?.card.actions == [.disarm])
+        #expect(home.cards.allSatisfy { ($0.card.disarmDimmed == true) == ($0.at < Self.at(-9 + Self.rest)) })
+        #expect(home.cards.contains { $0.at == Self.at(-9 + Self.rest) })       // bright by a picture of this timeline
+        #expect(try home.tap("disarm", at: -1.1) == nil)
         home.set(ArmHoldHome.lock, "locked")
         try home.end(id)
         try home.draw(at: 0)
-        try rests(home)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true)
+        #expect(try home.tap("disarm", at: 0.1) != nil)
     }
 
     // MARK: No wait

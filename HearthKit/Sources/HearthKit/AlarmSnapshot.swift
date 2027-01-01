@@ -54,6 +54,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     /// gated retry of an Unlock that left the lock jammed.
     public var lockRetry: String?
     public var lockRetryJammed: Bool?
+    /// The front door's command runs, and Disarm still takes a tap beside it (`DisarmRevisions`): the one key of the alarm that does.
+    public var disarmStays: Bool?
     /// Arm home / Arm away take no tap yet (`KeyHold`) and are drawn dimmed.
     public var armDimmed: Bool?
     /// Disarm right after "Check again", the same.
