@@ -38,7 +38,7 @@ enum AlarmActionRuntime {
         await MainActor.run { RefreshSignal.shared.bump() }     // the app's own card; the widget is drawn when this returns
         let awake = CpProcessAwake(reason: "Alarm command")
         await alarmStepPerform(endWait: alarmEndWait, handedOff: { task in awake.onExpiry { task.cancel() } }, step: { signals in
-            await run(store: store, started: started, operation: operation, config: config, clock: clock, signals: signals)
+            await run(store: store, started: started, operation: operation, config: config, clock: clock, look: tap.look, signals: signals)
             awake.end()
         })
         StepTiming.mark("intent.return", operation.id)
@@ -61,11 +61,11 @@ enum AlarmActionRuntime {
     }
 
     private static func run(store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, config: HaConfig,
-                            clock: WidgetDispatchClock, signals: AlarmStepSignals) async {
+                            clock: WidgetDispatchClock, look: AlarmTapLook?, signals: AlarmStepSignals) async {
         let client = HaClient(config), entityID = operation.entityID, scope = started.scope, looks = AlarmStepLooks()
         do {
             let confirmed = try await runAlarmStep(store: store, started: started, operation: operation, clock: clock,
-                notices: ArmNotices.keeper, signals: signals, looks: looks.count,
+                notices: ArmNotices.keeper, signals: signals, tapLook: look, looks: looks.count,
                 read: {
                     let read = await fetchHaStateReadings(config, ids: [entityID]) { id in
                         let json = try await client.stateJson(id)

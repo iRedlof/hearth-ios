@@ -84,6 +84,11 @@ public func alarmStepPerform(answerWait: Duration = alarmAnswerWait, endWait: Du
 /// What the step's own task alone knows about its command.
 private final class AlarmStepFacts: @unchecked Sendable {
     private let lock = NSLock()
+    /// Taken once: only the look before the send may be the tap's own.
+    private var tapLook: AlarmTapLook?
+    init(_ tapLook: AlarmTapLook?) { self.tapLook = tapLook }
+    func takeTapLook() -> AlarmTapLook? { lock.withLock { defer { tapLook = nil }; return tapLook } }
+
     private var values = (handedOver: false, refused: false, clearNo: false, lastState: String?.none, sendOver: Date?.none)
 
     var handedOver: Bool { lock.withLock { values.handedOver } }
@@ -107,20 +112,24 @@ private final class AlarmStepFacts: @unchecked Sendable {
 
 /// The Alarm card's one Arm or Disarm: reads the panel, claims its send in the store, sends once, looks until the panel
 /// shows it, or for an Arm that it is arming, and writes the record's end. `redraw`: the card has something new to show. An Arm's notice is with iOS before
-/// anything is sent, and follows the written end. Returns whether it did what it should.
+/// anything is sent, and follows the written end. Returns whether it did what it should. `tapLook`: the alarm as this very tap has read it.
 public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, clock: WidgetDispatchClock,
-                         notices: ArmNoticeKeeper, signals: AlarmStepSignals, looks: Int = 10, now: @escaping @Sendable () -> Date = { .now },
+                         notices: ArmNoticeKeeper, signals: AlarmStepSignals, tapLook: AlarmTapLook? = nil,
+                         instant: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock().now }, looks: Int = 10, now: @escaping @Sendable () -> Date = { .now },
                          read: @escaping @Sendable () async throws -> HaStateReading,
                          send: @escaping @Sendable (AlarmCommand, _ isAuthorized: @escaping @Sendable () -> Bool) async throws -> Void,
                          wait: @escaping @Sendable () async throws -> Void,
                          redraw: @escaping @Sendable () async -> Void) async throws -> Bool {
-    let facts = AlarmStepFacts(), scope = started.scope, id = operation.id
+    let facts = AlarmStepFacts(tapLook), scope = started.scope, id = operation.id
     let isCurrent: @Sendable () -> Bool = { alarmStepIsCurrent(store, started: started, operation: operation, now: now()) }
     await notices.began(id, store: store)
     let end: AlarmStepEnd
     do {
         let result = try await executeAlarmAction(entityID: operation.entityID, action: operation.action, isCurrent: isCurrent,
-            read: read,
+            read: {
+                if let look = facts.takeTapLook(), try look.counts(at: instant(), store.snapshot()) { return look.reading }
+                return try await read()
+            },
             send: { command in
                 defer { facts.setSendOver(now()); signals.answered() }
                 try await sendAlarmStep(command, store: store, scope: scope, id: id, clock: clock, facts: facts, now: now,

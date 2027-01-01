@@ -38,12 +38,106 @@ struct DisarmAtTapTests {
     private func tap(_ home: ArmHoldHome, _ action: String = "disarm", at clock: Clock, says state: String?, takes: TimeInterval = 0.3,
                      meanwhile: @escaping @Sendable () async throws -> Void = {}) async throws -> AlarmTap? {
         try await home.store.beginAlarmTap(expectedScope: home.card.requestScope, expectedRevision: home.card.alarmRevision, entityID: Self.panel,
-                                           action: action, now: { clock.date }, read: {
+                                           action: action, now: { clock.date }, instant: { Self.answered }, read: {
             clock.pass(takes)
             do { try await meanwhile() } catch { Issue.record(error) }
             guard let state else { throw HaError("Can't reach home") }
             return Self.reading(state, at: clock.now)
         })
+    }
+
+    private static let answered = ContinuousClock().now
+    private final class Sent: @unchecked Sendable {
+        private let lock = NSLock()
+        private var times: [TimeInterval] = [], looks = 0
+        var at: [TimeInterval] { lock.withLock { times } }
+        /// How often the step asked the alarm before its send.
+        var asked: Int { lock.withLock { looks } }
+        func look() { lock.withLock { if times.isEmpty { looks += 1 } } }
+        func send(_ seconds: TimeInterval) { lock.withLock { times.append(seconds) } }
+    }
+
+    /// Runs the step this tap began, `later` after the tap's answer came. The home needs `takes` for each answer.
+    private func run(_ tap: AlarmTap, _ store: HaStateStore, at clock: Clock, takes: TimeInterval = 0.3, later: Duration = .zero) async throws -> Sent {
+        let sent = Sent(), operation = try #require(tap.started.alarmOperation), start = Self.answered
+        let nobody = ArmNoticeKeeper(enabled: { false }, add: { _, _, _, _ in }, remove: { _, _ in }, failed: { _ in })
+        _ = try await runAlarmStep(store: store, started: tap.started, operation: operation,
+            clock: WidgetDispatchClock(tap: clock.date, now: { (clock.date, start) }, start: start), notices: nobody,
+            signals: AlarmStepSignals(handedOver: {}, answered: {}), tapLook: tap.look, instant: { start + later }, looks: 1, now: { clock.date },
+            read: {
+                sent.look()
+                clock.pass(takes)
+                return Self.reading(sent.at.isEmpty ? "triggered" : "disarmed", at: clock.now)
+            },
+            send: { _, isAuthorized in if isAuthorized() { sent.send(clock.now) } }, wait: {}, redraw: {})
+        return sent
+    }
+
+    @Test("The tap's own answer is the look before the send: however slow the home is, the one Disarm leaves right after it, and only the next look asks again",
+          arguments: [0.3, 1.2], ["pending", "triggered"])
+    func leavesAtOnce(takes: TimeInterval, state: String) async throws {
+        let home = try resting(), clock = Clock(1), tap = try #require(try await tap(home, at: clock, says: state, takes: takes))
+        let sent = try await run(tap, home.store, at: clock, takes: takes)
+        #expect(sent.at == [1 + takes] && sent.asked == 0 && clock.reads == 2)
+        #expect(try home.store.snapshot().alarmOperation == nil)
+    }
+
+    @Test("An answer that is a second old, or from the future, is asked again before the send", arguments: [(0, 0), (999, 0), (1_000, 1), (60_000, 1), (-1, 1)])
+    func oldAnswer(milliseconds: Int, asked: Int) async throws {
+        let home = try resting(), clock = Clock(1), tap = try #require(try await tap(home, at: clock, says: "triggered"))
+        let sent = try await run(tap, home.store, at: clock, later: .milliseconds(milliseconds))
+        #expect(sent.at.count == 1 && sent.asked == asked)
+        #expect(try home.store.snapshot().alarmOperation == nil)       // `home`: its folder must stay until here
+    }
+
+    @Test("A command that began or ended since the alarm was asked: it is asked again before the send", arguments: ["lock ends", "lock begins", "Goodnight's Arm"])
+    func commandBetween(what: String) async throws {
+        let home = ArmHoldHome(), store = home.store, clock = Clock(1)
+        home.set(ArmHoldHome.lock, "unlocked")
+        try home.draw(at: -600)
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0)
+        let keeper = ArmNoticeKeeper(enabled: { true }, add: { _, _, _, _ in }, remove: { _, _ in }, failed: { _ in })
+        let lock = what == "lock ends" ? try home.tap("lock", at: 0.5, on: ArmHoldHome.lock) : nil, number = try store.snapshot().alarmRevision
+        if what == "Goodnight's Arm" { await keeper.goodnightBegan("run", entityID: Self.panel, action: "armNight", at: ArmHoldHome.at(-20), store: store) }
+        let begun = try #require(try await tap(home, at: clock, says: "triggered", meanwhile: {
+            switch what {
+            case "lock ends":
+                _ = try #require(try store.finishLockStep(expectedScope: Self.scope, operationID: try #require(lock), outcome: nil, heldSince: nil, now: ArmHoldHome.at(1.2)))
+            case "lock begins":
+                _ = try #require(try store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: number, entityID: ArmHoldHome.lock, action: "lock",
+                                                               now: ArmHoldHome.at(1.1)))
+            default: keeper.goodnightSends("run", action: "armNight", at: ArmHoldHome.at(1.1), reading: nil, store: store)
+            }
+        }))
+        let sent = try await run(begun, store, at: clock)
+        #expect(begun.byReading && sent.at.count == 1 && sent.asked == 1)
+        #expect(try home.store.snapshot().alarmOperation == nil)
+    }
+
+    @Test("It counts only while the store knows of nothing newer: no end, no door's command, no later reading")
+    func counts() throws {
+        let asked = HaStoreSnapshot(config: nil, scope: Self.scope, alarmEndedAt: ArmHoldHome.at(0))
+        let look = AlarmTapLook(reading: Self.reading("triggered", at: 1), came: Self.answered, asked: CommandsSoFar(asked))
+        func counts(_ now: HaStoreSnapshot) -> Bool { look.counts(at: Self.answered, now) }
+        #expect(counts(asked))
+        #expect(!counts(HaStoreSnapshot(config: nil, scope: Self.scope, alarmEndedAt: ArmHoldHome.at(1))))
+        #expect(!counts(HaStoreSnapshot(config: nil, scope: Self.scope, alarmEndedAt: ArmHoldHome.at(0), lockEndedAt: ArmHoldHome.at(1))))
+        let door = DoorOperation(entityID: "cover.one", action: "close", startedAt: ArmHoldHome.at(1), actionRevision: "one")
+        #expect(!counts(HaStoreSnapshot(config: nil, scope: Self.scope, doorOperation: door, alarmEndedAt: ArmHoldHome.at(0))))
+        for (seconds, still) in [(0.9, true), (1, true), (1.1, false)] {
+            let now = HaStoreSnapshot(config: nil, scope: Self.scope, readings: [Self.panel: Self.reading("disarmed", at: seconds)], alarmEndedAt: ArmHoldHome.at(0))
+            #expect(counts(now) == still)
+        }
+    }
+
+    @Test("A Disarm that doesn't rest still asks before its send")
+    func ordinaryAsks() async throws {
+        let home = try resting(), clock = Clock(8), tap = try #require(try await tap(home, at: clock, says: "armed_away"))
+        #expect(!tap.byReading && tap.look == nil)
+        let sent = try await run(tap, home.store, at: clock)
+        #expect(sent.at.count == 1 && sent.asked == 1)
+        #expect(try home.store.snapshot().alarmOperation == nil)
     }
 
     @Test("In the entry delay, or while it goes off: this tap is the one Disarm, whoever armed, and no other reading decides it",
@@ -261,12 +355,13 @@ struct DisarmAtTapTests {
         #expect(clock.reads == 0)
     }
 
-    @Test("It reads with the key's own action, and the step looks at the alarm once more before it sends")
+    @Test("It reads with the key's own action, and hands the answer on to the step")
     func runtime() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("Shared/AlarmActionRuntime.swift"), encoding: .utf8)
         let tap = try #require(source.range(of: "store.beginAlarmTap(")), step = try #require(source.range(of: "try await runAlarmStep("))
         #expect(tap.upperBound < step.lowerBound && !source.contains("store.beginAlarmOperation("))
+        #expect(source.contains("look: tap.look, signals: signals)") && source.contains("tapLook: look,"))
         #expect(!source.contains("disarmTapReadLimit") && !source.contains("limit:"))      // the one limit, from the store's own function
     }
 }
