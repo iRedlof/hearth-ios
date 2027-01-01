@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import HearthKit
 
-/// Disarm in the place of "Check again" rests 8 s from the hand-over: a second tap in the same place sends nothing. In the entry
-/// delay and while the alarm is triggered it is live at once.
+/// Disarm in the place of "Check again", of an Arm key, or of "Settings" and "Sign in" rests 8 s from the hand-over: a tap meant for
+/// the key before it sends nothing. In the entry delay and while the alarm is triggered it is live at once.
 /// Times are seconds since the card with Disarm was handed over, unless a test says otherwise.
-@Suite("Disarm in the place of Check again waits 8 s, but never in the entry delay or while the alarm is triggered")
+@Suite("Disarm in the place of Check again, Arm or Settings waits 8 s, but never in the entry delay or while the alarm is triggered")
 struct DisarmRestTests {
     private static let panel = ArmHoldHome.panel, scope = "fixture", rest: TimeInterval = 8
     private static func at(_ seconds: TimeInterval) -> Date { ArmHoldHome.at(seconds) }
@@ -102,6 +102,103 @@ struct DisarmRestTests {
         try home.draw(at: 0)
         #expect(home.card.garage?.progress != nil)
         try rests(home)
+    }
+
+    // MARK: In Arm's place, whoever armed
+
+    /// The card shows the Arm keys; `refused`: after an Arm the home refused, so one of them says "Try again".
+    private func disarmed(refused: Bool = false) throws -> ArmHoldHome {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        if refused {
+            let id = try #require(try home.tap("armHome", at: -100))
+            _ = try #require(try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: .failed("x"), now: Self.at(-99)))
+            try home.draw(at: -98)
+            #expect(home.card.alarmKeyTitle(for: "armHome") == AlarmKeyText.tryAgain)
+        }
+        #expect(home.card.actions == [.armHome, .armAway])
+        return home
+    }
+
+    @Test("Armed elsewhere: Disarm comes where an Arm key or its Try again stood, and waits", arguments: ["armed_home", "armed_away", "armed_night", "arming"],
+          [false, true])
+    func armedElsewhere(state: String, refused: Bool) throws {
+        let home = try disarmed(refused: refused)
+        home.set(Self.panel, state)
+        try home.draw(at: 0)
+        #expect(home.cards.contains { $0.at == Self.at(Self.rest) && $0.card.disarmDimmed != true })
+        try rests(home)
+    }
+
+    @Test("It waits once: the same Disarm drawn again, or armed after the exit delay, doesn't begin it again")
+    func armedElsewhereOnce() throws {
+        let home = try disarmed()
+        home.set(Self.panel, "arming")
+        try home.draw(at: 0)
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 3)
+        #expect(home.card.disarmDimmed == true)
+        #expect(try home.tap("disarm", at: 7.9) == nil)
+        try home.draw(at: 20)
+        #expect(home.card.disarmDimmed != true)
+        #expect(try home.tap("disarm", at: 20.1) != nil)
+    }
+
+    @Test("After a slow read it counts from when the card with Disarm is handed over")
+    func armedElsewhereSlowRead() throws {
+        let home = try disarmed()
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0, handedOver: 12)
+        try rests(home, from: 12)
+    }
+
+    @Test("The entry delay or the siren on a card with the Arm keys: Disarm is live and bright at once", arguments: ["pending", "triggered"], [false, true])
+    func urgentInArmsPlace(state: String, refused: Bool) throws {
+        let home = try disarmed(refused: refused)
+        home.set(Self.panel, state)
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm] && home.cards.allSatisfy { $0.card.disarmDimmed != true })
+        #expect(try home.tap("disarm", at: 0.1) != nil)
+    }
+
+    @Test("Armed elsewhere, then the entry delay or the siren within the 8 s: a newer reading is enough for the tap", arguments: ["pending", "triggered"])
+    func urgentAfterArmedElsewhere(state: String) throws {
+        let home = try disarmed()
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0)
+        #expect(try home.tap("disarm", at: 1) == nil)
+        try read(home, state, at: 2)
+        #expect(try home.tap("disarm", at: 2.1) != nil)
+    }
+
+    // MARK: In the place of Settings or Sign in
+
+    private static let signIn = "Signed out: sign in again", settings = "Not found: check the entity"
+    /// The card says so a minute ago, in place of the alarm's keys. `before`: the alarm's state on the card before that.
+    private func needsHearth(_ problem: String, before: String) throws -> ArmHoldHome {
+        let home = ArmHoldHome()
+        home.set(Self.panel, before)
+        try home.draw(at: -600)
+        try home.draw(at: -60, unreachable: true, problem: problem)
+        #expect(beaconNeedsSettings(home.card.error) && home.card.error == problem)
+        return home
+    }
+
+    @Test("Readable again and armed: Disarm where Settings or Sign in stood waits", arguments: [signIn, settings], ["armed_home", "disarmed"])
+    func afterSettings(problem: String, before: String) throws {
+        let home = try needsHearth(problem, before: before)
+        home.set(Self.panel, "armed_away")
+        try home.draw(at: 0)
+        try rests(home)
+    }
+
+    @Test("Readable again in the entry delay or with the siren on: Disarm is live at once", arguments: ["pending", "triggered"])
+    func urgentAfterSettings(state: String) throws {
+        let home = try needsHearth(Self.signIn, before: "disarmed")
+        home.set(Self.panel, state)
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm] && home.cards.allSatisfy { $0.card.disarmDimmed != true })
+        #expect(try home.tap("disarm", at: 0.1) != nil)
     }
 
     // MARK: Entry delay and triggered
@@ -209,7 +306,7 @@ struct DisarmRestTests {
 
     // MARK: No wait
 
-    @Test("Without Check again before it there is no wait", arguments: ["armed_home", "arming", "pending", "triggered"])
+    @Test("Disarm stood there before: no wait", arguments: ["armed_home", "arming", "pending", "triggered"])
     func ordinary(state: String) throws {
         let home = ArmHoldHome()
         home.set(Self.panel, "armed_home")
@@ -220,7 +317,7 @@ struct DisarmRestTests {
         #expect(try home.tap("disarm", at: 0.1) != nil)
     }
 
-    @Test("Arm stood there since: no wait")
+    @Test("Arm stood there since: it waits from the card with Disarm")
     func armSince() throws {
         let home = try unread()
         home.set(Self.panel, "disarmed")
@@ -228,8 +325,7 @@ struct DisarmRestTests {
         #expect(home.card.actions == [.armHome, .armAway])
         home.set(Self.panel, "armed_home")
         try home.draw(at: 0)
-        #expect(home.card.disarmDimmed != true)
-        #expect(try home.tap("disarm", at: 0.1) != nil)
+        try rests(home)
     }
 
     @Test("Check again planned for a Disarm without an answer counts only once its time has come", arguments: [(50.0, false), (95.0, true)])

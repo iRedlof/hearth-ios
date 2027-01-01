@@ -158,14 +158,47 @@ struct ArmHoldTests {
         #expect(try home.tap("armHome", at: 5 + Self.holds + Self.more) != nil)
     }
 
-    @Test("Disarm is never held, not even right after")
+    @Test("Someone else arms right after: Disarm in Arm's place waits its own 8 s, not Arm's three minutes")
     func disarmFree() throws {
         let home = try disarmed(byThisCard: true)
         #expect(try home.tap("armHome", at: 5) == nil)
         home.set(ArmHoldHome.panel, "armed_away")               // someone else armed it
         try home.draw(at: 10)
         #expect(home.card.actions == [.disarm])
-        #expect(try home.tap("disarm", at: 10.2) != nil)
+        #expect(try home.tap("disarm", at: 10.2) == nil)
+        #expect(try home.tap("disarm", at: 17.9) == nil)
+        #expect(try home.tap("disarm", at: 18) != nil)
+    }
+
+    @Test("Arm where Settings or Sign in stood waits 8 s, once; a tap in between makes it no longer", arguments: ["Signed out: sign in again", "Not found: check the entity"],
+          ["armHome", "armAway"])
+    func afterSettings(problem: String, key: String) throws {
+        let home = ArmHoldHome()
+        try home.draw(at: -600)
+        try home.draw(at: -60, unreachable: true, problem: problem)
+        #expect(beaconNeedsSettings(home.card.error))
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.armHome, .armAway])
+        #expect(home.cards.allSatisfy { ($0.card.armDimmed == true) == ($0.at < ArmHoldHome.at(8)) } && home.cards.contains { $0.at == ArmHoldHome.at(8) })
+        try home.draw(at: 3)                                    // drawn again: not anew
+        for seconds in [3.1, 7.9] { #expect(try home.tap(key, at: seconds) == nil) }
+        #expect(try home.tap(key, at: 8) != nil)
+    }
+
+    @Test("Disarm stood before Settings, or Arm's three minutes still run: they count as without it")
+    func settingsShortensNothing() throws {
+        let before = ArmHoldHome()
+        before.set(ArmHoldHome.panel, "armed_home")
+        try before.draw(at: -600)
+        try before.draw(at: -60, unreachable: true, problem: "Signed out: sign in again")
+        before.set(ArmHoldHome.panel, "disarmed")
+        try before.draw(at: 0)
+        #expect(try before.tap("armHome", at: Self.holds - 0.1) == nil)
+        let during = try disarmed(byThisCard: true)
+        try during.draw(at: 50, unreachable: true, problem: "Signed out: sign in again")
+        try during.draw(at: 60)
+        #expect(try during.tap("armHome", at: Self.holds - 0.1) == nil)
+        #expect(try during.tap("armHome", at: Self.holds + Self.more) != nil)
     }
 
     @Test("Door and garage keys are free", arguments: ["unlock", "lock"])
@@ -217,12 +250,13 @@ struct ArmHoldTests {
         #expect(home.cards.last?.at == ArmHoldHome.at(Self.holds - 5 + Self.more))
     }
 
-    @Test("Disarm on the card is never dimmed by it")
+    @Test("Disarm on the card isn't dimmed by it, only for its own 8 s")
     func disarmBright() throws {
         let home = try disarmed(byThisCard: true)
         home.set(ArmHoldHome.panel, "armed_away")
         try home.draw(at: 10)
-        #expect(home.cards.count == 1 && home.card.armDimmed != true)
+        #expect(home.cards.map(\.at) == [10, 12, 18].map(ArmHoldHome.at))
+        #expect(home.cards.allSatisfy { $0.card.armDimmed != true && ($0.card.disarmDimmed == true) == ($0.at < ArmHoldHome.at(18)) })
     }
 
     @Test("A stored file from before this rule is still read, and a stored card too")

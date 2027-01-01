@@ -13,7 +13,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// word and whatever stood there before: from its first hand-over on. One only planned waits from its time on, and
     /// again from that hand-over. A tap in that time doesn't make it longer.
     static let retryHolds: TimeInterval = 5
-    /// How long Disarm waits in the place of "Check again", or where this phone's own Arm was tapped, counted the same way.
+    /// How long Disarm waits in the place of "Check again", of an Arm key, whoever armed, or of "Settings" and "Sign in", counted
+    /// the same way. So long Arm waits after those two as well.
     /// Never in the entry delay or while the alarm is triggered (`HaStoreSnapshot.disarmRests`).
     static let disarmHolds: TimeInterval = 8
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
@@ -24,6 +25,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// A later entry of the timeline handed over last shows the old key from then on. It counts once that time has come,
     /// and not at all if another timeline comes before.
     private(set) var oldPlanned: Date?
+    /// "Settings" or "Sign in" stood here last: the new key then waits `disarmHolds`, unless a longer wait runs or is due. Only
+    /// used for Arm. Optional: a file from before this has none.
+    private(set) var settingsStood: Bool?
     private(set) var from: Date?
     private(set) var until: Date?
     /// The failed command after which the key was handed over and waits or has waited: drawn again it doesn't wait anew.
@@ -72,7 +76,18 @@ public struct KeyHold: Codable, Sendable, Equatable {
             let shown = max(date, now)
             next = KeyHold(oldStood: false, from: holds < Self.holdsAfterTap ? shown : now, until: shown.addingTimeInterval(holds),
                            retried: retry)
+        } else if new, settingsStood == true {
+            let shown = max(date, now), end = shown.addingTimeInterval(Self.disarmHolds)
+            next.settingsStood = nil
+            if !holds(at: shown) || until.map({ $0 < end }) == true { next.from = shown; next.until = end }
         }
+        return next
+    }
+
+    /// A card with "Settings" or "Sign in" in this place is handed over. The old key before it still counts.
+    func settingsShown() -> KeyHold {
+        var next = self
+        next.settingsStood = true
         return next
     }
 
@@ -128,9 +143,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
 
 /// The holds of the Alarm card, place by place.
 public struct AlarmKeyHolds: Sendable, Equatable {
-    /// Arm in Disarm's place.
+    /// Arm in the place of Disarm, and shorter of "Settings" or "Sign in".
     var arm = KeyHold()
-    /// Disarm in the place of "Check again", or where this phone's own Arm was tapped.
+    /// Disarm in the place of "Check again", of an Arm key, or of "Settings" or "Sign in".
     var disarm = KeyHold()
     /// Unlock, and the garage's Open, in the place of any other key that takes a tap there.
     var lock = KeyHold(), garage = KeyHold()
@@ -146,14 +161,14 @@ public struct AlarmKeyHolds: Sendable, Equatable {
         // A Disarm planned behind a running Arm or Disarm counts once its time has come.
         let runs = cards.first.map { $0.card.commandPending && $0.card.operation?.isAlarmStep == true } ?? false
         for (at, card) in cards {
-            let panel = panelKeys(card), door = lockKey(card), cover = garageKey(card)
+            let panel = panelKeys(card), door = lockKey(card), cover = garageKey(card), settings = settingsStand(card)
+            if settings { next.arm = next.arm.settingsShown() }
             next.arm = next.arm.showing(old: panel.contains(.disarm), new: panel.contains(where: \.isArm),
                                         at: at, now: now, holds: KeyHold.armHolds, plans: runs)
             // A card without a key there, as while a command runs, changes nothing: what stood there before still counts.
-            let check = checkAgainStands(card)
-            next.disarm = next.disarm.showing(old: check, new: panel.contains(.disarm) && !check,
+            let check = checkAgainStands(card), arms = panel.contains(where: \.isArm) && !panel.contains(.disarm)
+            next.disarm = next.disarm.showing(old: check || arms || settings, new: panel.contains(.disarm) && !check,
                                               at: at, now: now, holds: KeyHold.disarmHolds, plans: true)
-            if !check, at <= now, panel.contains(where: \.isArm) { next.disarm = next.disarm.forgettingOld() }
             next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
                                           at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                           retry: failedUnlock(card))
@@ -197,6 +212,11 @@ private func checkAgainStands(_ card: AlarmSnapshot) -> Bool {
     if card.actionSlots.isEmpty { return card.stale || card.error != nil || card.tone == .offline }
     guard let operation = card.operation, operation.sendUncertain == true || operation.notSent == true else { return false }
     return card.actions.contains { $0.rawValue == operation.action }
+}
+
+/// Whether "Settings" or "Sign in" stands in place of the alarm's keys, as `AlarmBeaconView.recoveryKey` draws it.
+private func settingsStand(_ card: AlarmSnapshot) -> Bool {
+    !card.requestScope.isEmpty && !card.setup && beaconNeedsSettings(card.error)
 }
 
 /// "Settings", "Sign in" or the row that asks to choose a door: it opens Hearth.

@@ -273,7 +273,7 @@ struct UnsentDisarmTests {
         #expect(try home.tap("disarm", at: 8) != nil)
     }
 
-    @Test("Arm stood there in between: Disarm doesn't wait")
+    @Test("Arm stood there in between: Disarm waits 8 s from its own card")
     func armBetween() throws {
         let home = ArmHoldHome(), id = try unsentOnTheCard(home)
         home.set(Self.panel, "disarmed")
@@ -282,8 +282,9 @@ struct UnsentDisarmTests {
         try home.draw(at: 0)
         home.set(Self.panel, "armed_home")
         try home.draw(at: 5)
-        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true)
-        #expect(try home.tap("disarm", at: 6) != nil)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
+        #expect(try home.tap("disarm", at: 12.9) == nil)
+        #expect(try home.tap("disarm", at: 13) != nil)
     }
 
     @Test("A file from before this rule, with the record already there: the first card handed over keeps it")
@@ -316,7 +317,7 @@ struct UnsentDisarmTests {
         #expect(try home.tap("armAway", at: 5) == nil)
     }
 
-    @Test("Turned off and on again within the 8 s: what is left of them still counts, and Arm's three minutes are the same")
+    @Test("Turned off and on again within the 8 s: they begin again with the new card, and Arm's three minutes are the same")
     func offAndOn() throws {
         let home = ArmHoldHome(), id = try unsentOnTheCard(home)
         try home.store.recheckDisarm(now: ArmHoldHome.at(-1))
@@ -331,8 +332,8 @@ struct UnsentDisarmTests {
         home.set(Self.panel, "armed_home")
         try home.draw(at: 3)
         #expect(home.card.disarmDimmed == true)
-        #expect(try home.tap("disarm", at: 7.9) == nil)
-        #expect(try home.tap("disarm", at: 8) != nil)
+        #expect(try home.tap("disarm", at: 10.9) == nil)
+        #expect(try home.tap("disarm", at: 11) != nil)
     }
 
     @Test("A wait of Disarm alone holds no Arm; one stored before this version is read")

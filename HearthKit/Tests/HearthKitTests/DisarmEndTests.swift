@@ -166,8 +166,8 @@ struct DisarmEndTests {
         #expect(try !home.store.snapshot().disarmRests(at: home.date))
     }
 
-    @Test("The Arm keys are back after a refused Arm: armed elsewhere later, Disarm works at once")
-    func noRestAfterRefusedArm() throws {
+    @Test("The Arm keys are back after a refused Arm: armed elsewhere later, Disarm in their place waits 8 s from its own card")
+    func restsAfterRefusedArm() throws {
         let home = ArmHoldHome()
         try home.draw(at: -600)
         let id = try #require(try home.tap("armHome", at: 0))
@@ -176,8 +176,9 @@ struct DisarmEndTests {
         #expect(home.card.actions == [.armHome, .armAway])
         home.set(ArmHoldHome.panel, "armed_away")
         try home.draw(at: 30)
-        #expect(home.card.disarmDimmed != true)
-        #expect(try home.tap("disarm", at: 30.1) != nil)
+        #expect(home.card.disarmDimmed == true)
+        #expect(try home.tap("disarm", at: 37.9) == nil)
+        #expect(try home.tap("disarm", at: 38) != nil)
     }
 
     @Test("The card is old and says Disarmed, but somebody armed elsewhere: Arm sends nothing, and the Disarm that comes rests",
