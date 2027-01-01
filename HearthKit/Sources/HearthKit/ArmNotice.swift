@@ -42,7 +42,7 @@ public struct ArmNotice: Codable, Equatable, Sendable {
 
     /// Its own for every Arm: an old one's late cancel never takes a newer one's.
     var isGoodnight: Bool { goodnightRuns != nil }
-    public var id: String { ArmNoticeText.idPrefix + operationID }
+    public var id: String { (isGoodnight ? ArmNoticeText.goodnightPrefix : ArmNoticeText.idPrefix) + operationID }
 
     func sent(at date: Date, reading: HaStateReading?, action: String? = nil) -> ArmNotice {
         var next = self
@@ -102,6 +102,9 @@ public enum ArmNoticeText {
     /// No card reading decides for so long after Goodnight's start, while its run goes on.
     static let goodnightRun: TimeInterval = 150
     public static let idPrefix = "safety-arm-"
+    static let goodnightPrefix = idPrefix + "goodnight-"
+    /// Only Goodnight's notice may come through a Focus: it is for the time when people sleep.
+    public static func isTimeSensitive(_ id: String) -> Bool { id.hasPrefix(goodnightPrefix) }
 
     public static let cantConfirm = (title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
 

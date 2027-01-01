@@ -77,11 +77,12 @@ enum HouseNotify {
     }
 
     /// One notice, now or in `seconds`; returns once iOS has it.
-    static func add(id: String, title: String, body: String, after seconds: TimeInterval?) async throws {
+    static func add(id: String, title: String, body: String, after seconds: TimeInterval?, timeSensitive: Bool) async throws {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if timeSensitive { content.interruptionLevel = .timeSensitive }
         let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }

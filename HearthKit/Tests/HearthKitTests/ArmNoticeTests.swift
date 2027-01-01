@@ -403,7 +403,7 @@ final class ArmNoticePhone: @unchecked Sendable {
     var titles: [String] { shown.map(\.title) }
     var silent: Bool { waiting.isEmpty && shown.isEmpty }
     var onlyWaits: Bool { waiting.count == 1 && shown.isEmpty }
-    func waitsOnly(for arm: String) -> Bool { onlyWaits && waiting[ArmNoticeText.idPrefix + arm] != nil }
+    func waitsOnly(for arm: String) -> Bool { onlyWaits && waiting.keys.allSatisfy { $0.hasPrefix(ArmNoticeText.idPrefix) && $0.hasSuffix(arm) } }
     /// Of those shown at once.
     var bodies: [String] { lock.withLock { _bodies } }
     var removedLate: Int { lock.withLock { _removedLate } }

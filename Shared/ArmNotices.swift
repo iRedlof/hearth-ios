@@ -8,7 +8,7 @@ enum ArmNotices {
 
     static let keeper = ArmNoticeKeeper(
         enabled: { HouseFeaturesStore.safetyEnabled },
-        add: { try await HouseNotify.add(id: $0, title: $1, body: $2, after: $3) },
+        add: { try await HouseNotify.add(id: $0, title: $1, body: $2, after: $3, timeSensitive: ArmNoticeText.isTimeSensitive($0)) },
         remove: { HouseNotify.remove(id: $0, shown: $1) },
         failed: { logger.error("arm notice: \($0.localizedDescription, privacy: .public)") })
 

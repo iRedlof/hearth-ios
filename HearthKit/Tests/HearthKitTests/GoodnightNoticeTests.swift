@@ -356,6 +356,16 @@ struct GoodnightNoticeTests {
         #expect(try goodnight.home.tap("disarm", at: 8) != nil)
     }
 
+    @Test("Goodnight's notice is time sensitive, a card's isn't")
+    func timeSensitive() async throws {
+        let home = GoodnightNoticeHome()
+        await home.keeper.began(try home.tap("armHome"), store: home.store)
+        #expect(home.phone.waiting.keys.map(ArmNoticeText.isTimeSensitive) == [false])
+        let goodnight = GoodnightNoticeHome()
+        await goodnight.begin()
+        #expect(goodnight.phone.waiting.keys.map(ArmNoticeText.isTimeSensitive) == [true])
+    }
+
     @Test("Every run has its own notice")
     func ownID() async throws {
         let home = GoodnightNoticeHome(armsTo: "disarmed")
