@@ -11,6 +11,8 @@ struct LateArmTests {
     private func reload(_ home: Home, after seconds: TimeInterval = 0) throws -> Date? {
         alarmProgressTimeline(try home.store.snapshot(), now: home.date.addingTimeInterval(seconds)).reloadAt
     }
+    /// Every Disarm asks for that reading; only behind such an Arm "Disarmed" also turns old without it, 8 s later.
+    private func old(_ home: Home) throws -> Date? { try home.store.snapshot().lateArmOldAt }
     /// The card's Disarm works.
     private func disarm(_ home: Home) async throws {
         home.fault = .none
@@ -25,7 +27,7 @@ struct LateArmTests {
         try await disarm(home)
         let due = home.date.addingTimeInterval(12)
         #expect(try home.card().actions == [.armHome, .armAway])
-        #expect(try reload(home) == due)
+        #expect(try reload(home) == due && old(home) == due.addingTimeInterval(8))
         #expect(try reload(home, after: 5) == due)      // a card drawn in between keeps it
         try home.read(action == "armHome" ? "armed_home" : "armed_away", at: home.seconds + 12)
         let card = try home.card()
@@ -97,7 +99,7 @@ struct LateArmTests {
         _ = try #require(try home.store.finishAlarmStep(expectedScope: Home.scope, operationID: arm.operation.id, end: .noAnswer, now: home.date))
         #expect(try home.card().commandFeedback == alarmNoAnswer)
         try await disarm(home)
-        #expect(try reload(home) == home.date.addingTimeInterval(12))
+        #expect(try reload(home) == home.date.addingTimeInterval(12) && old(home) == home.date.addingTimeInterval(20))
     }
 
     @Test("Also when iOS ended Hearth during the Arm, and when the card's own reading ends the Disarm")
@@ -113,7 +115,7 @@ struct LateArmTests {
                                     checkedAt: home.tap.addingTimeInterval(6)),
             requestedAt: home.tap.addingTimeInterval(6), now: home.tap.addingTimeInterval(6)))
         home.seconds = 6
-        #expect(try reload(home) == home.tap.addingTimeInterval(18))
+        #expect(try reload(home) == home.tap.addingTimeInterval(18) && old(home) == home.tap.addingTimeInterval(26))
     }
 
     @Test("An Arm the home answered, or that never went out, leaves nothing behind: only the reading after every Disarm", arguments: [
@@ -199,6 +201,7 @@ struct LateArmTests {
         try home.draw(at: 93)
         #expect(home.card.actions == [.armHome, .armAway])
         #expect(alarmProgressTimeline(try home.store.snapshot(), now: ArmHoldHome.at(93)).reloadAt == ArmHoldHome.at(104))
+        #expect(try home.store.snapshot().lateArmOldAt == ArmHoldHome.at(112))
         home.set(ArmHoldHome.panel, "armed_away")
         try home.draw(at: 104)
         #expect(home.card.actions == [.disarm])
