@@ -6,14 +6,16 @@ private typealias Home = ArmHoldHome
 
 private final class LooksAtDoor: @unchecked Sendable {
     private let lock = NSLock()
-    private var waits: [TimeInterval] = [], looks = 0
+    private var waits: [TimeInterval] = [], looks = 0, readings: [HaStateReading] = []
     var waited: [TimeInterval] { lock.withLock { waits } }
     var count: Int { lock.withLock { looks } }
     func wait(_ seconds: TimeInterval) { lock.withLock { waits.append(seconds) } }
     func look() { lock.withLock { looks += 1 } }
+    var kept: [HaStateReading] { lock.withLock { readings } }
+    func keep(_ reading: HaStateReading) { lock.withLock { readings.append(reading) } }
 }
 
-@Suite("A Disarm took the card over from a Lock that had left: with Safety alerts on, a door that stayed open is still told")
+@Suite("A Disarm took the card over from a Lock or Unlock that had left: the door is looked at once its rest is over")
 struct LockAfterDisarmTests {
     /// The key was tapped at 0, its request left at 0.125 (`sent`), and Disarm was tapped at 3. The door rests until 15.
     private func overtaken(_ action: String = "lock", sent: Bool = true) throws -> (home: Home, step: AlarmOperation) {
@@ -27,27 +29,29 @@ struct LockAfterDisarmTests {
         return (home, step)
     }
 
-    @Test("The door is read once when its rest is over, and nothing is sent or written",
+    @Test("The door is read once when its rest is over, what it says is kept, and nothing is sent",
           arguments: [("unlocked", LockAfterDisarm.notLocked), ("open", .notLocked), ("jammed", .notLocked), ("unlocking", .notLocked), ("locked", .locked),
-                      ("locking", .unknown), ("unavailable", .unknown), ("silent", .unknown)])
-    func oneLook(state: String, expected: LockAfterDisarm) async throws {
-        let (home, step) = try overtaken(), store = home.store, looks = LooksAtDoor(), before = try store.snapshot()
-        let end = try await lockAfterDisarm(step, enabled: true, left: { try store.snapshot().lockRetryLeft }, read: {
+                      ("locking", .unknown), ("unavailable", .unknown), ("silent", .unknown)], ["lock", "unlock"])
+    func oneLook(door: (state: String, expected: LockAfterDisarm), action: String) async throws {
+        let (home, step) = try overtaken(action), state = door.state, store = home.store, looks = LooksAtDoor(), before = try store.snapshot()
+        let end = try await lockAfterDisarm(step, left: { try store.snapshot().lockRetryLeft }, read: {
             looks.look()
             guard state != "silent" else { throw URLError(.timedOut) }
             return Home.reading(Home.lock, state, at: 15)
-        }, sleep: { looks.wait($0) }, now: { Home.at(4) })
-        #expect(end == expected && looks.count == 1 && looks.waited == [11])
+        }, keep: { looks.keep($0) }, sleep: { looks.wait($0) }, now: { Home.at(4) })
+        #expect(end == door.expected && looks.count == 1 && looks.waited == [11])
+        #expect(looks.kept == (state == "silent" ? [] : [Home.reading(Home.lock, state, at: 15)]))
         let after = try home.store.snapshot()
         #expect(after.alarmOperation == before.alarmOperation && after.alarmRevision == before.alarmRevision && after.readings == before.readings)
     }
 
-    @Test("Not without Safety alerts, not for an Unlock, and not for a Lock that hadn't left", arguments: ["off", "unlock", "not sent"])
-    func notTold(why: String) async throws {
-        let (home, step) = try overtaken(why == "unlock" ? "unlock" : "lock", sent: why != "not sent"), store = home.store, looks = LooksAtDoor()
-        let end = try await lockAfterDisarm(step, enabled: why != "off", left: { try store.snapshot().lockRetryLeft },
-            read: { looks.look(); return Home.reading(Home.lock, "unlocked", at: 15) }, sleep: { looks.wait($0) }, now: { Home.at(4) })
-        #expect(end == nil && looks.count == 0 && looks.waited.isEmpty)
+    @Test("Not after one that hadn't left: nothing is on its way to the door", arguments: ["lock", "unlock"])
+    func notLooked(action: String) async throws {
+        let (home, step) = try overtaken(action, sent: false), store = home.store, looks = LooksAtDoor()
+        let end = try await lockAfterDisarm(step, left: { try store.snapshot().lockRetryLeft },
+            read: { looks.look(); return Home.reading(Home.lock, "unlocked", at: 15) }, keep: { looks.keep($0) }, sleep: { looks.wait($0) },
+            now: { Home.at(4) })
+        #expect(end == nil && looks.count == 0 && looks.waited.isEmpty && looks.kept.isEmpty)
         #expect(try home.store.snapshot().alarmOperation?.action == "disarm")
     }
 
@@ -60,22 +64,36 @@ struct LockAfterDisarmTests {
             #expect(try store.beginAlarmOperation(expectedScope: "fixture", expectedRevision: revision, entityID: Home.lock, action: "lock",
                                                   now: Home.at(15.5)) != nil)
         }
-        let end = try await lockAfterDisarm(step, enabled: true, left: { try store.snapshot().lockRetryLeft }, read: {
+        let end = try await lockAfterDisarm(step, left: { try store.snapshot().lockRetryLeft }, read: {
             looks.look()
             if when == "while it looks" { try lockAgain() }
             return Home.reading(Home.lock, "unlocked", at: 16)
-        }, sleep: { looks.wait($0); if when == "while it waits" { try lockAgain() } }, now: { Home.at(6) })
-        #expect(end == nil && looks.count == (when == "while it looks" ? 1 : 0))
+        }, keep: { looks.keep($0) }, sleep: { looks.wait($0); if when == "while it waits" { try lockAgain() } }, now: { Home.at(6) })
+        #expect(end == nil && looks.count == (when == "while it looks" ? 1 : 0) && looks.kept.isEmpty)
         #expect(try home.store.snapshot().alarmOperation?.action == "lock")
     }
 
+    @Test("What it kept is on the next card, also if the home can't be reached for that one", arguments: [("lock", "locked", "Locked"), ("unlock", "unlocked", "Unlocked")])
+    func shown(action: String, state: String, word: String) async throws {
+        let (home, step) = try overtaken(action), store = home.store, disarm = try #require(try store.snapshot().alarmOperation?.id)
+        _ = try #require(try store.observeAlarmOperation(expectedScope: "fixture", operationID: disarm, reading: Home.reading(Home.panel, "disarmed", at: 3.5)))
+        _ = try #require(try store.finishAlarmStep(expectedScope: "fixture", operationID: disarm, end: .confirmed, now: Home.at(4)))
+        try home.draw(at: 4.25)
+        let end = try await lockAfterDisarm(step, left: { try store.snapshot().lockRetryLeft }, read: { Home.reading(Home.lock, state, at: 15) },
+            keep: { _ = try store.merge([Home.lock: $0], expectedScope: "fixture", checkedAt: $0.checkedAt) }, sleep: { _ in }, now: { Home.at(4) })
+        #expect(end == (state == "locked" ? .locked : .notLocked))
+        let card = alarmStoredSnapshot(try home.store.snapshot(), now: Home.at(15.25))
+        #expect(card.doorState == word && !card.doorStale)
+    }
+
     /// The runtime isn't in this package, so its text is looked at.
-    @Test("The runtime looks after every end of a Lock's step but one that was repeated, which tells its own; the words are the same")
+    @Test("The runtime looks after every end of the step and asks for a card; only for a Lock that wasn't repeated, and with Safety alerts on, it tells")
     func runtime() throws {
         let text = try CpWidgetRefreshArrowTests.source("Shared/LockStepRuntime.swift")
-        #expect(text.contains("if !isRepeated { await tellAfterDisarm(operation, client: client, config: config, store: store) }\n            awake.end()"))
-        let tells = try CpWidgetRefreshArrowTests.lines(text, from: "private static func tellAfterDisarm(", to: "\n    }\n").joined(separator: "\n")
-        #expect(tells.contains("enabled: HouseFeaturesStore.safetyEnabled") && tells.contains("case .notLocked: postWontLock(entityID)"))
+        #expect(text.contains("await lookAfterDisarm(operation, tells: !isRepeated, scope: scope, client: client, config: config, store: store)\n            awake.end()"))
+        let tells = try CpWidgetRefreshArrowTests.lines(text, from: "private static func lookAfterDisarm(", to: "\n    }\n").joined(separator: "\n")
+        #expect(tells.contains("guard let end else { return }\nawait notify()\nguard tells, operation.action == LockAction.lock.rawValue, HouseFeaturesStore.safetyEnabled else { return }"))
+        #expect(tells.contains("case .notLocked: postWontLock(entityID)"))
         #expect(!tells.contains("callService") && !tells.contains("store.begin") && !tells.contains("store.finish"))
         #expect(text.components(separatedBy: "postWontLock(entityID)").count == 3)
     }
