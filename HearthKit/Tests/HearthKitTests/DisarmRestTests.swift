@@ -204,27 +204,70 @@ struct DisarmRestTests {
         #expect(try home.tap("disarm", at: 8) != nil)
     }
 
-    @Test("Armed was read in between, the alarm goes off, or the Arm was never sent: live at once", arguments: ["armed", "siren", "never sent"])
+    @Test("Armed or disarmed was read in between, the alarm goes off, or the Arm was never sent: live at once",
+          arguments: ["armed_away", "disarmed", "siren", "never sent"])
     func pendingIsEntryDelay(why: String) throws {
         let home = try ownArm(.failed("x"), sent: why != "never sent")
-        if why == "armed" { try read(home, "armed_away", at: 1) }
+        if ["armed_away", "disarmed"].contains(why) { try read(home, why, at: 1) }
         try read(home, why == "siren" ? "triggered" : "pending", at: 2)
         #expect(try home.tap("disarm", at: 2.1) != nil)
     }
 
-    @Test("More than 5 minutes after the own Arm, or after a Disarm, \"pending\" is the entry delay again", arguments: [false, true])
-    func pendingLater(disarmed: Bool) throws {
-        let home = try ownArm(.failed("x")), start: TimeInterval = disarmed ? 100 : 400
-        if disarmed {
-            let id = try #require(try home.tap("disarm", at: 10))
-            _ = try #require(try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: .confirmed, now: Self.at(12)))
-        }
-        home.set(Self.panel, "disarmed")
-        try home.draw(at: start - 50)
+    /// "pending" on the card handed over at `seconds`: Disarm is bright and works at once.
+    private func entryDelay(_ home: ArmHoldHome, at seconds: TimeInterval) throws {
         home.set(Self.panel, "pending")
-        try home.draw(at: start)
-        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed != true)
-        #expect(try home.tap("disarm", at: start + 0.1) != nil)
+        try home.draw(at: seconds)
+        #expect(home.card.actions == [.disarm] && home.cards.allSatisfy { $0.card.disarmDimmed != true })
+        #expect(try home.tap("disarm", at: seconds + 0.1) != nil)
+    }
+
+    @Test("Arming, then the home can't be reached, once or twice, and \"pending\" comes back: another key stood there since, so it is the entry delay", arguments: [1, 2])
+    func pendingAfterLostConnection(times: Int) throws {
+        let home = try ownArm(.arming, says: "arming")
+        for time in 1...times {
+            if time > 1 { try home.draw(at: TimeInterval(time) * 6 - 5) }
+            try home.draw(at: TimeInterval(time) * 6 - 2, unreachable: true)
+            #expect(home.card.actionSlots.isEmpty)
+        }
+        try entryDelay(home, at: TimeInterval(times) * 6)
+    }
+
+    /// An Arm sent so long before the card at 0, and ended so long after that.
+    private func ownArm(sentBefore: TimeInterval, endedAfter: TimeInterval, _ end: AlarmStepEnd, reads state: String?) throws -> ArmHoldHome {
+        let home = try disarmed(), id = try #require(try home.tap("armAway", at: -sentBefore - 0.5))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: Self.scope, operationID: id, now: Self.at(-sentBefore)) == .claimed)
+        if let state {
+            _ = try #require(try home.store.observeAlarmOperation(expectedScope: Self.scope, operationID: id, reading: ArmHoldHome.reading(Self.panel, state, at: 1 - sentBefore)))
+        }
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: Self.scope, operationID: id, end: end, now: Self.at(endedAfter - sentBefore)))
+        return home
+    }
+
+    @Test("The looks end after 21 s and the panel still says \"pending\": Disarm waits its 8 s to the end, also past 30 s after the Arm, once")
+    func pendingAtTheLooksEnd() throws {
+        let home = try ownArm(sentBefore: 25, endedAfter: 21, .failed("x"), reads: "pending")
+        home.set(Self.panel, "pending")
+        try home.draw(at: 0)
+        try home.draw(at: 6)
+        try rests(home)
+    }
+
+    @Test("The first card with Disarm comes 90 s after the Arm and says \"pending\": it works at once")
+    func pendingOnALateCard() throws {
+        try entryDelay(try ownArm(sentBefore: 90, endedAfter: 21, .failed("x"), reads: "pending"), at: 0)
+    }
+
+    @Test("The clock is set back after the Arm: \"pending\" makes Disarm work at once")
+    func pendingAfterClockSetBack() throws {
+        try entryDelay(try ownArm(sentBefore: 5, endedAfter: 1, .arming, reads: "pending"), at: -100)
+    }
+
+    @Test("The Arm had no answer and \"Check again\" stood there: \"pending\" 20 s after the Arm makes Disarm work at once")
+    func pendingAfterCheckAgain() throws {
+        let home = try ownArm(sentBefore: 20, endedAfter: 10, .noAnswer, reads: nil)
+        try home.draw(at: -9)
+        #expect(home.card.alarmKeyTitle(for: "armAway") == AlarmKeyText.checkAgain)
+        try entryDelay(home, at: 0)
     }
 
     // MARK: In the place of Settings or Sign in

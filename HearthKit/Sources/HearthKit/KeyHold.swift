@@ -17,6 +17,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// the same way. So long Arm waits after those two as well.
     /// Never in the entry delay or while the alarm is triggered (`HaStoreSnapshot.disarmRests`).
     static let disarmHolds: TimeInterval = 8
+    /// In a wait of Disarm that begins so soon after this phone's own Arm, "pending" may be the exit delay.
+    static let exitDelayMayFollow: TimeInterval = 30
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
     static let redraws: [TimeInterval] = [2, 10, 30, 60, 120]
 
@@ -28,6 +30,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// "Settings" or "Sign in" stood here last: the new key then waits `disarmHolds`, unless a longer wait runs or is due. Only
     /// used for Arm. Optional: a file from before this has none.
     private(set) var settingsStood: Bool?
+    /// When this phone's own Arm left, as long as no other key has stood here since and no reading has said armed or disarmed. Only
+    /// used for Disarm.
+    private(set) var ownArmSent: Date?
     private(set) var from: Date?
     private(set) var until: Date?
     /// The failed command after which the key was handed over and waits or has waited: drawn again it doesn't wait anew.
@@ -65,7 +70,7 @@ public struct KeyHold: Codable, Sendable, Equatable {
                  retry: String? = nil) -> KeyHold {
         var next = self
         if old {
-            if date <= now || !plans { next.oldStood = true } else { next.oldPlanned = oldPlanned ?? date }
+            if date <= now || !plans { next.oldStood = true; next.ownArmSent = nil } else { next.oldPlanned = oldPlanned ?? date }
         } else if new, let retry, !oldStood,
                   oldPlanned.map({ max(date, now) < $0.addingTimeInterval(Self.plannedCountsBeforeRetry) }) ?? true {
             next.oldPlanned = nil
@@ -77,7 +82,8 @@ public struct KeyHold: Codable, Sendable, Equatable {
             if date <= now { next.retried = retry }
         } else if new, oldStood || oldPlanned != nil {
             let shown = max(date, now)
-            next = KeyHold(oldStood: false, from: holds < Self.holdsAfterTap ? shown : now, until: shown.addingTimeInterval(holds),
+            // A planned old key whose time has come stood here after the own Arm.
+            next = KeyHold(oldStood: false, ownArmSent: oldPlanned == nil ? ownArmSent : nil, from: holds < Self.holdsAfterTap ? shown : now, until: shown.addingTimeInterval(holds),
                            retried: retry)
         } else if new, settingsStood == true {
             let shown = max(date, now), end = shown.addingTimeInterval(Self.disarmHolds)
@@ -93,6 +99,20 @@ public struct KeyHold: Codable, Sendable, Equatable {
         var next = self
         next.settingsStood = true
         return next
+    }
+
+    /// This phone's own Arm left at `sent`; nil: that doesn't count any more.
+    func ownArm(sent: Date?) -> KeyHold {
+        var next = self
+        next.ownArmSent = sent
+        return next
+    }
+
+    /// The first wait after this phone's own Arm, begun less than `exitDelayMayFollow` after it left. Once begun it counts to its end.
+    var restsAfterOwnArm: Bool {
+        guard let ownArmSent, let from else { return false }
+        let after = from.timeIntervalSince(ownArmSent)      // less than 0: the clock was set back
+        return after >= 0 && after < Self.exitDelayMayFollow
     }
 
     /// The old key was tapped, so it was there, also on a card drawn before this was kept.
@@ -261,7 +281,7 @@ public func alarmWidgetCards(_ first: AlarmSnapshot, _ context: HaStoreSnapshot,
                              handedOver: Date? = nil) -> [(at: Date, card: AlarmSnapshot)] {
     let handed = max(handedOver ?? now, now)
     var holds = holds
-    if context.disarmUrgent(at: now) { holds.disarm = KeyHold() }     // live at once, also in the middle of a wait
+    if context.disarmUrgent { holds.disarm = KeyHold() }     // live at once, also in the middle of a wait
     func cards(_ dates: [Date]) -> [(at: Date, card: AlarmSnapshot)] {
         [(at: now, card: first)] + dates.map { (at: $0, card: alarmCurrentFeedback(first, context: context, now: $0)) }
     }

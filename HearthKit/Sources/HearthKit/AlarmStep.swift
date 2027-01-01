@@ -483,16 +483,15 @@ func alarmAnswer(within limit: TimeInterval, _ read: @escaping @Sendable () asyn
 }
 
 extension HaStoreSnapshot {
-    /// The newest reading says entry delay or triggered: Disarm is live at once. Soon after this phone's own Arm "pending" may be the
-    /// exit delay, as some panels say it, until a reading has said armed. It then ends no rest (`disarmRests`) and begins none.
-    func disarmUrgent(at date: Date) -> Bool {
+    /// The newest reading says entry delay or triggered: Disarm is live at once. "pending" may also be what a panel says for its exit
+    /// delay: it ends no rest right after this phone's own Arm (`KeyHold.restsAfterOwnArm`), begins none and makes none longer.
+    var disarmUrgent: Bool {
         guard let id = config?.entityId, let panel = readings[id].flatMap({ alarmObservation($0, entityID: id) }) else { return false }
-        if panel.state == "triggered" { return true }
-        return panel.state == "pending" && ownArmUnread.map { abs(date.timeIntervalSince($0)) < lateArmCounts } != true
+        return panel.state == "triggered" || (panel.state == "pending" && disarmHold?.restsAfterOwnArm != true)
     }
 
     /// Disarm just took the place of another key (`AlarmKeyHolds.disarm`) and takes no tap yet.
-    public func disarmRests(at date: Date) -> Bool { disarmHold?.holds(at: date) == true && !disarmUrgent(at: date) }
+    public func disarmRests(at date: Date) -> Bool { disarmHold?.holds(at: date) == true && !disarmUrgent }
 
     /// From when on the card says "Was arming": the panel's exit delay has passed, and no newer reading came. Counted from its
     /// last change, but never sooner than `alarmArmingGrace` after the reading, nor later than one full count after it (the

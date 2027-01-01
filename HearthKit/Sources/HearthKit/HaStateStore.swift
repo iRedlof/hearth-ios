@@ -83,8 +83,6 @@ public struct HaStoreSnapshot: Sendable {
     public let lockRetryLeft: LockRetryLeft?
     /// An Arm the home never answered.
     public let lateArm: LateArm?
-    /// When this phone's own Arm went out, as long as no reading since has said armed (`disarmUrgent`).
-    public let ownArmUnread: Date?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -96,7 +94,7 @@ public struct HaStoreSnapshot: Sendable {
                 disarmHold: KeyHold? = nil,
                 lockHold: KeyHold? = nil, garageHold: KeyHold? = nil,
                 armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil, lockEndedAt: Date? = nil,
-                lockRetryLeft: LockRetryLeft? = nil, lateArm: LateArm? = nil, ownArmUnread: Date? = nil) {
+                lockRetryLeft: LockRetryLeft? = nil, lateArm: LateArm? = nil) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
@@ -106,7 +104,7 @@ public struct HaStoreSnapshot: Sendable {
         self.thermostatSelectionRevision = thermostatSelectionRevision
         self.armHold = armHold; self.disarmHold = disarmHold; self.lockHold = lockHold; self.garageHold = garageHold
         self.armNotices = armNotices; self.alarmEndedAt = alarmEndedAt; self.lockEndedAt = lockEndedAt
-        self.lockRetryLeft = lockRetryLeft; self.lateArm = lateArm; self.ownArmUnread = ownArmUnread
+        self.lockRetryLeft = lockRetryLeft; self.lateArm = lateArm
     }
 }
 
@@ -168,7 +166,6 @@ public struct HaStateStore: Sendable {
         var lateArm: LateArm?
         /// A Disarm had no answer and "Check again" brought the key back: the next one is `AlarmOperation.afterUnanswered`.
         var disarmUnanswered: Bool?
-        var ownArmUnread: Date?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -191,7 +188,7 @@ public struct HaStateStore: Sendable {
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
             case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, disarmHold, lockHold, garageHold, armNotices, alarmEndedAt, lockEndedAt
-            case goodnightCloses, lockRetryLeft, disarmRevisions, lateArm, disarmUnanswered, ownArmUnread
+            case goodnightCloses, lockRetryLeft, disarmRevisions, lateArm, disarmUnanswered
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -234,14 +231,15 @@ public struct HaStateStore: Sendable {
             disarmRevisions = try? values.decodeIfPresent(DisarmRevisions.self, forKey: .disarmRevisions)
             lateArm = try? values.decodeIfPresent(LateArm.self, forKey: .lateArm)
             disarmUnanswered = try? values.decodeIfPresent(Bool.self, forKey: .disarmUnanswered)
-            ownArmUnread = try? values.decodeIfPresent(Date.self, forKey: .ownArmUnread)
         }
-        /// Before each write: this phone's own Arm has left, or the alarm has read armed since.
+        /// Before each write: this phone's own Arm has left (`KeyHold.ownArmSent`), or the alarm has read armed or disarmed since.
         mutating func noteOwnArm() {
-            if let arm = alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, let sent = arm.dispatchedAt { ownArmUnread = sent }
-            guard let sent = ownArmUnread, let id = config?.entityId, let reading = readings[id], reading.checkedAt >= sent,
-                  alarmObservation(reading, entityID: id)?.state.hasPrefix("armed_") == true else { return }
-            ownArmUnread = nil
+            if let arm = alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, let sent = arm.dispatchedAt {
+                disarmHold = (disarmHold ?? KeyHold()).ownArm(sent: sent)
+            }
+            guard let sent = disarmHold?.ownArmSent, let id = config?.entityId, let reading = readings[id], reading.checkedAt >= sent,
+                  let state = alarmObservation(reading, entityID: id)?.state, state == "disarmed" || state.hasPrefix("armed_") else { return }
+            disarmHold = disarmHold?.ownArm(sent: nil)
         }
         var snapshot: HaStoreSnapshot {
             HaStoreSnapshot(config: config, scope: scope, readings: readings,
@@ -250,7 +248,7 @@ public struct HaStateStore: Sendable {
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
                 disarmHold: disarmHold, lockHold: lockHold, garageHold: garageHold, armNotices: armNotices, alarmEndedAt: alarmEndedAt,
-                lockEndedAt: lockEndedAt, lockRetryLeft: lockRetryLeft, lateArm: lateArm, ownArmUnread: ownArmUnread)
+                lockEndedAt: lockEndedAt, lockRetryLeft: lockRetryLeft, lateArm: lateArm)
         }
         var holds: AlarmKeyHolds {
             get {
@@ -374,7 +372,7 @@ public struct HaStateStore: Sendable {
             stored.lockRetryLeft = nil
             stored.lateArm = nil
             stored.disarmUnanswered = nil
-            stored.ownArmUnread = nil
+            stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
         }
         if config == nil || haCollectionSelectionChanged(stored.config, config) {
             let carCache = connectionChanged ? nil : stored.collectionCaches["car"]
@@ -917,7 +915,7 @@ public struct HaStateStore: Sendable {
                 if panelAction.isArm || stored.snapshot.lateArmIsOver(at: now) { stored.lateArm = nil }
                 if panelAction == .disarm, stored.disarmUnanswered == true { operation.afterUnanswered = true }
                 stored.disarmUnanswered = nil
-                stored.ownArmUnread = nil
+                stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
                 stored.armNotices = stored.armNotices.map { $0.overtaken(at: now) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
