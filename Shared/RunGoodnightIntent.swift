@@ -44,7 +44,7 @@ struct RunGoodnightIntent: AppIntent {
             await MainActor.run { RefreshSignal.shared.alarmChanged() }
         })
 
-        GoodnightStore.saveLastRun(result.lastRun(startedAt: now))
+        GoodnightStore.saveLastRun(result.lastRun(startedAt: now, home: haConfig))
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)

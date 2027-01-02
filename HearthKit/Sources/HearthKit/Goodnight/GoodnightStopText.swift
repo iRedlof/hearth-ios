@@ -10,12 +10,18 @@ enum GoodnightStopText {
     /// Two garages are called by their names, more of them like this.
     private static let garages = "the garage doors"
     private static let namedGarages = 2
+    private static let frontDoor = "the front door"
 
     /// The front door by its own name, unless that only says "front door" or there is none.
     static func lock(_ name: String) -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ["", "front door", "front door lock"].contains(name.lowercased()) ? "the front door" : name
+        return ["", "front door", "front door lock"].contains(name.lowercased()) ? frontDoor : name
     }
+
+    /// The same in a list: "front door".
+    static func listed(_ lock: String) -> String { lock == frontDoor ? String(frontDoor.dropFirst("the ".count)) : lock }
+    static func unsureLock(_ lock: String) -> String { "Couldn't confirm \(lock) locked. Check it." }
+    static func unsureGarage(_ garage: String) -> String { "Couldn't confirm \(garage) closed. Check it." }
 
     /// The doors Hearth didn't lock or close come first, then those nobody saw locked or shut. nil: there are none.
     static func doors(undone: GoodnightDoors, unsure: GoodnightDoors) -> String? {

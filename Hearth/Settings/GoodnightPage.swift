@@ -49,7 +49,7 @@ struct GoodnightPage: View {
 
                 GoodnightNotificationsLine(enabled: config.enabled, hasAlarm: hasAlarm, notificationsAllowed: $notificationsAllowed)
 
-                // The last run left the house unarmed
+                // The last run left the house unarmed, or a door to look at
                 if let note = lastRun?.note(now: Date(), time: { HearthTimeFormatter.shortTime($0) }) {
                     HearthBanner(icon: "shield.slash", title: note.title, detail: note.detail)
                 }
@@ -145,8 +145,10 @@ struct GoodnightPage: View {
             return
         }
         do {
-            let client = HaClient(haConfig)
+            let client = HaClient(haConfig), asked = Date()
             let statesJson = try await client.allStatesJson()
+            GoodnightStore.doorsRead(inAllStates: statesJson, askedAt: asked)
+            lastRun = GoodnightStore.lastRun()
             let entities = parseEntities(statesJson)
             allLights = entities.filter { $0.id.hasPrefix("light.") }.map(\.id)
         } catch {

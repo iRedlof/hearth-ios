@@ -40,10 +40,29 @@ public enum GoodnightStore {
         (defaults ?? defaultDefaults).data(forKey: lastRunKey).flatMap { try? JSONDecoder().decode(GoodnightLastRun.self, from: $0) }
     }
 
-    /// The app or the widget has just read the alarm: soon after Goodnight's start "armed" ends the page's note.
+    /// The app or the widget has just read the alarm: soon after Goodnight's start "armed" ends the page's note, but not what it says about a door.
     public static func alarmRead(_ reading: HaStateReading, entityID: String, defaults: UserDefaults? = nil) {
-        guard let run = lastRun(defaults: defaults), run.isCleared(by: reading, entityID: entityID) else { return }
-        saveLastRun(nil, defaults: defaults)
+        change(defaults) { $0.afterAlarm(reading, entityID: entityID) }
+    }
+
+    /// The same for its doors: one that was read locked or shut goes from the note.
+    public static func doorsRead(_ readings: [String: HaStateReading], defaults: UserDefaults? = nil) {
+        change(defaults) { run in
+            run.afterDoors { id in readings[id].flatMap { reading in alarmObservation(reading, entityID: id).map { (state: $0.state, at: reading.checkedAt) } } }
+        }
+    }
+
+    /// The same from the home's answer with all its states, asked for at `askedAt`: also for a door the card never reads.
+    public static func doorsRead(inAllStates json: String, askedAt: Date, defaults: UserDefaults? = nil) {
+        guard lastRun(defaults: defaults)?.left != nil else { return }
+        let states = Dictionary(parseEntities(json).map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
+        change(defaults) { run in run.afterDoors { id in states[id].flatMap { $0 }.map { (state: $0, at: askedAt) } } }
+    }
+
+    private static func change(_ defaults: UserDefaults?, _ next: (GoodnightLastRun) -> GoodnightLastRun?) {
+        guard let run = lastRun(defaults: defaults) else { return }
+        let changed = next(run)
+        if changed != run { saveLastRun(changed, defaults: defaults) }
     }
 
     /// Written when a run begins, so it stands there also if iOS stops Hearth; nil: the run armed.

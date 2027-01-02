@@ -47,7 +47,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .refused, .notSent, .unknown: errors.append("alarm")
         }
         let failed = errors.isEmpty ? nil : "Goodnight completed with errors: \(errors.joined(separator: ", "))."
-        let left = notDone.isEmpty ? nil : "Goodnight stopped: the alarm was disarmed. Not done: \(notDone.joined(separator: ", "))."
+        let left = notDone.isEmpty ? nil : "Goodnight stopped: Disarm was used. Not done: \(notDone.joined(separator: ", "))."
         let again = left.map { _ in "To run it again, start Goodnight." }
         let lines = [left, failed] + garages.map { $0.sentence(alone: garages.count == 1) } + [alarm, again]
         let said = lines.compactMap { $0 }.joined(separator: " ")
