@@ -175,6 +175,7 @@ struct CardArmGoingOffTests {
         let home = Home("disarmed", fault: .stays("triggered"), tap: .now)
         #expect(try await home.run(try home.begin("armHome", owesNotice: true)) == false)
         #expect(home.noticeWaitedAtSend == [true])
+        #expect(home.looksAfterSend == 1, "with the first look, not after the last")
         #expect(home.phone.silent)
         #expect(try home.store.snapshot().armNotices.isEmpty)
     }
