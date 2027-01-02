@@ -39,9 +39,9 @@ struct GarageCheckAgainRedrawTests {
     func answered(state: String, key: DoorAction) throws {
         let (home, step) = try checkedAgain(state), before = try home.store.snapshot().doorOperation
         try home.draw(at: 80.25)
-        // Open is held in Check again's place, which draws it again 2 s after the hand-over too.
+        // Open and Close are held in Check again's place, which draws them again 2 s after the hand-over too.
         let early = home.cards.map(\.at).filter { $0 <= ArmHoldHome.at(85) }
-        #expect(early == dates(key == .open ? [80.25, 80.75, 81, 82, 82.25, 84] : [80.25, 80.75, 81, 82, 84]))
+        #expect(early == dates(key != .stop ? [80.25, 80.75, 81, 82, 82.25, 84] : [80.25, 80.75, 81, 82, 84]))
         for (at, card) in home.cards {
             #expect(card.garage?.action == key && card.garage?.held == nil && card.garage?.progress == nil, "at \(at)")
         }

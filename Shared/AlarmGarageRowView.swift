@@ -77,12 +77,13 @@ struct AlarmGarageRowView: View {
                 .accessibilityRemoveTraits(.isButton)
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
-                // Close secures the house: it runs in place.
+                // Close secures the house: it runs in place. Dimmed while it is held, as Open below.
                 Button(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
-                    label(keyWord(action))
+                    label(keyWord(action)).opacity(garage.closeDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
                 }.buttonStyle(.plain)
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
-                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name))
+                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name)
+                                        + (garage.closeDimmed == true ? ", unavailable" : ""))
             } else if hasOrigin {
                 // Open and Stop ask for the iPhone's authentication first.
                 Button(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,

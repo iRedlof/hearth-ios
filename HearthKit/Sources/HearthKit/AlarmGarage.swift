@@ -31,6 +31,8 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var duplicateTap: Bool?
     /// Open takes no tap yet (`KeyHold`) and is drawn dimmed.
     public var openDimmed: Bool?
+    /// Close, the same.
+    public var closeDimmed: Bool?
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
                 moving: Bool = false, action: DoorAction? = nil, stale: Bool = false, error: String? = nil,

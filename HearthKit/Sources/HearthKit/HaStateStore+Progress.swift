@@ -18,6 +18,7 @@ struct HaCommandState {
     var disarmHold: KeyHold?
     var lockHold: KeyHold?
     var garageHold: KeyHold?
+    var closeHold: KeyHold?
     var disarmRevisions: DisarmRevisions?
     var lateArm: LateArm?
     var disarmUnanswered: Bool?
@@ -162,7 +163,7 @@ extension HaStateStore {
     }
 
     /// Check again on a held garage line: the next reading after `now` ends the hold. A step
-    /// still pending past its deadline is ended as no answer first. Never a send. An Open that takes this key's place is held.
+    /// still pending past its deadline is ended as no answer first. Never a send. An Open or Close that takes this key's place is held.
     public func recheckDoorOperation(expectedScope: String, operationID: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.doorOperation, operation.id == operationID,
@@ -175,6 +176,7 @@ extension HaStateStore {
             }
             operation.recheckAt = now
             state.garageHold = (state.garageHold ?? KeyHold()).oldTapped()
+            state.closeHold = (state.closeHold ?? KeyHold()).oldTapped()
             state.doorOperation = operation
             state.collectionReads.removeValue(forKey: "doors")
             return (true, true)

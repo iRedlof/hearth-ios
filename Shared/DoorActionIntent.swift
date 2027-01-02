@@ -124,7 +124,8 @@ enum DoorActionRuntime {
                 replacingID: replacingOperation.isEmpty ? nil : replacingOperation),
               let config = started.config, let operation = started.doorOperation else {
             awake.end()
-            if action == DoorAction.open.rawValue, HaConfigStore.context()?.garageHold?.holds(at: .now) == true {
+            let context = HaConfigStore.context()
+            if (action == DoorAction.open.rawValue ? context?.garageHold : action == DoorAction.close.rawValue ? context?.closeHold : nil)?.holds(at: .now) == true {
                 StepTiming.mark("key.double-tap", action)   // held, nothing sent
             }
             // A tap while this garage's own command runs (KEEP): it sends nothing, and the row
