@@ -19,6 +19,7 @@ struct HaCommandState {
     var lockHold: KeyHold?
     var garageHold: KeyHold?
     var closeHold: KeyHold?
+    var relockHold: KeyHold?
     var disarmRevisions: DisarmRevisions?
     var lateArm: LateArm?
     var disarmUnanswered: Bool?
@@ -248,6 +249,7 @@ extension HaStateStore {
             }
             operation.recheckAt = now
             state.lockHold = (state.lockHold ?? KeyHold()).oldTapped()
+            state.relockHold = state.relockHold?.forgettingOld()
             state.alarmOperation = operation
             state.renumberInDoorStep()
             return (true, true)

@@ -211,7 +211,9 @@ struct DisarmDuringLockTests {
         #expect(home.card.doorState == (action == "lock" ? "Locked" : "Unlocked") && home.card.doorAction == nil && home.card.doorDimmed == true)
         for key in ["lock", "unlock"] { #expect(try home.begin(key, at: 14.9) == nil) }
         #expect(alarmProgressTimeline(try home.store.snapshot(), now: Home.at(4.25)).reloadAt == Home.at(15))
-        #expect(try home.begin("lock", at: 15.1) != nil)
+        // Where Unlock stood, Lock waits its own 8 s from then on (`KeyHold.relockHolds`).
+        if action == "unlock" { #expect(try home.begin("lock", at: 15.1) == nil) }
+        #expect(try home.begin("lock", at: action == "unlock" ? 15.1 + KeyHold.relockHolds : 15.1) != nil)
     }
 
     @Test("Its command hadn't left: nothing is on its way to the door, so its key doesn't rest")

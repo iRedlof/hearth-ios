@@ -54,19 +54,16 @@ struct DoorHoldTests {
         #expect(try home.tap(door, door.opens, at: Self.holds + 1 + Self.more) != nil)
     }
 
-    @Test("Lock and Stop are never held, Close in Open's place only its own 8 s", arguments: Door.allCases)
+    @Test("Stop is never held, Close in Open's place and Lock in Unlock's only their own 8 s", arguments: Door.allCases)
     func securingFree(door: Door) throws {
         let home = try secured(door, byThisCard: true)
         #expect(try home.tap(door, door.opens, at: 1) == nil)
         home.set(door.id, door.unsecured)                       // someone else opened it
         try home.draw(at: 2)
         #expect(home.key(door) == door.secures)
-        guard door == .garage else {
-            #expect(try home.tap(door, door.secures, at: 2.1) != nil)
-            return
-        }
         #expect(try home.tap(door, door.secures, at: 2.1) == nil)
-        let id = try #require(try home.tap(door, door.secures, at: 2 + KeyHold.closeHolds))
+        let id = try #require(try home.tap(door, door.secures, at: 2 + (door == .garage ? KeyHold.closeHolds : KeyHold.relockHolds)))
+        guard door == .garage else { return }
         try home.draw(at: 11)
         #expect(home.key(door) == "stop")
         #expect(try home.tap(door, "stop", at: 11.1, replacing: id) != nil)
@@ -384,7 +381,7 @@ struct DoorHoldTests {
         if !jammed { #expect(try home.tap("unlock", at: tapped + Self.holds - 1, on: ArmHoldHome.lock) == nil) }
     }
 
-    @Test("While Try again waits, Lock and Stop that take its place are free, and Close waits its own 8 s",
+    @Test("While Try again waits, Stop that takes its place is free, and Lock and Close wait their own 8 s",
           arguments: [(Door.front, "unlocked", "lock"), (.garage, "open", "close"), (.garage, "opening", "stop")])
     func securingWhileRetryWaits(door: Door, state: String, key: String) throws {
         let home = ArmHoldHome(), ended = (door == .front ? WidgetProgressAction.unlock : .garageOpen).timing.deadline + 0.2
@@ -402,8 +399,8 @@ struct DoorHoldTests {
         try home.draw(at: ended + 1)
         #expect(home.key(door) == key)
         let sent = try home.tap(door, key, at: ended + 1.1)
-        #expect((sent == nil) == (key == "close"))
-        if key == "close" { #expect(try home.tap(door, key, at: ended + 1.1 + KeyHold.closeHolds) != nil) }
+        #expect((sent == nil) == (key != "stop"))
+        if key != "stop" { #expect(try home.tap(door, key, at: ended + 1.1 + max(KeyHold.closeHolds, KeyHold.relockHolds)) != nil) }
     }
 
     @Test("Try again is held when a planned Check again had stood there longer",
@@ -665,7 +662,7 @@ struct DoorHoldTests {
         #expect(home.card.lockHeld?.key == .tryAgain && home.card.unlockDimmed == true)
     }
 
-    @Test("Try again after Lock jammed is held when Check again stood there, then the key is Lock and free")
+    @Test("Try again after Lock jammed is held when Check again stood there, then the key is Lock, which waits its own 8 s in that place")
     func jammedAfterCheckAgain() throws {
         let home = ArmHoldHome()
         try home.draw(at: -600)
@@ -679,7 +676,8 @@ struct DoorHoldTests {
         #expect(try home.tap("unlock", at: 5, on: ArmHoldHome.lock, jammedRetry: true) == nil)
         try home.draw(at: 30)
         #expect(home.key(.front) == "lock" && home.card.unlockDimmed != true)
-        #expect(try home.tap(.front, "lock", at: 30.1) != nil)
+        #expect(try home.tap(.front, "lock", at: 30.1) == nil)
+        #expect(try home.tap(.front, "lock", at: 30 + KeyHold.relockHolds) != nil)
     }
 
     @Test("Open and Unlock after Settings or Sign in are held, and Arm waits 8 s there", arguments: Door.allCases, ["Check the token in Settings", "Sign in again"])

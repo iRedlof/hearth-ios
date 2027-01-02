@@ -70,7 +70,8 @@ enum LockStepRuntime {
                 entityID: entityID, action: action, jammedRetry: jammedRetry), let config = started.config,
               let operation = started.alarmOperation else {
             awake.end()
-            if action == LockAction.unlock.rawValue, HaConfigStore.context()?.lockHold?.holds(at: .now) == true {
+            let context = HaConfigStore.context()
+            if (action == LockAction.unlock.rawValue ? context?.lockHold : context?.relockHold)?.holds(at: .now) == true {
                 StepTiming.mark("key.double-tap", action)   // held, nothing sent
             }
             return

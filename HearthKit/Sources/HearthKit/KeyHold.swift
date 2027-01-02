@@ -20,6 +20,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// How long the garage's Close waits where Stop, Open, "Check again", "Settings" or "Sign in" stood, counted the same way. Not where
     /// Close itself stood before its own step ran, as "Try again" of it. A tap in that time doesn't make it longer.
     static let closeHolds: TimeInterval = 8
+    /// How long the front door's Lock waits where Unlock stood, or its "Try again", counted the same way. Where any other key stood last
+    /// it takes a tap at once.
+    static let relockHolds: TimeInterval = 8
     /// In a wait of Disarm that begins so soon after this phone's own Arm, "pending" may be the exit delay.
     static let exitDelayMayFollow: TimeInterval = 30
     /// While it holds the card is drawn again so long after it began: entries of the one timeline, no read and no reload.
@@ -178,6 +181,8 @@ public struct AlarmKeyHolds: Sendable, Equatable {
     var lock = KeyHold(), garage = KeyHold()
     /// The garage's Close, in the place of any other key that takes a tap there.
     var close = KeyHold()
+    /// The front door's Lock in Unlock's place.
+    var relock = KeyHold()
 
     public init() {}
 
@@ -186,7 +191,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
         var next = self
         next.arm = arm.replaced(at: now, settingsStay: true); next.disarm = disarm.replaced(at: now, oldStays: true)
         next.lock = lock.replaced(at: now); next.garage = garage.replaced(at: now)
-        next.close = close.replaced(at: now, oldStays: true)
+        next.close = close.replaced(at: now, oldStays: true); next.relock = relock.replaced(at: now, oldStays: true)
         let open = DoorAction.open.rawValue, shut = DoorAction.close.rawValue, unlock = LockAction.unlock.rawValue
         // A Disarm planned behind a running Arm or Disarm counts once its time has come.
         let runs = cards.first.map { $0.card.commandPending && $0.card.operation?.isAlarmStep == true } ?? false
@@ -202,6 +207,11 @@ public struct AlarmKeyHolds: Sendable, Equatable {
             next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
                                           at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                           retry: failedUnlock(card))
+            if door == unlock || door == LockAction.lock.rawValue && card.lockHeld?.key != .tryAgain {
+                next.relock = next.relock.showing(old: door == unlock, new: door != unlock, at: at, now: now, holds: KeyHold.relockHolds, plans: true)
+            } else if door != nil, at <= now {
+                next.relock = next.relock.forgettingOld()       // another key stood there last
+            }
             next.garage = next.garage.showing(old: cover != nil && cover != open, new: cover == open,
                                               at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                               retry: card.garage?.held?.key == .rowAction ? nil : card.garage?.heldOperation)     // nil: a failed Close
@@ -222,6 +232,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
         if arm.holds(at: date), panelKeys(card).contains(where: \.isArm) { next.armDimmed = true }
         if disarm.holds(at: date), panelKeys(card).contains(.disarm), !checkAgainStands(card) { next.disarmDimmed = true }
         if lock.holds(at: date), lockKey(card) == LockAction.unlock.rawValue { next.unlockDimmed = true }
+        if relock.holds(at: date), lockKey(card) == LockAction.lock.rawValue { next.lockDimmed = true }
         if garage.holds(at: date), garageKey(card) == DoorAction.open.rawValue { next.garage?.openDimmed = true }
         if close.holds(at: date), garageKey(card) == DoorAction.close.rawValue { next.garage?.closeDimmed = true }
         return next
@@ -232,6 +243,7 @@ public struct AlarmKeyHolds: Sendable, Equatable {
         (cards.contains { panelKeys($0).contains(where: \.isArm) } ? arm.redraws(after: date) : [])
             + (cards.contains { panelKeys($0).contains(.disarm) } ? disarm.redraws(after: date) : [])
             + (cards.contains { lockKey($0) == LockAction.unlock.rawValue } ? lock.redraws(after: date) : [])
+            + (cards.contains { lockKey($0) == LockAction.lock.rawValue } ? relock.redraws(after: date) : [])
             + (cards.contains { garageKey($0) == DoorAction.open.rawValue } ? garage.redraws(after: date) : [])
             + (cards.contains { garageKey($0) == DoorAction.close.rawValue } ? close.redraws(after: date) : [])
     }

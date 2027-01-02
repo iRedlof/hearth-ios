@@ -62,6 +62,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var disarmDimmed: Bool?
     /// The front door's Unlock, the same.
     public var unlockDimmed: Bool?
+    /// Its Lock, the same.
+    public var lockDimmed: Bool?
     /// The front door's state is known, but it takes no command yet (`LockRetryLeft`): its key is drawn dimmed.
     public var doorDimmed: Bool?
 

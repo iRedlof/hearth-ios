@@ -314,6 +314,12 @@ public struct AlarmBeaconView: View {
                 doorLabel(title, size: size, tint: tint)
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
+        } else if snap.lockDimmed == true {
+            // It rests in Unlock's place: still the key, but without the look of a tap that was taken.
+            Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
+                doorLabel(title, size: size).opacity(PanelMetrics.keyPendingOpacity)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName) + ", unavailable")
         } else {
             // iOS shows a Toggle's other look at the tap. Hearth's own card comes only when the action returns, up to 8 s later. What
             // the tap does is the same, and the card made then says what is so.
