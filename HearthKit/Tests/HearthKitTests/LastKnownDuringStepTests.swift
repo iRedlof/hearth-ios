@@ -1,0 +1,70 @@
+import Foundation
+import Testing
+@testable import HearthKit
+
+private typealias Home = ArmHoldHome
+
+/// Once a card sends people to a door, it must not draw that door as secure from a reading of before the command.
+@Suite("While an Unlock or Open isn't confirmed, a secure door from before it is drawn as last known")
+struct LastKnownDuringStepTests {
+    // MARK: The front door
+
+    /// This key was tapped at 0, its request left at 0.125, and the card of the running step was handed over at 0.25.
+    private func running(_ action: String) throws -> (home: Home, step: String) {
+        let home = Home()
+        home.set(Home.lock, action == "lock" ? "unlocked" : "locked")
+        try home.draw(at: -400)
+        try home.draw(at: -1)
+        let step = try #require(try home.tap(action, at: 0, on: Home.lock))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: step, now: Home.at(0.125)) == .claimed)
+        try home.draw(at: 0.25)
+        return (home, step)
+    }
+
+    @Test("From 20 s on an unconfirmed Unlock's \"Locked\" is last known, by pictures planned with the first card, also past its deadline")
+    func unlock() throws {
+        let (home, _) = try running("unlock")
+        #expect(home.cards.contains { $0.at == Home.at(20) } && home.cards.contains { $0.at == Home.at(30) })
+        for (at, card) in home.cards {
+            let isLastKnown = at >= Home.at(20)
+            #expect(card.doorState == "Locked" && card.doorStale == isLastKnown && card.doorError == nil, "at \(at)")
+            guard isLastKnown else { continue }
+            let lines = card.doorCompactStatusLines
+            #expect(lines.count == 3 && lines[0].hasPrefix("Locked · Last known · ") && lines[1] == "Locked · Last known" && lines[2] == "Last known")
+            #expect(card.doorDetailLine?.hasPrefix("Last known · ") == true)
+        }
+    }
+
+    @Test("The home has said unlocked meanwhile: the row says that, and nothing is last known")
+    func unlockSeen() throws {
+        let (home, step) = try running("unlock")
+        _ = try #require(try home.store.observeAlarmOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.lock, "unlocked", at: 4)))
+        try home.draw(at: 5)
+        #expect(home.cards.allSatisfy { $0.card.doorState == "Unlocked" && !$0.card.doorStale })
+    }
+
+    @Test("An unconfirmed Lock keeps its \"Unlocked\"")
+    func lock() throws {
+        let (home, _) = try running("lock")
+        #expect(home.cards.contains { $0.at == Home.at(20) })
+        #expect(home.cards.allSatisfy { $0.card.doorState == "Unlocked" && $0.card.doorLocked == false && !$0.card.doorStale })
+    }
+
+    @Test("The Unlock has ended and the lock reads locked: that is so now", arguments: [WidgetHeldOutcome.wrongEnd, .refused, .noAnswer])
+    func unlockEnded(outcome: WidgetHeldOutcome) throws {
+        let (home, step) = try running("unlock")
+        _ = try #require(try home.store.finishLockStep(expectedScope: "fixture", operationID: step, outcome: outcome, heldSince: nil, now: Home.at(25)))
+        try home.draw(at: 25.25)
+        #expect(home.cards.allSatisfy { $0.card.doorState == "Locked" && !$0.card.doorStale })
+        #expect(home.card.doorCompactStatusLines.last == "Locked")
+    }
+
+    /// The view isn't in this package, so its text is looked at.
+    @Test("The row draws last known with the clock and without green, and VoiceOver says it")
+    func rowLook() throws {
+        let view = try CpWidgetRefreshArrowTests.source("Shared/AlarmBeaconView.swift")
+        #expect(view.contains(#"snap.doorStale ? "clock" : "#))
+        #expect(view.contains("if snap.doorStale || snap.doorError != nil { return surfaceInk.opacity(PanelMetrics.secondaryOpacity) }"))
+        #expect(view.contains(#"\(snap.doorStale ? "last known " : "")\(snap.doorState)"#))
+    }
+}

@@ -60,12 +60,13 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
 }
 
 public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
-                                   lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
+                                   lockReading: HaStateReading? = nil, now: Date = .now,
+                                   zone: TimeZone = .current, locale: Locale = .current) -> AlarmSnapshot {
     guard let operation = operation?.drawn(at: now),
           operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
     if let step = operation.stepAction, operation.entityID == snapshot.lockID,
        operation.pending || operation.outcome != nil {
-        return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now)
+        return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now, zone: zone, locale: locale)
     }
     var result = snapshot
     result.operation = operation
@@ -111,7 +112,15 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
 /// place (roadmap "Lock failure copy"). A held line stands until HA reports the lock changed after
 /// it, or a reading after a deliberate Check again; then HA's state decides (`lockHeldDecision`).
 private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation,
-                                   step: WidgetProgressAction, reading: HaStateReading?, now: Date) -> AlarmSnapshot {
+                                   step: WidgetProgressAction, reading: HaStateReading?, now: Date,
+                                   zone: TimeZone, locale: Locale) -> AlarmSnapshot {
+    /// The card sends people to the door, which may be open by now: a "Locked" from before is drawn as last known.
+    func lockedIsLastKnown(_ card: inout AlarmSnapshot) {
+        guard step == .unlock, card.doorLocked == true, now >= operation.startedAt.addingTimeInterval(lockUnconfirmedAfter) else { return }
+        card.doorStale = true
+        card.doorSince = sinceLabel(reading?.checkedAt, now: now, zone: zone, locale: locale)?
+            .replacingOccurrences(of: GarageText.sincePrefix, with: GarageText.lastCheckedPrefix)
+    }
     var result = snapshot
     result.operation = operation
     if operation.pending {
@@ -125,6 +134,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
             result.disarmStays = snapshot.actions.contains(.disarm) ? true : nil
             result.actions = []
             result.doorAction = nil
+            lockedIsLastKnown(&result)
             return result
         }
     }
@@ -144,6 +154,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
     var outcome = operation.pending
         ? lockWindowOutcome(step, reading: reading, entityID: operation.entityID, dispatchedAt: operation.dispatchedAt)
         : operation.outcome ?? .noAnswer
+    if operation.pending, outcome == .noAnswer { lockedIsLastKnown(&result) }
     var title = step
     if !operation.pending, let reading, let observed, reading.checkedAt >= (operation.endedAt ?? .distantFuture),
        operation.recheckAt.map({ reading.checkedAt >= $0 }) == true
