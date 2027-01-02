@@ -31,6 +31,8 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     public private(set) var disarmedAt: Date?
     /// That Disarm still runs. It stores its own look before it sends, which still says armed.
     public private(set) var disarmRuns: Bool?
+    /// Goodnight's: its Arm was held back, and this is what it says then.
+    public private(set) var stop: GoodnightStop?
 
     init(_ operation: AlarmOperation, exitDelay: TimeInterval?) {
         operationID = operation.id; entityID = operation.entityID; action = operation.action
@@ -94,9 +96,10 @@ public struct ArmNotice: Codable, Equatable, Sendable {
         return next
     }
     /// Goodnight's run is over. `leftAt`: when its Arm left, in case that couldn't be written then.
-    func goodnightEnded(leftAt: Date?, action: String) -> ArmNotice {
+    func goodnightEnded(leftAt: Date?, action: String, stop: GoodnightStop? = nil) -> ArmNotice {
         var next = sentAt == nil ? leftAt.map { sent(at: $0, reading: nil, action: action) } ?? self : self
         next.goodnightRuns = false
+        next.stop = stop
         return next
     }
     /// Goodnight still goes on, unless iOS stopped it: then this ends by itself.
@@ -141,6 +144,8 @@ public enum ArmNoticeText {
     public static func isTimeSensitive(_ id: String) -> Bool { id.hasPrefix(goodnightPrefix) }
 
     public static let cantConfirm = (title: "Couldn't confirm the alarm armed", body: "Check the alarm.")
+    /// Goodnight's, planned before it has done anything: if iOS ends Hearth, nobody knows how far it came.
+    static let cantConfirmGoodnight = (title: cantConfirm.title, body: "Check the alarm, doors and garage.")
 
     static func alreadyOn(_ state: String) -> String { "The alarm is already on: \(statusFor(state).title)." }
 
@@ -150,6 +155,8 @@ public enum ArmNoticeText {
             let modes = ["armHome": " (Home)", "armAway": " (Away)", "armNight": " (Night)"]
             return ("Home alarm won't arm" + (modes[notice.action] ?? ""), "Tap to check")
         case .notSent:
+            if let stop = notice.stop, stop.isCertain { return (GoodnightStopText.title, stop.doors ?? GoodnightStopText.onlyAlarm) }
+            if let doors = notice.stop?.doors { return (alarmNotSentTitle(notice.action), doors) }
             // Armed in another mode already: never read as "not armed".
             let armed = notice.seen.flatMap { $0.hasPrefix("armed") ? alreadyOn($0) : nil }
             return (alarmNotSentTitle(notice.action), armed ?? "Tap to check")
@@ -181,6 +188,8 @@ func armNoticeDecision(_ notice: ArmNotice, reading: HaStateReading?, now: Date)
     guard let reading, reading.checkedAt > notice.countsFrom,
           let panel = alarmObservation(reading, entityID: notice.entityID),
           let asked = AlarmAction(rawValue: notice.action)?.target else { return nil }
+    // A Disarm stopped this Goodnight: that the alarm goes off doesn't say that it will be armed afterwards.
+    if notice.stop?.isCertain == true, panel.state == "triggered" { return nil }
     // Another mode isn't what was asked for, and "pending" is an exit delay on some panels: neither settles it.
     // Goodnight's does: the house is armed.
     if armSettled(panel.state, asked: asked) || (notice.isGoodnight && panel.state.hasPrefix("armed")) { return .silent }
@@ -210,10 +219,16 @@ func armNoticeReadAt(_ notices: [ArmNotice], now: Date) -> Date? {
 extension HaStateStore {
     /// Decides this Arm's notice at the end of its run. Returns it to the one caller that decided it. `seen`: the alarm as the run
     /// read it last, where the store doesn't know that. `offSeen`: when the run last read it disarmed. An Arm that was held back is judged only by
-    /// a reading from after the Disarm, the run's or the card's.
+    /// a reading from after the Disarm, the run's or the card's. `panel`: the last reading of a run that was stopped.
     public func endArmNotice(operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, offSeen: Date? = nil,
-                             now: Date = .now) throws -> ArmNotice? {
-        try decideArmNotices(with: { readings, notices in
+                             panel: HaStateReading? = nil, now: Date = .now) throws -> ArmNotice? {
+        var panelState: String?
+        return try decideArmNotices(with: { readings, notices in
+            if let panel {
+                var newest = readings
+                newest.take(panel)
+                panelState = newest[panel.entityID].flatMap { alarmObservation($0, entityID: panel.entityID) }?.state
+            }
             // Held back: the run's own last look may have been asked before that Disarm and answered after it.
             guard end == .heldBack else { readings.take(seen); return }
             let since = [offSeen, notices.first { $0.operationID == operationID }?.disarmKnownAt].compactMap { $0 }.max()
@@ -221,8 +236,13 @@ extension HaStateStore {
         }) { notice, readings, _ in
             guard notice.operationID == operationID else { return nil }
             if end == .confirmed { return .silent }
+            let isOwed = now < notice.dueAt || notice.withdrawn == true
+            // Armed again since then: the doors Goodnight didn't get to are still to be looked at.
+            if let stop = notice.stop, stop.isCertain, stop.doors != nil, isOwed { return .notSent }
+            // "Disarm was used" while the siren sounds or in the entry delay could be read as "it is off". The planned notice stays.
+            if notice.stop?.isCertain == true, panelState == "triggered" || panelState == "pending" { return nil }
             if let seen = armNoticeDecision(notice, reading: readings[notice.entityID], now: now) { return seen }
-            guard now < notice.dueAt || notice.withdrawn == true else { return nil }
+            guard isOwed else { return nil }
             if end == .notSent || end == .heldBack || notice.sentAt == nil { return .notSent }
             return end == .refused ? .wontArm : nil
         }.first
@@ -374,7 +394,8 @@ public struct ArmNoticeKeeper: Sendable {
         let (taken, done) = AsyncStream.makeStream(of: Void.self)
         Task {
             do {
-                try await add(notice.id, ArmNoticeText.cantConfirm.title, ArmNoticeText.cantConfirm.body,
+                let words = notice.isGoodnight ? ArmNoticeText.cantConfirmGoodnight : ArmNoticeText.cantConfirm
+                try await add(notice.id, words.title, words.body,
                               max(1, notice.dueAt.timeIntervalSinceNow))
                 // iOS may answer long after the Arm: by then it may not be owed any more. If the store can't say, it stays.
                 let now = try owed(notice.operationID, store)
@@ -403,18 +424,20 @@ public struct ArmNoticeKeeper: Sendable {
         } catch { failed(error) }
     }
 
-    /// `seen`: the alarm as the run read it last.
+    /// `seen`: the alarm as the run read it last. `stop`: what it says if its Arm was held back. `panel`: the
+    /// last reading of the whole run.
     func goodnightEnded(_ id: String, _ end: ArmNoticeEnd, action: String, leftAt: Date?, seen: HaStateReading? = nil,
-                        offSeen: Date? = nil, store: HaStateStore) async {
-        do { try store.changeGoodnightNotice(id) { $0.goodnightEnded(leftAt: leftAt, action: action) } } catch { failed(error); return }
-        await ended(id, end, seen: leftAt == nil ? seen : nil, offSeen: offSeen, store: store)
+                        offSeen: Date? = nil, stop: GoodnightStop? = nil, panel: HaStateReading? = nil, store: HaStateStore) async {
+        do { try store.changeGoodnightNotice(id) { $0.goodnightEnded(leftAt: leftAt, action: action, stop: stop) } } catch { failed(error); return }
+        await ended(id, end, seen: leftAt == nil ? seen : nil, offSeen: offSeen, panel: panel, store: store)
         // It counts for another Goodnight's notice too.
         if let seen, AlarmState.fromJson(seen.json)?.state.hasPrefix("armed") == true { await settle(store, seen: seen) }
     }
 
     /// The Arm's run ended. One that armed may have done so while a Goodnight still goes on.
-    public func ended(_ operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, offSeen: Date? = nil, store: HaStateStore) async {
-        do { if let notice = try store.endArmNotice(operationID: operationID, end, seen: seen, offSeen: offSeen) { await tell(notice, store) } } catch { failed(error) }
+    public func ended(_ operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, offSeen: Date? = nil, panel: HaStateReading? = nil,
+                      store: HaStateStore) async {
+        do { if let notice = try store.endArmNotice(operationID: operationID, end, seen: seen, offSeen: offSeen, panel: panel) { await tell(notice, store) } } catch { failed(error) }
         if end == .confirmed { await settle(store) }
     }
 

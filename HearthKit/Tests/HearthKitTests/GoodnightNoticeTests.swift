@@ -435,7 +435,7 @@ struct GoodnightNoticeTests {
         }
         #expect(result.arm == .stopped)
         #expect(home.house.services.isEmpty)
-        #expect(home.phone.titles == ["Arm wasn't sent"])
+        #expect(home.phone.titles == ["Goodnight stopped"])
         #expect(result.lastRun(startedAt: home.start)?.unarmed != nil)
     }
 
@@ -530,7 +530,7 @@ struct GoodnightNoticeTests {
             try home.tap("disarm")
         }
         #expect(home.house.services == (before ? [] : [Self.night]))
-        #expect(home.phone.titles == (before ? ["Arm wasn't sent"] : []))
+        #expect(home.phone.titles == (before ? ["Goodnight stopped"] : []))
         home.keeper.clean(home.store)
         #expect(home.phone.waiting.isEmpty)
     }

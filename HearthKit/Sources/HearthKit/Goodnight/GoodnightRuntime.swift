@@ -188,8 +188,11 @@ public enum GoodnightRuntime {
             if run.leftAt == nil, !disarms.mayGoOn { arm = .stopped }
             lastReadArmed = run.last.flatMap { AlarmState.fromJson($0.json) }?.state.hasPrefix("armed") == true
             if let notices {
+                let soFar = GoodnightResult(garages: garages, lightsOff: lights == .done, locked: locked, arm: arm,
+                                            lightsStopped: lights == .stopped, lockStopped: lock == .stopped)
                 await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,
                                                     leftAt: run.leftAt, seen: run.lastKnown, offSeen: disarms.offSeenAt,
+                                                    stop: soFar.stop(lockName: haConfig.lockName), panel: disarms.lastReading,
                                                     store: notices.store)
             }
         } else {
