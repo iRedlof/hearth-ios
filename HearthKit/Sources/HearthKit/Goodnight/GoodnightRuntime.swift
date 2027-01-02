@@ -47,7 +47,7 @@ public struct GoodnightResult: Sendable, Equatable {
         case .refused, .notSent, .unknown: errors.append("alarm")
         }
         let failed = errors.isEmpty ? nil : "Goodnight completed with errors: \(errors.joined(separator: ", "))."
-        let left = notDone.isEmpty ? nil : "Goodnight stopped: the alarm was disarmed. Not done: \(notDone.joined(separator: ", "))."
+        let left = notDone.isEmpty ? nil : "Goodnight stopped: Disarm was used. Not done: \(notDone.joined(separator: ", "))."
         let again = left.map { _ in "To run it again, start Goodnight." }
         let lines = [left, failed] + garages.map { $0.sentence(alone: garages.count == 1) } + [alarm, again]
         let said = lines.compactMap { $0 }.joined(separator: " ")
@@ -188,8 +188,11 @@ public enum GoodnightRuntime {
             if run.leftAt == nil, !disarms.mayGoOn { arm = .stopped }
             lastReadArmed = run.last.flatMap { AlarmState.fromJson($0.json) }?.state.hasPrefix("armed") == true
             if let notices {
+                let soFar = GoodnightResult(garages: garages, lightsOff: lights == .done, locked: locked, arm: arm,
+                                            lightsStopped: lights == .stopped, lockStopped: lock == .stopped)
                 await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,
                                                     leftAt: run.leftAt, seen: run.lastKnown, offSeen: disarms.offSeenAt,
+                                                    stop: soFar.stop(lockName: haConfig.lockName), panel: disarms.lastReading,
                                                     store: notices.store)
             }
         } else {

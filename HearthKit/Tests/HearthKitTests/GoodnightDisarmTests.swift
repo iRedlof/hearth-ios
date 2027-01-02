@@ -324,8 +324,8 @@ struct GoodnightDisarmTests {
     // MARK: - What it says
 
     @Test(arguments: [
-        (false, false, GoodnightArm.stopped, "Goodnight stopped: the alarm was disarmed. Not done: alarm. To run it again, start Goodnight."),
-        (true, true, .stopped, "Goodnight stopped: the alarm was disarmed. Not done: lock, lights, alarm. To run it again, start Goodnight."),
+        (false, false, GoodnightArm.stopped, "Goodnight stopped: Disarm was used. Not done: alarm. To run it again, start Goodnight."),
+        (true, true, .stopped, "Goodnight stopped: Disarm was used. Not done: lock, lights, alarm. To run it again, start Goodnight."),
         (false, false, .unsure, "Couldn't tell whether somebody disarmed, so the alarm wasn't armed."),
     ])
     func words(lights: Bool, lock: Bool, arm: GoodnightArm, said: String) {
@@ -339,15 +339,15 @@ struct GoodnightDisarmTests {
         func said(_ names: [String]) -> String {
             GoodnightResult(garages: names.map(garage), lightsOff: false, locked: false, arm: .stopped, lightsStopped: true, lockStopped: true).closing
         }
-        #expect(said(["Left"]) == "Goodnight stopped: the alarm was disarmed. Not done: lock, garage, lights, alarm. To run it again, start Goodnight.")
-        #expect(said(["Left", "Right"]) == "Goodnight stopped: the alarm was disarmed. Not done: lock, Left, Right, lights, alarm. To run it again, start Goodnight.")
+        #expect(said(["Left"]) == "Goodnight stopped: Disarm was used. Not done: lock, garage, lights, alarm. To run it again, start Goodnight.")
+        #expect(said(["Left", "Right"]) == "Goodnight stopped: Disarm was used. Not done: lock, Left, Right, lights, alarm. To run it again, start Goodnight.")
     }
 
     @Test("What else has to be looked at stands between what wasn't done and how to go on")
     func wordsWithMore() {
         let open = GoodnightGarage(id: "cover.one", name: "One", isGarage: true, end: .notSent, looks: .none)
         let result = GoodnightResult(garages: [open], lightsOff: false, locked: false, arm: .stopped, lockStopped: true)
-        #expect(result.closing == "Goodnight stopped: the alarm was disarmed. Not done: lock, alarm. Goodnight completed with errors: lights. "
+        #expect(result.closing == "Goodnight stopped: Disarm was used. Not done: lock, alarm. Goodnight completed with errors: lights. "
             + "The garage didn't get the Close. Look at it. To run it again, start Goodnight.")
     }
 
@@ -370,13 +370,13 @@ struct GoodnightDisarmTests {
     @Test("Only an Arm that surely didn't go through is called \"didn't arm\"", arguments: [
         (GoodnightArm.noAlarm, nil), (.armed, nil), (.arming, nil), (.already("armed_home"), nil),
         (.unknown, "Couldn't confirm the alarm armed"),
-        (.refused, "Goodnight didn't arm"), (.notSent, "Goodnight didn't arm"), (.stopped, "Goodnight didn't arm"), (.unsure, "Goodnight didn't arm"),
+        (.refused, "Goodnight didn't arm"), (.notSent, "Goodnight didn't arm"), (.stopped, "Goodnight stopped"), (.unsure, "Goodnight didn't arm"),
     ] as [(GoodnightArm, String?)])
     func pageTitle(arm: GoodnightArm, title: String?) {
         let start = Date(timeIntervalSince1970: 1_800_000_000), result = GoodnightResult(garages: [], lightsOff: true, locked: true, arm: arm)
         let note = result.lastRun(startedAt: start)?.note(now: start.addingTimeInterval(30)) { _ in "10:04 PM" }
         #expect(note?.title == title)
-        #expect(title == nil || arm == .unknown || note?.detail == "10:04 PM · " + result.closing)
+        #expect(title == nil || [.unknown, .stopped].contains(arm) || note?.detail == "10:04 PM · " + result.closing)
     }
 
     @Test func lastRunIsKept() throws {

@@ -7,7 +7,7 @@ struct GoodnightNotificationsLineTests {
     @Test("The line stands only while Goodnight is on and notifications aren't allowed", arguments: [true, false], [true, false])
     func line(enabled: Bool, allowed: Bool) {
         #expect(goodnightNotificationsLine(enabled: enabled, hasAlarm: false, notificationsAllowed: allowed) == nil, "without an alarm there is nothing to tell")
-        let words = "Notifications are off, so Hearth can't tell you if the alarm didn't arm."
+        let words = "Notifications are off, so Hearth can't tell you if Goodnight stops or the alarm didn't arm."
         #expect(goodnightNotificationsLine(enabled: enabled, hasAlarm: true, notificationsAllowed: allowed) == (enabled && !allowed ? words : nil))
     }
 

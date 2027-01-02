@@ -22,6 +22,7 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
     private let lock = NSLock()
     /// The panel in its last reading; nil: none yet.
     private var panelLast: AlarmState?
+    private var readingLast: HaStateReading?
     private var seen = false
     /// When the last reading came that said off.
     private var offAt: Date?
@@ -46,7 +47,7 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
     /// The panel as Goodnight found it. Without it the first later reading has to say whether it is older than Goodnight.
     func began(_ reading: HaStateReading?) {
         guard let state = panel(in: reading) else { return }
-        lock.withLock { panelLast = state }
+        lock.withLock { panelLast = state; readingLast = reading }
     }
 
     /// A later reading of the panel: off now and on before is a Disarm. Off both times, but changed in between, can be one, or a
@@ -56,7 +57,7 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
         guard let now = panel(in: reading) else { return }
         lock.withLock {
             let before = panelLast
-            panelLast = now
+            panelLast = now; readingLast = reading
             guard Self.isOff(now) else { return }
             offAt = reading?.checkedAt
             guard let before else {
@@ -74,6 +75,7 @@ final class GoodnightDisarmWatch: @unchecked Sendable {
 
     /// The panel in the last reading that showed it; nil: none yet.
     var panel: AlarmState? { lock.withLock { panelLast } }
+    var lastReading: HaStateReading? { lock.withLock { readingLast } }
 
     var answer: Answer {
         guard entityID != nil else { return .no }

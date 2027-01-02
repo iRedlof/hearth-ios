@@ -23,6 +23,7 @@ struct HaCommandState {
     var disarmRevisions: DisarmRevisions?
     var lateArm: LateArm?
     var disarmUnanswered: Bool?
+    var goodnightStopped: GoodnightStopMark?
 
     /// A new card number; from the one before it a Disarm still counts.
     mutating func renumberKeepingDisarm() {

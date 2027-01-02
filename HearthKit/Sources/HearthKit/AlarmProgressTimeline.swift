@@ -83,6 +83,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
     dates += doorStepEndRedraws(context, now: now)
     if let again = lockReadsAgainAt(context, now: now) { reload = min(reload ?? again, again) }
     dates += garageCheckAgainRedraws(context, now: now)
+    if let stopped = context.goodnightStopped, stopped.isShown(at: now) { dates.append(stopped.at.addingTimeInterval(GoodnightStopMark.shownFor)) }
     if let read = armNoticeReadAt(context.armNotices, now: now) { reload = min(reload ?? read, read) }
     let redraws = Array(Set(dates.filter { $0 > now })).sorted()
     return AlarmProgressTimeline(redraws: redraws, reloadAt: reload.map { max($0, now.addingTimeInterval(1)) })

@@ -34,6 +34,7 @@ public func alarmStoredSnapshot(_ context: HaStoreSnapshot, now: Date = .now,
         applied.doorAction = nil
         applied.doorDimmed = true
     }
+    applied.detail = context.goodnightStopLine(under: applied, at: now) ?? applied.detail
     let card = alarmApplyingDoorOperation(
         applied,
         context.doorOperation, actionRevision: context.doorActionRevision, reading: garageReading, now: now)
