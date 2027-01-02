@@ -190,6 +190,20 @@ struct GoodnightNoticeTests {
         #expect(home.phone.onlyWaits)
     }
 
+    @Test("The moment its Arm left couldn't be written down then: it is at the run's end, and the notice waits on")
+    func sentWrittenAtTheEnd() async throws {
+        let home = GoodnightNoticeHome()
+        await home.begin()
+        try home.breakStore(true)
+        home.sends(at: 20)
+        try home.breakStore(false)
+        #expect(home.failures == 1)
+        #expect(try home.owed.count == 1 && home.owed.first?.sentAt == nil)
+        await home.keeper.goodnightEnded("run", .open, action: "armNight", leftAt: home.start.addingTimeInterval(20), store: home.store)
+        #expect(try home.owed.first?.sentAt == home.start.addingTimeInterval(20))
+        #expect(home.failures == 1 && home.phone.onlyWaits)
+    }
+
     @Test("Nobody can say whether somebody disarmed: no Arm, and that is told at once")
     func unsure() async throws {
         let home = GoodnightNoticeHome(panelFails: 2)
