@@ -94,9 +94,9 @@ struct GoodnightGarageReadTests {
 
     // MARK: Never late
 
-    /// The first request reads the garage, the second is the Close.
+    /// The first request reads the panel, the second the garage, and the third is the Close.
     @Test("Held up: one Close up to 10 s after the step began and 5 s after the reading, none later",
-          arguments: [(1, 10.0, true), (1, 10.5, false), (2, 5, true), (2, 5.5, false)])
+          arguments: [(2, 10.0, true), (2, 10.5, false), (3, 5, true), (3, 5.5, false)])
     func heldUp(request: Int, seconds: Double, sent: Bool) async {
         let clocks = Clocks(), house = GoodnightTestHouse(garages: [Self.garage: ["open"]])
         let result = await goodnight(house, clocks: clocks, beforeRequest: { if clocks.request() == request { clocks.pass(seconds) } })
@@ -112,13 +112,13 @@ struct GoodnightGarageReadTests {
         #expect(house.closed == (sent ? [Self.garage] : []))
     }
 
-    /// Two garages of three never answer: the third isn't asked any more in the step.
+    /// Two garages of three never answer: the third isn't asked any more in the step. The panel is read before the first and between them.
     @Test("Garages that don't answer: Lock and Arm still go in time")
     func silent() async {
         let ids = ["cover.one", "cover.two", "cover.three"], clocks = Clocks()
         let house = GoodnightTestHouse(garages: ["cover.three": ["open"]], silent: ["cover.one", "cover.two"])
         let result = await goodnight(house, doors: ids, clocks: clocks, garageRead: 1,
-                                     beforeRequest: { if clocks.request() < 3 { clocks.pass(5) } })
+                                     beforeRequest: { if [2, 4].contains(clocks.request()) { clocks.pass(5) } })
         #expect(house.services == Self.rest)
         #expect(result.locked && result.armed)
         #expect(result.closing == "Couldn't check One. Look at it. Couldn't check Two. Look at it. cover.three name is open, and Hearth didn't close it.")
@@ -142,7 +142,7 @@ struct GoodnightGarageReadTests {
     @Test("A clock moved back: none", arguments: [(-2.0, 0.0), (0, 15.5), (15.5, 0)])
     func clocks(wall: Double, steady: Double) async {
         let clocks = Clocks(), house = GoodnightTestHouse(garages: [Self.garage: ["open"]])
-        _ = await goodnight(house, clocks: clocks, beforeRequest: { if clocks.request() == 1 { clocks.pass(wall, steady) } })
+        _ = await goodnight(house, clocks: clocks, beforeRequest: { if clocks.request() == 2 { clocks.pass(wall, steady) } })
         #expect(house.closed.isEmpty)
     }
 
@@ -265,15 +265,15 @@ struct GoodnightGarageReadTests {
         #expect(result.closing == "Goodnight completed successfully.")
     }
 
-    @Test("What Hearth just sent can't be read: nothing is sent", arguments: [true, false])
+    @Test("What Hearth just sent can't be read: no Close, and no Arm, as a Disarm couldn't be seen either", arguments: [true, false])
     func unreadableStore(missing: Bool) async throws {
         let house = GoodnightTestHouse(garages: [Self.garage: ["open", "unknown"]])
         _ = try house.store.claimGoodnightClose(Self.gate, now: .now)
         for file in try FileManager.default.contentsOfDirectory(at: house.directory, includingPropertiesForKeys: nil)
         where file.pathExtension == "json" { try Data("{".utf8).write(to: file) }
         let result = await goodnight(house, store: .some(missing ? nil : house.store))
-        #expect(house.services == Self.rest)
-        #expect(result.closing == "The garage didn't get the Close. Look at it.")
+        #expect(house.services == ["lock/lock"])
+        #expect(result.closing == "The garage didn't get the Close. Look at it. Couldn't tell whether somebody disarmed, so the alarm wasn't armed.")
     }
 
     @Test("A Close noted in a way this version can't read costs only itself")

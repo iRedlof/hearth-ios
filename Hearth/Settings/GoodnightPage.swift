@@ -12,8 +12,10 @@ struct GoodnightPage: View {
     @State private var showArmModePicker = false
     @State private var showKeepOnPicker = false
     @State private var allLights: [String] = []
+    @State private var lastRun = GoodnightStore.lastRun()
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
@@ -41,6 +43,11 @@ struct GoodnightPage: View {
                             }
                         ))
                     }
+                }
+
+                // The last run left the house unarmed
+                if let note = lastRun?.note(now: Date(), time: { HearthTimeFormatter.shortTime($0) }) {
+                    HearthBanner(icon: "shield.slash", title: note.title, detail: note.detail)
                 }
 
                 // No alarm banner (when alarm not configured)
@@ -113,6 +120,9 @@ struct GoodnightPage: View {
                 },
                 onCancel: { showKeepOnPicker = false }
             )
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { lastRun = GoodnightStore.lastRun() }
         }
         .task {
             // Load available lights for keep-on picker

@@ -43,9 +43,10 @@ struct GoodnightArmLimitTests {
         }
     }
 
-    /// With no lock, the first request reads the panel and the second is the Arm.
+    /// With no lock, the first request reads the panel for the whole run, the second looks once more, the third is the
+    /// Arm's own reading, and the fourth is the Arm.
     @Test("Held up in the Arm's own step: one Arm up to 15 s for the reading and 5 s after it, none later",
-          arguments: [(1, 15.0, true), (1, 15.5, false), (2, 5, true), (2, 5.5, false)])
+          arguments: [(3, 15.0, true), (3, 15.5, false), (4, 5, true), (4, 5.5, false)])
     func heldUpInTheArmsStep(request: Int, seconds: Double, armed: Bool) async {
         for (mode, arm) in Self.modes {
             let clocks = Clocks(), house = GoodnightTestHouse()

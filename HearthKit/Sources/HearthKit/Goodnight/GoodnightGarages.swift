@@ -13,6 +13,8 @@ public enum GoodnightGarageEnd: Sendable, Equatable {
     case unconfirmed
     /// The Close was refused, or it couldn't be sent in time.
     case notSent
+    /// Somebody disarmed first, so nothing was sent.
+    case stopped
 }
 
 /// One garage of a Goodnight run.
@@ -64,8 +66,11 @@ public struct GoodnightGarage: Sendable, Equatable {
         case .unread: "Couldn't check \(object). Look at it."
         case .unconfirmed: "Couldn't confirm \(object) closed. Look at it."
         case .notSent: "\(subject) didn't get the Close. Look at it."
+        case .stopped: nil      // named with the other steps that weren't done
         }
     }
+    /// Its name in the list of what wasn't done.
+    func short(alone: Bool) -> String { alone && isGarage ? "garage" : name }
 }
 
 /// Goodnight's garage step: reads each garage, sends one Close only to one that reads open, and looks again later.
@@ -86,6 +91,9 @@ struct GoodnightGarages: Sendable {
     /// When Goodnight began.
     let started: Moment
     let readLimit: TimeInterval
+    let disarms: GoodnightDisarmWatch
+    /// Looks whether the panel was disarmed meanwhile.
+    let look: @Sendable () async -> Void
     let clock: @Sendable () -> Moment
     let wait: @Sendable () async throws -> Void
 
@@ -93,12 +101,18 @@ struct GoodnightGarages: Sendable {
     func close(_ ids: [String]) async -> [GoodnightGarage] {
         let began = clock()
         var garages: [GoodnightGarage] = []
-        for id in ids { garages.append(await close(id, stepBegan: began)) }
+        for id in ids {
+            if !garages.isEmpty { await look() }
+            garages.append(await close(id, stepBegan: began))
+        }
         return garages
     }
 
     private func close(_ id: String, stepBegan: Moment) async -> GoodnightGarage {
         let began = clock()
+        guard disarms.mayGoOn else {
+            return GoodnightGarage(id: id, name: doorFallbackName(id), isGarage: id == chosen, end: .stopped, looks: .none)
+        }
         let step = WidgetDispatchClock(tap: began.0, now: clock, start: began.1)
         let reading = await read(id, within: Self.stepLimit - age(since: stepBegan))
         step.preflight(ended: clock().0)
@@ -117,10 +131,10 @@ struct GoodnightGarages: Sendable {
         }
         switch await sendClose(id, inTime: {
             step.inTime(id: "goodnight") && age(since: stepBegan) <= Self.stepLimit
-                && GoodnightRuntime.inArmLimit(since: started, now: clock())
+                && GoodnightRuntime.inArmLimit(since: started, now: clock()) && disarms.mayGoOn
         }) {
         case .left, .held: return garage(.unconfirmed, .untilShut, commanded: true)
-        case .no: return garage(.notSent, .once)
+        case .no: return disarms.mayGoOn ? garage(.notSent, .once) : garage(.stopped, .none)
         }
     }
 

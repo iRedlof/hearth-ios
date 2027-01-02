@@ -141,19 +141,29 @@ struct GoodnightNoticeTests {
         #expect(home.phone.waiting.isEmpty)
     }
 
-    /// The first request reads the panel, the second is the Arm, the third the first look.
-    @Test("The send can't be written down: one Arm goes all the same, and it is never called \"wasn't sent\"")
+    /// The fifth request is the Arm: before it come the run's reading of the panel, a look before the lights and one before the
+    /// Arm, and the Arm's own reading.
+    @Test("The store can't be read when the Arm should leave: a Disarm couldn't be seen, so none leaves, and the timed notice stays")
     func sendNotWritten() async throws {
         let home = GoodnightNoticeHome(armsTo: "disarmed")
         let result = await home.run { request in
-            if request == 2 { try home.breakStore(true) }
-            if request == 3 { try home.breakStore(false) }
+            if request == 5 { try home.breakStore(true) }
         }
-        #expect(home.failures == 1)
-        #expect(result.arm == .unknown)
-        #expect(home.house.services == [Self.night])
+        #expect(home.failures >= 1)
+        #expect(result.arm == .unsure)
+        #expect(home.house.services.isEmpty)
         #expect(home.phone.onlyWaits)
-        #expect(try home.owed.first?.sentAt != nil, "written down at the end")
+    }
+
+    @Test("Nobody can say whether somebody disarmed: no Arm, and that is told at once")
+    func unsure() async throws {
+        let home = GoodnightNoticeHome(panelFails: 2)
+        home.house.stopLog(answers: false)
+        home.house.setPanel("unavailable", "disarmed")
+        #expect(await home.run().arm == .unsure)
+        #expect(home.house.services.isEmpty)
+        #expect(home.phone.titles == ["Arm wasn't sent"])
+        #expect(home.phone.waiting.isEmpty)
     }
 
     // MARK: Stopped by iOS, and the card meanwhile
@@ -175,7 +185,7 @@ struct GoodnightNoticeTests {
         let home = GoodnightNoticeHome(armsTo: "disarmed")
         let seen = GoodnightSeen()
         _ = await home.run { request in
-            guard request == 3 else { return }
+            guard request == 6 else { return }
             try home.keep("arming", at: Date.now.timeIntervalSince(home.start) + 0.001)
             seen.keep([], try home.store.settleArmNotices().first)
             try home.keep("disarmed", at: Date.now.timeIntervalSince(home.start) + 0.002)
@@ -207,16 +217,16 @@ struct GoodnightNoticeTests {
         #expect(plan.reloadAt?.timeIntervalSince(early.start) == 151)
     }
 
-    @Test("Disarm tapped on the card before Goodnight's Arm: it arms afterwards, so its failure is still told. Tapped after it: silent",
+    @Test("Disarm tapped on the card before Goodnight's Arm: none leaves, and that is told. Tapped after it: silent",
           arguments: [true, false])
     func disarmMeanwhile(before: Bool) async throws {
-        let home = GoodnightNoticeHome(armsTo: "disarmed", refused: before ? [Self.night] : [])
+        let home = GoodnightNoticeHome(armsTo: "disarmed")
         _ = await home.run { request in
-            guard request == (before ? 1 : 3) else { return }
+            guard request == (before ? 2 : 6) else { return }
             try home.tap("disarm")
         }
-        #expect(home.house.services == [Self.night])
-        #expect(home.phone.titles == (before ? ["Home alarm won't arm (Night)"] : []))
+        #expect(home.house.services == (before ? [] : [Self.night]))
+        #expect(home.phone.titles == (before ? ["Arm wasn't sent"] : []))
         home.keeper.clean(home.store)
         #expect(home.phone.waiting.isEmpty)
     }
@@ -281,12 +291,12 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
     var failures: Int { errors.value }
     var owed: [ArmNotice] { get throws { try store.snapshot().armNotices } }
 
-    init(panel: String = "disarmed", armsTo: String? = nil, refused: Set<String> = [], limit: TimeInterval = 5) {
+    init(panel: String = "disarmed", armsTo: String? = nil, refused: Set<String> = [], panelFails: Int = 0, limit: TimeInterval = 5) {
         let phone = ArmNoticePhone(), errors = GoodnightCount()
         self.phone = phone
         self.errors = errors
         start = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
-        house = GoodnightTestHouse(panel: panel, refused: refused, armsTo: armsTo)
+        house = GoodnightTestHouse(panel: panel, refused: refused, armsTo: armsTo, panelFails: panelFails)
         keeper = ArmNoticeKeeper(enabled: { true }, add: { try await phone.add($0, $1, $2, $3) },
                                  remove: { phone.remove($0, shown: $1) }, failed: { _ in errors.add() }, limit: limit)
     }

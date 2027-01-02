@@ -4,6 +4,7 @@ import Foundation
 public enum GoodnightStore {
     private static let appGroup = "group.com.rohit.hearth"
     private static let configKey = "goodnight.config"
+    private static let lastRunKey = "goodnight.lastRun"
 
     private static var defaultDefaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard
@@ -32,5 +33,18 @@ public enum GoodnightStore {
         let store = defaults ?? defaultDefaults
         guard let data = try? JSONEncoder().encode(config) else { return }
         store.set(data, forKey: configKey)
+    }
+
+    /// The last Goodnight that isn't known to have armed; nil: none.
+    public static func lastRun(defaults: UserDefaults? = nil) -> GoodnightLastRun? {
+        (defaults ?? defaultDefaults).data(forKey: lastRunKey).flatMap { try? JSONDecoder().decode(GoodnightLastRun.self, from: $0) }
+    }
+
+    /// Written when a run begins, so it stands there also if iOS stops Hearth; nil: the run armed.
+    public static func saveLastRun(_ run: GoodnightLastRun?, defaults: UserDefaults? = nil) {
+        let store = defaults ?? defaultDefaults
+        guard let run else { return store.removeObject(forKey: lastRunKey) }
+        guard let data = try? JSONEncoder().encode(run) else { return }     // plain values always encode
+        store.set(data, forKey: lastRunKey)
     }
 }

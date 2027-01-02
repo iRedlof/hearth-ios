@@ -62,7 +62,8 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     }
     /// Goodnight still goes on, unless iOS stopped it: then this ends by itself.
     func runs(at now: Date) -> Bool { goodnightRuns == true && now < startedAt.addingTimeInterval(ArmNoticeText.goodnightRun) }
-    /// A newer alarm command was accepted. A Goodnight that hasn't armed yet still will, so its notice stays.
+    /// A newer alarm command was accepted. A Goodnight that hasn't armed yet ends its notice itself, also
+    /// when a Disarm stops it.
     func overtaken(at now: Date) -> ArmNotice { runs(at: now) && sentAt == nil ? self : deciding(.silent) }
 }
 
@@ -272,7 +273,7 @@ public struct ArmNoticeKeeper: Sendable {
         await began(id, store: store)
     }
 
-    /// Right before Goodnight's Arm leaves. It leaves also when this can't be written.
+    /// Right before Goodnight's Arm leaves. It leaves also when only this can't be written.
     func goodnightSends(_ id: String, action: String, at date: Date, reading: HaStateReading?, store: HaStateStore) {
         do { try store.changeGoodnightNotice(id) { $0.sent(at: date, reading: reading, action: action) } } catch { failed(error) }
     }

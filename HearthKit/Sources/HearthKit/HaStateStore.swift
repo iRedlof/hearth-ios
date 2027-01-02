@@ -166,6 +166,8 @@ public struct HaStateStore: Sendable {
         var lateArm: LateArm?
         /// A Disarm had no answer and "Check again" brought the key back: the next one is `AlarmOperation.afterUnanswered`.
         var disarmUnanswered: Bool?
+        /// The last Disarm the card's key began, for a Goodnight that is still running (`GoodnightDisarmWatch`).
+        var disarmBegun: String?
         init(config: HaConfig?, scope: String, readings: [String: HaStateReading],
              climateRevision: String = UUID().uuidString, climateOperation: ClimateOperation? = nil,
              alarmRevision: String = UUID().uuidString, alarmOperation: AlarmOperation? = nil,
@@ -188,7 +190,7 @@ public struct HaStateStore: Sendable {
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
             case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, disarmHold, lockHold, garageHold, armNotices, alarmEndedAt, lockEndedAt
-            case goodnightCloses, lockRetryLeft, disarmRevisions, lateArm, disarmUnanswered
+            case goodnightCloses, lockRetryLeft, disarmRevisions, lateArm, disarmUnanswered, disarmBegun
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -231,6 +233,7 @@ public struct HaStateStore: Sendable {
             disarmRevisions = try? values.decodeIfPresent(DisarmRevisions.self, forKey: .disarmRevisions)
             lateArm = try? values.decodeIfPresent(LateArm.self, forKey: .lateArm)
             disarmUnanswered = try? values.decodeIfPresent(Bool.self, forKey: .disarmUnanswered)
+            disarmBegun = try? values.decodeIfPresent(String.self, forKey: .disarmBegun)
         }
         /// Before each write: this phone's own Arm has left (`KeyHold.ownArmSent`), or the alarm has read armed or disarmed since.
         mutating func noteOwnArm() {
@@ -298,6 +301,10 @@ public struct HaStateStore: Sendable {
 
     public func doorServiceGate(entityID: String, waits: Bool = true) -> HaDoorServiceGate {
         HaDoorServiceGate(directory: directory, entityID: entityID, waits: waits)
+    }
+
+    func disarmMark() throws -> HaDisarmMark {
+        HaDisarmMark(operationID: try locked { try read().disarmBegun })
     }
 
     /// Whether Goodnight's Close may leave now: no card's command for this garage is running or left less than a minute
@@ -916,6 +923,7 @@ public struct HaStateStore: Sendable {
                 if panelAction == .disarm, stored.disarmUnanswered == true { operation.afterUnanswered = true }
                 stored.disarmUnanswered = nil
                 stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
+                if panelAction == .disarm { stored.disarmBegun = operation.id }
                 stored.armNotices = stored.armNotices.map { $0.overtaken(at: now) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
