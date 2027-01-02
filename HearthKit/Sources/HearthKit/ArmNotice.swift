@@ -214,8 +214,8 @@ extension HaStateStore {
     public func endArmNotice(operationID: String, _ end: ArmNoticeEnd, seen: HaStateReading? = nil, offSeen: Date? = nil,
                              now: Date = .now) throws -> ArmNotice? {
         try decideArmNotices(with: { readings, notices in
-            readings.take(seen)
-            guard end == .heldBack else { return }
+            // Held back: the run's own last look may have been asked before that Disarm and answered after it.
+            guard end == .heldBack else { readings.take(seen); return }
             let since = [offSeen, notices.first { $0.operationID == operationID }?.disarmKnownAt].compactMap { $0 }.max()
             readings = readings.filter { reading in since.map { reading.value.checkedAt > $0 } == true }
         }) { notice, readings, _ in
