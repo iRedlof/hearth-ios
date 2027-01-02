@@ -17,7 +17,7 @@ struct AlarmRailMessageLines: View {
     @ScaledMetric(relativeTo: .footnote) var footnote: CGFloat = HearthFont.footnote.pointSize()
 
     private static let oneRow = [1, Double(PanelMetrics.railDetailShrink)]
-    /// The sizes of any detail line on one row (`BeaconRailDetailLine`).
+    /// The sizes of the rail's other detail lines on one row.
     private static let doorRow = [1, Double(PanelMetrics.railDetailShrink), Double(PanelMetrics.railLineShrink)]
     private static let twoRows = [1, Double(PanelMetrics.railDetailShrink), 0.8, Double(PanelMetrics.railLineShrink)]
 
