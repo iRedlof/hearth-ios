@@ -43,10 +43,12 @@ public struct AlarmHouseTable: Codable, Sendable, Equatable {
     public var openSpoken: String?
     /// The door that opened as the alarm went off ("Deck"); nil when no house door is the cause.
     public var triggerCause: String?
+    /// The open doors besides that one, for the rail's line below its name (`AlarmRailMessage.others`); nil without that one.
+    public var otherOpen: [AlarmOpenDoor]?
 
     public init(rows: [AlarmHouseRow], openLine: String?, openDoorsLine: String? = nil,
-                openSpoken: String? = nil, triggerCause: String? = nil) {
-        self.rows = rows; self.openLine = openLine
+                openSpoken: String? = nil, triggerCause: String? = nil, otherOpen: [AlarmOpenDoor]? = nil) {
+        self.rows = rows; self.openLine = openLine; self.otherOpen = otherOpen
         self.openDoorsLine = openDoorsLine; self.openSpoken = openSpoken; self.triggerCause = triggerCause
     }
 }
@@ -172,11 +174,15 @@ public func alarmHouseTable(_ readings: [AlarmHouseReading], garageTitle: String
     let openDoorsLine = open.isEmpty ? nil : mix ?? single ?? AlarmHouseText.openDoors(open.count, old: openOld)
     let openSpoken = mixed ? AlarmHouseText.openMixSpoken(now: sureCount, old: oldCount) : nil
     let cause = triggeredAt.flatMap { houseTriggerCause(entries, triggeredAt: $0) }
+    let otherOpen = cause.map { cause in
+        open.filter { $0.label.caseInsensitiveCompare(cause) != .orderedSame }.map { AlarmOpenDoor(name: $0.label, old: $0.old) }
+    }
     func row(_ entry: HouseEntry) -> AlarmHouseRow {
         AlarmHouseRow(name: entry.label, value: entry.value, open: entry.open, old: entry.old, spoken: entry.spoken)
     }
     func table(_ rows: [AlarmHouseRow]) -> AlarmHouseTable {
-        AlarmHouseTable(rows: rows, openLine: openLine, openDoorsLine: openDoorsLine, openSpoken: openSpoken, triggerCause: cause)
+        AlarmHouseTable(rows: rows, openLine: openLine, openDoorsLine: openDoorsLine, openSpoken: openSpoken, triggerCause: cause,
+                        otherOpen: otherOpen)
     }
     guard merged.count > limit else { return table(merged.map(row)) }
     let ranked = merged.enumerated().sorted { lhs, rhs in

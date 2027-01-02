@@ -59,7 +59,7 @@ public struct AlarmBeaconView: View {
                            house: snap.house.flatMap { $0.rows.isEmpty ? nil : $0 },
                            fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB,
                            detailOpacity: beaconAlarmDetailOpacity(snap.tone) ?? PanelMetrics.railDetailOpacity,
-                           stepLine: lockStepLine)
+                           stepLine: lockStepLine, message: snap.railMessage)
         }
     }
 

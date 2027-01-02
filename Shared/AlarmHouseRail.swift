@@ -29,6 +29,8 @@ struct AlarmHouseRail: View {
     /// The card's own step (the front door's Lock / Unlock): its line in place of the detail,
     /// fitted whole on one line or two (progress transparency). Nil: the detail.
     var stepLine: WidgetLineForms? = nil
+    /// A failed Arm or Disarm that must stand whole, with the door that set the alarm off: in place of the detail. The table goes first.
+    var message: AlarmRailMessage? = nil
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.widgetRailWidth) private var railWidth
 
@@ -40,7 +42,7 @@ struct AlarmHouseRail: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            ForEach(house == nil ? AlarmHouseRailFit.plainChoices : AlarmHouseRailFit.choices, id: \.self) {
+            ForEach(house == nil ? AlarmHouseRailFit.plainChoices : message == nil ? AlarmHouseRailFit.choices : AlarmHouseRailFit.messageChoices, id: \.self) {
                 column($0)
             }
         }
@@ -85,7 +87,7 @@ struct AlarmHouseRail: View {
     private func wordAccessibilityLabel(_ fit: AlarmHouseRailFit) -> String {
         let spoken = detailAccessibilityLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let shown = shownLines(fit)
-        guard shown.lines.isEmpty, shown.extra.isEmpty, !spoken.isEmpty, spoken != word else { return word }
+        guard message == nil, shown.lines.isEmpty, shown.extra.isEmpty, !spoken.isEmpty, spoken != word else { return word }
         return word + ", " + spoken
     }
 
@@ -108,6 +110,11 @@ struct AlarmHouseRail: View {
                 .foregroundStyle(ink.opacity(detailOpacity))
                 .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
                 .padding(.top, PanelMetrics.railDetailGap)
+        } else if let message {
+            let showsOthers = house != nil && fit.rowHeight == nil
+            let others = showsOthers ? message.othersSpoken ?? message.others : nil
+            AlarmRailMessageLines(message: message, showsOthers: showsOthers, alignment: detailAlignment, ink: ink, opacity: detailOpacity,
+                                  accessibilityLabel: [detailAccessibilityLabel, others].compactMap { $0 }.joined(separator: ", "))
         } else {
             plainDetails(fit)
         }
@@ -246,6 +253,9 @@ struct AlarmHouseRailFit: Hashable, Sendable {
     /// No table: the table's steps without it, then the detail gives up lines.
     static let plainChoices: [AlarmHouseRailFit] = choices.dropLast().map(\.withoutTable)
         + [1, 0].map { choices[choices.count - 2].withoutTable.keeping(detailLines: $0) }
+
+    /// With a message, which never goes: after the table, whose open doors get a line of their own then, the glyph goes too.
+    static let messageChoices: [AlarmHouseRailFit] = choices + choices.dropLast().suffix(1).map(\.withoutTable)
 
     private var withoutTable: AlarmHouseRailFit { with(detailLines: detailLines, rowHeight: nil) }
     private func keeping(detailLines lines: Int) -> AlarmHouseRailFit { with(detailLines: lines, rowHeight: rowHeight) }

@@ -230,8 +230,10 @@ extension AlarmSnapshot {
     /// a failure. With house doors, Android's lines: a failed arm says its cause under it
     /// ("Didn't arm" then "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
     /// A line that only repeats the answer ("Entry delay" under "Entry delay") is not drawn;
-    /// VoiceOver still reads it (`railDetailSpoken`).
+    /// VoiceOver still reads it (`railDetailSpoken`). A failed Disarm stands above a trigger's line, which the rail then draws from
+    /// `railMessage`.
     public var railDetail: String {
+        if let railMessage { return [railMessage.line, railMessage.door].compactMap { $0 }.joined(separator: "\n") }
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
         if operationFailed { return beaconRailDetail(commandFeedback ?? detail) }
         return alarmRailDroppingAnswer(alarmRailTimeLine(beaconRailDetail(detail)), answer: stateWord)
@@ -251,7 +253,8 @@ extension AlarmSnapshot {
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
     /// else the failure in full or the alarm's own line.
     public var railDetailSpoken: String {
-        houseSpokenLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+        if let railMessage { return [railMessage.spoken, railMessage.door].compactMap { $0 }.joined(separator: ", ") }
+        return houseSpokenLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
     }
 
     /// `houseDetailLines` as VoiceOver says them: the open doors in full words (`AlarmHouseTable.openSpoken`).
@@ -269,8 +272,8 @@ extension AlarmSnapshot {
 
     /// "Deck · 8:36 AM": the door that opened as the alarm went off, and when. It outranks a failed
     /// door command, whose own key already says "Try again" (Android's fold rule: a failure takes
-    /// only the plain time line). A failed arm keeps its "Didn't arm" lines, checked first.
-    private var houseTriggerLine: String? {
+    /// only the plain time line). A failed arm keeps its "Didn't arm" lines, checked first; a failed Disarm stands above it (`railMessage`).
+    var houseTriggerLine: String? {
         guard let cause = house?.triggerCause else { return nil }
         if operationFailed, let operation, AlarmAction(rawValue: operation.action)?.isArm == true { return nil }
         // "Triggered at 8:36 AM" → "8:36 AM"; "Triggered Mon 8:36 AM" → "Mon 8:36 AM".
