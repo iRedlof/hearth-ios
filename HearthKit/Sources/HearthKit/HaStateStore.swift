@@ -235,6 +235,11 @@ public struct HaStateStore: Sendable {
             disarmUnanswered = try? values.decodeIfPresent(Bool.self, forKey: .disarmUnanswered)
             disarmBegun = try? values.decodeIfPresent(String.self, forKey: .disarmBegun)
         }
+        /// Before each write: once the card's Disarm has ended, however it ended, Goodnight's notices know when.
+        mutating func noteDisarmEnd() {
+            if let operation = alarmOperation, operation.pending, operation.action == AlarmAction.disarm.rawValue { return }
+            armNotices = armNotices.map { $0.disarmEnded(at: alarmEndedAt) }
+        }
         /// Before each write: this phone's own Arm has left (`KeyHold.ownArmSent`), or the alarm has read armed or disarmed since.
         mutating func noteOwnArm() {
             if let arm = alarmOperation, arm.pending, AlarmAction(rawValue: arm.action)?.isArm == true, let sent = arm.dispatchedAt {
@@ -1103,6 +1108,7 @@ public struct HaStateStore: Sendable {
         defer { try? FileManager.default.removeItem(at: staged) }
         var stored = stored
         stored.noteOwnArm()
+        stored.noteDisarmEnd()
         let data = try JSONEncoder().encode(stored)
         if let climatePhase, let climateWriter { try climateWriter(climatePhase, data, staged) }
         else { try data.write(to: staged, options: .withoutOverwriting) }

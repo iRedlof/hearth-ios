@@ -415,7 +415,8 @@ struct GoodnightDisarmTests {
     @Test("Every reading of the alarm in the app and the widget goes there, but not one that failed")
     func readingsEndTheNote() throws {
         let text = try CpWidgetRefreshArrowTests.source("Shared/AlarmLiveSnapshot.swift")
-        #expect(text.contains("result.errors[id] == nil, let reading = result.readings[id] {\n                GoodnightStore.alarmRead(reading, entityID: id)"))
+        #expect(text.contains("result.errors[id] == nil, let reading = result.readings[id] {\n                await ArmNotices.keeper.settle(store)\n                GoodnightStore.alarmRead(reading, entityID: id)"))
+        #expect(text.components(separatedBy: "ArmNotices.keeper.settle(store)").count == 3, "the other one follows the end of the card's own command")
     }
 
     /// `notDone` with the garages by id: what a door is called is tested apart.

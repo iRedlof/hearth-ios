@@ -38,10 +38,12 @@ enum AlarmLiveSnapshot {
                let reading = result.readings[operation.entityID] {
                 _ = try store.settleAlarmStep(expectedScope: merged.scope, operationID: operation.id, reading: reading, requestedAt: now)
             }
-            await ArmNotices.keeper.settle(store)
             // Only a reading that came now: after a failed one the kept one may be from before a Disarm.
             if let id = merged.config?.entityId, result.errors[id] == nil, let reading = result.readings[id] {
+                await ArmNotices.keeper.settle(store)
                 GoodnightStore.alarmRead(reading, entityID: id)
+            } else {
+                ArmNotices.keeper.clean(store)
             }
             // A Lock's deferred "Can't confirm", decided by this fresh reading if it answers.
             if let config = merged.config { LockConfirmSafety.settle(store: store, scope: merged.scope, name: lockName(config)) }

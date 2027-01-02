@@ -29,6 +29,8 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     public private(set) var armedReadAt: Date?
     /// Goodnight's: somebody disarmed then, before its Arm left. An "armed" read before that says nothing any more.
     public private(set) var disarmedAt: Date?
+    /// That Disarm still runs. It stores its own look before it sends, which still says armed.
+    public private(set) var disarmRuns: Bool?
 
     init(_ operation: AlarmOperation, exitDelay: TimeInterval?) {
         operationID = operation.id; entityID = operation.entityID; action = operation.action
@@ -81,7 +83,16 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     /// A Disarm of the card's came after the "armed" that withdrew it.
     var isDisarmedSinceArmed: Bool { disarmedAt.map { $0 > armedReadAt ?? .distantPast } == true }
     /// Only a reading from after this says something about it.
-    var countsFrom: Date { sentAt ?? disarmedAt ?? startedAt }
+    var countsFrom: Date { sentAt ?? disarmKnownAt ?? startedAt }
+    /// From when on an "armed" means that somebody has armed again: from the Disarm's end on, and never while it runs.
+    var disarmKnownAt: Date? { disarmRuns == true ? .distantFuture : disarmedAt }
+    func disarmEnded(at end: Date?) -> ArmNotice {
+        guard disarmRuns == true else { return self }
+        var next = self
+        next.disarmRuns = nil
+        next.disarmedAt = [disarmedAt, end].compactMap { $0 }.max()
+        return next
+    }
     /// Goodnight's run is over. `leftAt`: when its Arm left, in case that couldn't be written then.
     func goodnightEnded(leftAt: Date?, action: String) -> ArmNotice {
         var next = sentAt == nil ? leftAt.map { sent(at: $0, reading: nil, action: action) } ?? self : self
@@ -95,7 +106,7 @@ public struct ArmNotice: Codable, Equatable, Sendable {
     func overtaken(at now: Date, byDisarm: Bool = false) -> ArmNotice {
         guard runs(at: now), sentAt == nil else { return deciding(.silent) }
         var next = self
-        if byDisarm { next.disarmedAt = now }
+        if byDisarm { next.disarmedAt = now; next.disarmRuns = true }
         return next
     }
 }
@@ -205,7 +216,7 @@ extension HaStateStore {
         try decideArmNotices(with: { readings, notices in
             readings.take(seen)
             guard end == .heldBack else { return }
-            let since = [offSeen, notices.first { $0.operationID == operationID }?.disarmedAt].compactMap { $0 }.max()
+            let since = [offSeen, notices.first { $0.operationID == operationID }?.disarmKnownAt].compactMap { $0 }.max()
             readings = readings.filter { reading in since.map { reading.value.checkedAt > $0 } == true }
         }) { notice, readings, _ in
             guard notice.operationID == operationID else { return nil }

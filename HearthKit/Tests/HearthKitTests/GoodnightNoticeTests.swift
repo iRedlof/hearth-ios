@@ -329,7 +329,7 @@ struct GoodnightNoticeTests {
         let result = await home.run { request in
             guard request == 2 else { return }
             try home.tap("disarm")
-            try home.keep("armed_home", at: Date.now.timeIntervalSince(home.start) + 0.5)
+            try home.keep("armed_home", at: Date.now.timeIntervalSince(home.start) + 5)
         }
         #expect(result.arm == .stopped)
         #expect(home.house.services.isEmpty)
@@ -352,6 +352,23 @@ struct GoodnightNoticeTests {
         }
         await home.keeper.goodnightEnded("run", .heldBack, action: "armNight", leftAt: nil, store: home.store)
         #expect(home.phone.titles == (disarmsAgain ? ["Arm wasn't sent"] : []))
+        #expect(home.phone.waiting.isEmpty)
+    }
+
+    @Test("The card's Disarm stores its look before it sends: that \"armed\" isn't a new one, neither while it runs nor after its end. One read later is",
+          arguments: [(nil, 5, ["Arm wasn't sent"]), (10, 5, ["Arm wasn't sent"]), (10, 20, [])] as [(TimeInterval?, TimeInterval, [String])])
+    func disarmLooksFirst(ends: TimeInterval?, readAt: TimeInterval, titles: [String]) async throws {
+        let home = GoodnightNoticeHome(), store = home.store
+        try home.keep("armed_away")
+        await home.begin()
+        let before = try store.snapshot()
+        let id = try #require(try store.beginAlarmOperation(expectedScope: before.scope, expectedRevision: before.alarmRevision, entityID: ArmHoldHome.panel,
+                                                            action: "disarm", now: home.start.addingTimeInterval(2))?.alarmOperation?.id)
+        _ = try #require(try store.observeAlarmOperation(expectedScope: before.scope, operationID: id, reading: home.reading("armed_away", at: min(readAt, 5))))
+        if let ends { _ = try #require(try store.finishAlarmStep(expectedScope: before.scope, operationID: id, end: .confirmed, now: home.start.addingTimeInterval(ends))) }
+        if readAt > 5 { try home.keep("armed_home", at: readAt) }
+        await home.keeper.goodnightEnded("run", .heldBack, action: "armNight", leftAt: nil, store: store)
+        #expect(home.phone.titles == titles)
         #expect(home.phone.waiting.isEmpty)
     }
 
