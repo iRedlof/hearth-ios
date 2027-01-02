@@ -42,20 +42,27 @@ struct WidgetProgressTests {
     }
 
     @Test("A step is named, says what it waits for from 3 s, and from 10 s for how long at least, every 10 s (QA-370)")
-    func lineCadence() {
+    func lineCadence() throws {
         let progress = WidgetProgress(action: .garageOpen, startedAt: Self.tap, name: "Garage")
         #expect(progress.line(now: Self.tap) == .named("Opening garage…"))
         #expect(progress.line(now: Self.tap.addingTimeInterval(2.9)) == .named("Opening garage…"))
         #expect(progress.line(now: Self.tap.addingTimeInterval(3)) == .waiting("Waiting for the door sensor…"))
         #expect(progress.line(now: Self.tap.addingTimeInterval(9.9)) == .waiting("Waiting for the door sensor…"))
-        for (age, seconds) in [(10, 10), (19.9, 10), (20, 20), (30, 30), (40, 40), (50, 50), (59.9, 50)] as [(TimeInterval, Int)] {
+        for (age, seconds) in [(10, 10), (19.9, 10), (20, 20), (30, 30), (39.9, 30)] as [(TimeInterval, Int)] {
             let line = progress.line(now: Self.tap.addingTimeInterval(age))
             #expect(line == .waitingOver("Waiting for the door sensor…", seconds: seconds))
             #expect(line.words == "Waiting for the door sensor… \(seconds)\u{00A0}s+")
             #expect(line.spoken == "Waiting for the door sensor… more than \(seconds) seconds")
         }
-        // It counts no further than its own deadline.
-        #expect(progress.line(now: Self.tap.addingTimeInterval(600)) == .waitingOver("Waiting for the door sensor…", seconds: 50))
+        // From 40 s on, when an ordinary one is over, and no further than its own deadline, it sends people to the garage.
+        for age in [40, 50, 59.9, 600] as [TimeInterval] {
+            let now = Self.tap.addingTimeInterval(age)
+            #expect(widgetProgressForms(progress, now: now).map(\.words) == ["Look at the garage."])
+            #expect(progress.line(now: now).spoken == "Not confirmed. Look at the garage.")
+        }
+        #expect(progress.redrawDates(now: Self.tap).contains(Self.tap.addingTimeInterval(40)))      // planned with the first card
+        // VoiceOver isn't given the drawn form but the line itself.
+        #expect(try CpWidgetRefreshArrowTests.source("Shared/WidgetProgressViews.swift").contains("spoken = progress.line(now: drawnAt).spoken"))
         // A phone clock behind the tap still names the step.
         #expect(progress.line(now: Self.tap.addingTimeInterval(-5)) == .named("Opening garage…"))
     }
@@ -72,7 +79,7 @@ struct WidgetProgressTests {
                 == ["Waiting for the lock… 10\u{00A0}s+", "Confirming… 10\u{00A0}s+"])
     }
 
-    @Test("From 20 s a Lock or Unlock that isn't confirmed sends people to the door until its deadline; the garage counts on",
+    @Test("From 20 s a Lock or Unlock that isn't confirmed sends people to the door until its deadline; the garage still counts then",
           arguments: [WidgetProgressAction.lock, .unlock])
     func unconfirmed(action: WidgetProgressAction) {
         let progress = WidgetProgress(action: action, startedAt: Self.tap, name: "Front Door")
@@ -118,9 +125,11 @@ struct WidgetProgressTests {
         #expect(lock.redrawDates(now: Self.tap.addingTimeInterval(10)) == [20, 30].map { Self.tap.addingTimeInterval($0) })
         let garage = WidgetProgress(action: .garageClose, startedAt: Self.tap, name: "Garage")
         #expect(garage.redrawDates(now: Self.tap) == [3, 10, 20, 30, 40, 50, 60].map { Self.tap.addingTimeInterval($0) })
-        // Each redraw shows other words than the one before.
-        let drawn = [Self.tap] + garage.redrawDates(now: Self.tap).dropLast()
-        #expect(Set(drawn.map { garage.line(now: $0).words }).count == drawn.count)
+        // Each redraw shows other words than the one before, until the row sends people to the garage: then the same to the end.
+        let drawn = [Self.tap] + garage.redrawDates(now: Self.tap).dropLast(), sent = Self.tap.addingTimeInterval(40)
+        let counting = drawn.filter { $0 < sent }, looking = drawn.filter { $0 >= sent }
+        #expect(Set((counting + [sent]).map { garage.line(now: $0).words }).count == counting.count + 1)
+        #expect(looking.count == 2 && Set(looking.map { garage.line(now: $0).words }) == ["Not confirmed. Look at the garage."])
         #expect(lock.redrawDates(now: Self.tap.addingTimeInterval(31)).isEmpty)
     }
 

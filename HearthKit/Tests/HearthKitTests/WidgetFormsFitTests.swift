@@ -46,9 +46,9 @@ struct WidgetFormsFitTests {
         }
     }
 
-    /// From 10 s: with the number, the garage's at its last one. A lock's stands from 10 to 20 s.
+    /// From 10 s: with the number, each at its last one. The garage's stands from 10 to 40 s, a lock's from 10 to 20 s.
     private static let numbered: [(action: WidgetProgressAction, age: TimeInterval, number: String)] =
-        [(.garageOpen, 59, "50"), (.garageClose, 59, "50"),
+        [(.garageOpen, 39, "30"), (.garageClose, 39, "30"),
          (.lock, 12, "10"), (.lock, 19, "10"), (.unlock, 12, "10"), (.unlock, 19, "10")]
     private static func forms(_ action: WidgetProgressAction, at age: TimeInterval) -> [String] {
         widgetProgressForms(WidgetProgress(action: action, startedAt: tap, name: "Front Door"), now: tap.addingTimeInterval(age)).map { $0.words }
@@ -65,6 +65,7 @@ struct WidgetFormsFitTests {
             let layout = alarmDoorRowsLayout(availableHeight: available, textScale: Double(scale))
             let inside = Double(beaconSplit(width: CGFloat(card.width)).panel) - 2 * AlarmDoorRowsMetrics.rowHorizontalPadding
                 - AlarmDoorRowsMetrics.contentSpacing
+            // From 40 s on the row says where to look, whole.
             // Stop, and the words of a garage that can't stop, each with its ring. Beside "Opening…" the line may need a little
             // less than the last step: the view then draws it whole at the size that fits, never under 70 % here.
             let ring = layout.buttonTextSize + 5
@@ -74,6 +75,12 @@ struct WidgetFormsFitTests {
                 let text = Double(Self.width(word, size: CGFloat(layout.buttonTextSize), weight: 0.23))
                 let key = max(layout.buttonMinimumWidth, text + ring + 2 * AlarmDoorRowsMetrics.buttonHorizontalPadding)
                 let room = CGFloat(inside - key)
+                for action in [WidgetProgressAction.garageOpen, .garageClose] {
+                    let look = widgetFirstFitting(widgetFormCandidates(Self.forms(action, at: 41), wrapLines: 1, scales: scales), width: room) {
+                        Self.width($0, size: CGFloat(layout.statusSize * $1), weight: 0.3)
+                    }
+                    #expect(look != nil, "where to look beside \(word) on \(screen) pt, text \(scale)")
+                }
                 for (action, age, number) in Self.numbered {
                     let fitted = widgetFirstFitting(widgetFormCandidates(Self.forms(action, at: age), wrapLines: 1, scales: scales), width: room) {
                         Self.width($0, size: CGFloat(layout.statusSize * $1), weight: 0.3)

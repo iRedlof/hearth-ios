@@ -35,6 +35,8 @@ public let widgetProgressWaitingAfter: TimeInterval = 3
 public let widgetProgressCountsEvery: TimeInterval = 10
 /// So long after its tap a Lock or Unlock that isn't confirmed sends people to the door, where they see it.
 public let lockUnconfirmedAfter: TimeInterval = 20
+/// The same for the garage's Open and Close: an ordinary one is confirmed after 25 to 35 s. One of the step's planned pictures.
+let garageUnconfirmedAfter: TimeInterval = 40
 /// A failed Unlock's Try again is offered this long after the failure (security review of Android #61).
 public let unlockRetryWindow: TimeInterval = 30
 
@@ -74,6 +76,18 @@ extension WidgetProgressAction {
     /// form keeps what to do; the key beside it still says that the door locks or unlocks.
     public static let unconfirmedLine = "Not confirmed. Look at the door."
     public static let shortUnconfirmedLine = "Look at the door."
+    /// The same for an Open or Close of the garage, from `garageUnconfirmedAfter` on. Its row draws only the short form, on every card; VoiceOver
+    /// reads the long one.
+    public static let garageUnconfirmedLine = "Not confirmed. Look at the garage."
+    public static let shortGarageUnconfirmedLine = "Look at the garage."
+
+    /// So long after its tap a step that isn't confirmed sends people to look, and what it says then.
+    var unconfirmed: (after: TimeInterval, line: String, short: String) {
+        switch self {
+        case .lock, .unlock: (lockUnconfirmedAfter, Self.unconfirmedLine, Self.shortUnconfirmedLine)
+        case .garageOpen, .garageClose: (garageUnconfirmedAfter, Self.garageUnconfirmedLine, Self.shortGarageUnconfirmedLine)
+        }
+    }
 
     /// HA refused, errored, or it settled on the wrong end.
     public var failedTitle: String {
@@ -206,18 +220,18 @@ public struct WidgetProgress: Codable, Equatable, Sendable {
     public func drawnTime(now: Date) -> Date { min(now, deadline.addingTimeInterval(-1)) }
 
     public func line(now: Date) -> WidgetProgressLine {
-        line(now: now, waiting: action.waitingLine, named: action.word(name: name), unconfirmed: WidgetProgressAction.unconfirmedLine)
+        line(now: now, waiting: action.waitingLine, named: action.word(name: name), unconfirmed: action.unconfirmed.line)
     }
 
     /// The same step in short words, where the full line does not fit.
     public func shortLine(now: Date) -> WidgetProgressLine {
-        line(now: now, waiting: WidgetProgressAction.shortWaitingLine, named: action.keyWord, unconfirmed: WidgetProgressAction.shortUnconfirmedLine)
+        line(now: now, waiting: WidgetProgressAction.shortWaitingLine, named: action.keyWord, unconfirmed: action.unconfirmed.short)
     }
 
     private func line(now: Date, waiting: String, named: String, unconfirmed: String) -> WidgetProgressLine {
         let age = drawnTime(now: now).timeIntervalSince(startedAt)
         guard age >= widgetProgressWaitingAfter else { return .named(named) }
-        if [.lock, .unlock].contains(action), age >= lockUnconfirmedAfter { return .named(unconfirmed) }
+        if age >= action.unconfirmed.after { return .named(unconfirmed) }
         let steps = Int(age / widgetProgressCountsEvery)
         return steps > 0 ? .waitingOver(waiting, seconds: steps * Int(widgetProgressCountsEvery)) : .waiting(waiting)
     }
@@ -245,7 +259,9 @@ public func widgetProgressForms(_ progress: WidgetProgress, now: Date) -> [Widge
     var forms = [full]
     if short != full { forms.append(short) }
     if case .waitingOver = full { return forms }
-    if full == .named(WidgetProgressAction.unconfirmedLine) { return forms }
+    if full == .named(progress.action.unconfirmed.line) {
+        return [.garageOpen, .garageClose].contains(progress.action) ? [short] : forms
+    }
     // The first word alone, unless it is already the whole short form.
     if firstWord != short.words { forms.append(.named(firstWord)) }
     return forms
