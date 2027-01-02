@@ -96,6 +96,12 @@ struct LastKnownDuringStepTests {
         return (home, step)
     }
 
+    /// The cards the app makes while a garage's command runs: from the store, without another reading (`AlarmLiveSnapshot.fetch`). `ArmHoldHome.draw` would read.
+    private func drawnFromStore(_ home: Home, at seconds: TimeInterval) throws -> [(at: Date, card: AlarmSnapshot)] {
+        let context = try home.store.snapshot(), now = Home.at(seconds)
+        return alarmWidgetCards(alarmStoredSnapshot(context, now: now), context, now: now)
+    }
+
     @Test("From 40 s on an unconfirmed Open's shut door is last known, with the words that send people there, also past its deadline")
     func open() throws {
         let (home, _) = try moving("open")
@@ -111,18 +117,18 @@ struct LastKnownDuringStepTests {
     func openSeen(state: String) throws {
         let (home, step) = try moving("open")
         _ = try #require(try home.store.observeDoorOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.garage, state, at: 4)))
-        try home.draw(at: 5)
-        #expect(home.cards.allSatisfy { $0.card.garage?.open == true && $0.card.garage?.lastKnown != true })
+        let cards = try drawnFromStore(home, at: 5)
+        #expect(cards.allSatisfy { $0.card.garage?.open == true && $0.card.garage?.lastKnown != true })
     }
 
     @Test("The home says closed once more after the tap: from 40 s on that is last known too")
     func openRepeated() throws {
         let (home, step) = try moving("open")
         _ = try #require(try home.store.observeDoorOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.garage, "closed", at: 9)))
-        try home.draw(at: 10)
+        let cards = try drawnFromStore(home, at: 10)
         #expect(try home.store.snapshot().readings[Home.garage]?.checkedAt == Home.at(9))
-        #expect(home.cards.contains { $0.at == Home.at(40) } && home.cards.contains { $0.at == Home.at(60) })
-        #expect(home.cards.allSatisfy { $0.card.garage?.open == false && ($0.card.garage?.lastKnown == true) == ($0.at >= Home.at(40)) })
+        #expect(cards.contains { $0.at == Home.at(40) } && cards.contains { $0.at == Home.at(60) })
+        #expect(cards.allSatisfy { $0.card.garage?.open == false && ($0.card.garage?.lastKnown == true) == ($0.at >= Home.at(40)) })
     }
 
     @Test("An unconfirmed Close keeps its open door")
