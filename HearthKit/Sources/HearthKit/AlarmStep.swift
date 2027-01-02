@@ -141,7 +141,9 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
             },
             observe: { reading in
                 let state = alarmObservation(reading, entityID: operation.entityID)?.state
+                let armedAgain = operation.onlyGoingOff == true && !facts.handedOver && alarmIsArmedAgain(state)
                 guard try store.observeAlarmOperation(expectedScope: scope, operationID: id, reading: reading) != nil else { return }
+                if armedAgain { throw AlarmArmedAgain() }
                 if facts.handedOver, AlarmAction(rawValue: operation.action)?.isArm == true {
                     if state == "arming" { throw AlarmIsArming() }
                     if state == "triggered" { throw AlarmGoesOff() }
@@ -158,6 +160,8 @@ public func runAlarmStep(store: HaStateStore, started: HaStoreSnapshot, operatio
         end = .arming
     } catch is AlarmGoesOff {
         end = .goingOff
+    } catch is AlarmArmedAgain {
+        end = .armedAgain
     } catch {
         // iOS took the time back after the command went out: the record waits for the card's own readings, or the limit.
         if Task.isCancelled, facts.handedOver, !facts.refused { return false }
@@ -208,12 +212,21 @@ private struct AlarmIsArming: Error {}
 /// answered can't arrive after that Disarm; one that had no answer still can (`LateArm`).
 private struct AlarmGoesOff: Error {}
 
+/// A Disarm meant for an alarm that goes off finds it armed again: it must not turn that off.
+private struct AlarmArmedAgain: Error {}
+/// Armed, or on the way to it. "pending" after a siren is most often the exit delay of a new arming.
+private func alarmIsArmedAgain(_ state: String?) -> Bool {
+    state.map { $0.hasPrefix("armed_") || ["arming", "pending"].contains($0) } == true
+}
+
 /// How an Arm or Disarm ended.
 public enum AlarmStepEnd: Sendable, Equatable {
     /// The panel shows it, or for an Arm that it is arming: the card is the panel's again.
     case confirmed, arming
     /// The alarm goes off after an Arm, or its entry delay runs: the card is the panel's again, without a word about the Arm.
     case goingOff
+    /// A Disarm for the siren found the alarm armed again and never left: the card is the panel's again, with a Disarm that rests.
+    case armedAgain
     /// Certain that it didn't happen: "Didn't arm", "Try again".
     case failed(String)
     /// It was too late to send it: "Arm wasn't sent", "Check again".
@@ -242,7 +255,7 @@ private func alarmStepEnd(_ error: Error, facts: AlarmStepFacts) -> AlarmStepEnd
 private func armNoticeEnd(_ end: AlarmStepEnd, facts: AlarmStepFacts) -> ArmNoticeEnd {
     switch end {
     case .confirmed: return .confirmed
-    case .notSent: return .notSent
+    case .notSent, .armedAgain: return .notSent
     case .failed where facts.clearNo: return .refused
     case .failed where !facts.handedOver: return .notSent
     case .arming, .goingOff, .failed, .noAnswer: return .open
@@ -318,13 +331,13 @@ extension HaStateStore {
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
                   operation.pending, operation.isAlarmStep else { return (false, false) }
             let answered = switch end {
-            case .confirmed, .arming, .notSent: true
+            case .confirmed, .arming, .notSent, .armedAgain: true
             case .goingOff, .failed: operation.sendUncertain != true && !mayHaveLanded
             case .noAnswer: false
             }
             state.lateArm = LateArm.after(operation, answered: answered, at: now, state.lateArm)
             switch end {
-            case .confirmed, .arming, .goingOff:
+            case .confirmed, .arming, .goingOff, .armedAgain:
                 state.alarmOperation = nil
             case .failed(let message) where operation.sendUncertain != true:
                 operation.error = message
@@ -336,6 +349,8 @@ extension HaStateStore {
             // Also if nothing was sent: the card was old, and the alarm is on in another mode or arming.
             let isOn = state.readings[operation.entityID].flatMap { alarmObservation($0, entityID: operation.entityID) }.map { alarmReadsOn($0.state) } == true
             if isOn || [.confirmed, .arming].contains(end) { state.restDisarm(after: operation, at: now) }
+            // Somebody who taps on for the siren must not hit the new arming. "pending" ends that rest at once, a siren too (`disarmRests`).
+            if end == .armedAgain { state.disarmHold = (state.disarmHold ?? KeyHold()).resting(from: now) }
             state.alarmEndedAt = now
             state.alarmRevision = UUID().uuidString
             return (true, true)

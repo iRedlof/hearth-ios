@@ -131,6 +131,65 @@ struct DisarmAgainTests {
         #expect(try home.record() == nil && home.card().commandFeedback == nil)
     }
 
+    @Test("Turned off and armed again elsewhere since that card: nothing is sent, the card says it is armed, and Disarm rests 8 s; in an entry or exit delay it is live",
+          arguments: ["armed_home", "armed_away", "armed_night", "arming", "pending"])
+    func armedAgain(state: String) async throws {
+        let home = Home("triggered", fault: .deliveryUnknown)
+        #expect(try await home.run(try home.begin("disarm")) == false)
+        home.fault = .none
+        home.nextTap(after: 1)
+        let second = try home.begin("disarm")
+        home.turns(state)
+        #expect(try await home.run(second) == false)
+        #expect(home.sends.count == 1, "only the first one")
+        let card = try home.card()
+        #expect(try home.record() == nil && card.stateWord == statusFor(state).title && card.actions == [.disarm] && card.commandFeedback == nil)
+        let rests = state != "pending", ended = home.seconds
+        #expect(try home.store.snapshot().disarmRests(at: home.date) == rests)
+        if rests { for seconds in [0.5, 3, 7.9] { #expect(try tap(home, on: card, at: ended + seconds) == nil) } }
+        #expect(try tap(home, on: card, at: ended + (rests ? 8 : 0.5)) != nil, "an ordinary Disarm again")
+    }
+
+    @Test("The siren ends that rest")
+    func armedAgainAndSiren() async throws {
+        let home = Home("triggered", fault: .deliveryUnknown)
+        _ = try await home.run(try home.begin("disarm"))
+        home.fault = .none
+        home.nextTap(after: 1)
+        let second = try home.begin("disarm")
+        home.turns("armed_away")
+        _ = try await home.run(second)
+        try home.read("triggered", at: home.seconds + 1)
+        #expect(try tap(home, on: try home.card(), at: home.seconds + 0.1) != nil)
+    }
+
+    @Test("An ordinary Disarm still goes out to an armed alarm, also if it went off when it was tapped", arguments: ["armed_away", "triggered"])
+    func ordinary(drawn: String) async throws {
+        let home = Home(drawn), step = try home.begin("disarm")
+        #expect(step.operation.onlyGoingOff == nil)
+        home.turns("armed_away")
+        #expect(try await home.run(step))
+        #expect(home.sends.count == 1)
+    }
+
+    @Test("The picture planned for the limit: the first tap on Lock or Unlock counts at once while the alarm goes off, otherwise only on the next card",
+          arguments: ["lock", "unlock"], ["triggered", "armed_away"])
+    func doorKeyAtTheLimit(action: String, state: String) throws {
+        let home = ArmHoldHome(), door = ArmHoldHome.lock
+        home.set(ArmHoldHome.panel, state)
+        home.set(door, action == "lock" ? "unlocked" : "locked")
+        try home.draw(at: -600)
+        let id = try #require(try home.tap("disarm", at: 0))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: id, now: ArmHoldHome.at(1)) == .claimed)
+        try home.draw(at: 2)
+        let planned = try #require(home.cards.last)
+        #expect(planned.at == ArmHoldHome.at(alarmStepLimit + 1) && planned.card.doorAction?.rawValue == action)
+        _ = try home.store.expireAlarmOperation(now: ArmHoldHome.at(92))        // the key's action does this first
+        let begun = try home.store.beginAlarmOperation(expectedScope: planned.card.requestScope, expectedRevision: planned.card.alarmRevision, entityID: door,
+                                                       action: action, now: ArmHoldHome.at(92))
+        #expect((begun?.alarmOperation?.action == action) == (state == "triggered"))
+    }
+
     @Test("A refused Disarm keeps \"Try again\", and an Arm without an answer has no Disarm of this kind")
     func others() throws {
         let home = Home("triggered"), step = try home.begin("disarm")

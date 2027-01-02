@@ -906,6 +906,7 @@ public struct HaStateStore: Sendable {
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
             }
             let panelAction = AlarmAction(rawValue: action)
+            let goesOff = stored.readings[entityID].flatMap { alarmObservation($0, entityID: entityID) }?.state == "triggered"
             if panelAction == .disarm, let seen, seen.entityID == entityID, stored.readings[entityID].map({ $0.checkedAt <= seen.checkedAt }) ?? true {
                 stored.readings[entityID] = seen
                 stored.failures.removeValue(forKey: entityID)
@@ -944,6 +945,9 @@ public struct HaStateStore: Sendable {
             }
             if let panelAction {
                 if panelAction.isArm || stored.snapshot.lateArmIsOver(at: now) { stored.lateArm = nil }
+                if panelAction == .disarm, goesOff, let last = stored.alarmOperation, last.isUnsentDisarm || last.isUnansweredDisarm {
+                    operation.onlyGoingOff = true
+                }
                 if panelAction == .disarm, stored.disarmUnanswered == true || stored.alarmOperation?.isUnansweredDisarm == true { operation.afterUnanswered = true }
                 stored.disarmUnanswered = nil
                 stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
