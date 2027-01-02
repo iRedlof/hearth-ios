@@ -285,7 +285,7 @@ private func panelKeys(_ card: AlarmSnapshot) -> [AlarmAction] {
 private func checkAgainStands(_ card: AlarmSnapshot) -> Bool {
     guard !card.requestScope.isEmpty, !card.setup, !card.commandPending, !beaconNeedsSettings(card.error) else { return false }
     if card.actionSlots.isEmpty { return card.stale || card.error != nil || card.tone == .offline }
-    guard let operation = card.operation, operation.sendUncertain == true || operation.notSent == true else { return false }
+    guard card.disarmAgain != true, let operation = card.operation, operation.sendUncertain == true || operation.notSent == true else { return false }
     return card.actions.contains { $0.rawValue == operation.action }
 }
 

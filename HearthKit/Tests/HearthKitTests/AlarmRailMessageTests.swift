@@ -67,10 +67,10 @@ struct AlarmRailMessageTests {
         #expect(message.line == words && message.door == "Shed · 6:59 AM" && message.doorName == "Shed")
         #expect(card.railDetail == words + "\nShed · 6:59 AM")
         #expect(card.railDetailHighlight == "Shed", "the door's name is underlined, not the words")
-        let spoken = [Failure.notSent: " · Check again", .noAnswer: "", .refused: ", Home Assistant replied 400",
+        let spoken = [Failure.notSent: "", .noAnswer: "", .refused: ", Home Assistant replied 400",
                       .interrupted: ", Update interrupted · Refresh to check"][failure] ?? ""
         #expect(card.railDetailSpoken == words + spoken + ", Shed · 6:59 AM")
-        #expect(card.alarmKeyTitle(for: "disarm") == ([.refused, .interrupted].contains(failure) ? "Try again" : "Check again"))
+        #expect(card.alarmKeyTitle(for: "disarm") == ([.refused, .interrupted].contains(failure) ? "Try again" : nil), "Disarm again, while it goes off")
         let quiet = try Self.card()
         #expect(card.actions == [.disarm] && card.stateWord == quiet.stateWord)
     }

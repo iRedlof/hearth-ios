@@ -368,7 +368,7 @@ public struct AlarmBeaconView: View {
                 } else if !hasOrigin || !snap.actions.contains(action) {
                     actionLabel(action, held: snap.lockHeld?.key == .busy)
                 } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
-                          snap.operation?.action == action.rawValue {
+                          snap.operation?.action == action.rawValue, snap.disarmAgain != true {
                     // Its send's delivery is unknown: Check again re-reads only, never a second send.
                     Button(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
                         .buttonStyle(.plain)

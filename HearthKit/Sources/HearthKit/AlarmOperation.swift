@@ -94,6 +94,14 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
     } else {
         result.commandFeedback = alarmFailureWord(operation.action)
     }
+    if operation.isUnsentDisarm || operation.isUnansweredDisarm, snapshot.tone == .triggered, snapshot.actions.contains(.disarm) {
+        // Every Disarm reads the alarm before it sends, so a tap on it does all that "Check again" would.
+        result.disarmAgain = true
+        if operation.notSent == true {
+            result.commandFeedback = alarmNotSentTitle(operation.action)
+            result.commandError = result.commandFeedback
+        }
+    }
     return result
 }
 
@@ -209,7 +217,7 @@ extension AlarmSnapshot {
 
     /// The label of the key for `action` (an `AlarmAction` or `LockAction` raw value) while an
     /// operation runs or after it failed: "Working…" on the pressed key while pending, "Try again"
-    /// on it after a failure; nil for every other key, which keeps its own label.
+    /// on it after a failure; nil for every other key, which keeps its own label, and for a Disarm that is a key again (`disarmAgain`).
     public func alarmKeyTitle(for action: String) -> String? {
         guard let operation, operation.action == action else { return nil }
         if let lockProgress, operation.pending { return lockProgress.action.keyWord }
@@ -221,6 +229,7 @@ extension AlarmSnapshot {
             case .busy: return lockHeld.forms.first
             }
         }
+        if disarmAgain == true { return nil }
         if !operation.pending, operation.sendUncertain == true || operation.notSent == true { return AlarmKeyText.checkAgain }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }

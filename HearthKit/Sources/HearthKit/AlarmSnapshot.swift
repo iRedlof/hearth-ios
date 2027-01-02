@@ -56,6 +56,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var lockRetryJammed: Bool?
     /// The front door's command runs, and Disarm still takes a tap beside it (`DisarmRevisions`): the one key of the alarm that does.
     public var disarmStays: Bool?
+    /// The alarm goes off, and this card's Disarm had no answer or wasn't sent: its key is Disarm again at once, in place of "Check again".
+    public var disarmAgain: Bool?
     /// Arm home / Arm away take no tap yet (`KeyHold`) and are drawn dimmed.
     public var armDimmed: Bool?
     /// Disarm right after "Check again", the same.

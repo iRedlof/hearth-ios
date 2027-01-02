@@ -71,11 +71,12 @@ struct UnansweredDisarmTests {
         #expect(try home.record() == nil && home.sends.isEmpty)
     }
 
-    @Test("Without the check no reading brings it back, however often the card reads", arguments: on)
+    @Test("Without the check no reading ends its record, however often the card reads, and only one that says it goes off brings the key back", arguments: on)
     func nobodyChecked(state: String) throws {
         let (home, id) = try unanswered()
         for asked in [31.0, 100, 1000] { #expect(try settle(home, id, state, asked: asked) == false) }
-        #expect(try checksAgain(home) && home.record()?.id == id)
+        #expect(try home.record()?.id == id)
+        #expect(try checksAgain(home) == (state != "triggered"))        // while it goes off Disarm is back without it (`DisarmAgainTests`)
     }
 
     @Test("The card's refresh key counts like Check again: the same action, and only a person's tap runs it")
@@ -124,7 +125,7 @@ struct UnansweredDisarmTests {
         let (home, id) = try unanswered()
         for seconds in [100.0, 105, 110] { try home.store.recheckDisarm(now: ArmHoldHome.at(seconds)) }
         #expect(try settle(home, id, state, asked: 99.9) == false)
-        #expect(try checksAgain(home) && home.record()?.id == id)
+        #expect(try checksAgain(home) == (state != "triggered") && home.record()?.id == id)
         #expect(try settle(home, id, state, asked: 100.2))
         #expect(try home.record() == nil && home.card().actions == [.disarm] && home.sends.isEmpty)
     }

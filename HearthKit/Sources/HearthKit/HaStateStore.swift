@@ -944,7 +944,7 @@ public struct HaStateStore: Sendable {
             }
             if let panelAction {
                 if panelAction.isArm || stored.snapshot.lateArmIsOver(at: now) { stored.lateArm = nil }
-                if panelAction == .disarm, stored.disarmUnanswered == true { operation.afterUnanswered = true }
+                if panelAction == .disarm, stored.disarmUnanswered == true || stored.alarmOperation?.isUnansweredDisarm == true { operation.afterUnanswered = true }
                 stored.disarmUnanswered = nil
                 stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
                 if panelAction == .disarm { stored.disarmBegun = operation.id }
@@ -1057,7 +1057,10 @@ public struct HaStateStore: Sendable {
                 operation.endUnanswered()
                 stored.alarmEndedAt = now
                 stored.alarmOperation = operation
-                stored.alarmRevision = UUID().uuidString
+                // While the alarm goes off the picture planned for this moment has Disarm again (`disarmAgain`). Its number stays, or the first
+                // tap on it would be refused: the key's action comes through here before it begins.
+                let goesOff = stored.readings[operation.entityID].flatMap { alarmObservation($0, entityID: operation.entityID) }?.state == "triggered"
+                if !operation.isUnansweredDisarm || !goesOff { stored.alarmRevision = UUID().uuidString }
                 try write(stored)
             }
             return stored.snapshot
