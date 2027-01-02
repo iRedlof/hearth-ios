@@ -245,15 +245,17 @@ struct DoorHoldTests {
         try home.end(door, opened, at: 4)
         home.set(door.id, door.unsecured)
         try home.draw(at: 5)
-        let closed = try #require(try home.tap(door, door.secures, at: 6))
-        try home.draw(at: 6.2)
-        try home.end(door, closed, at: 9)
+        #expect(try home.tap(door, door.secures, at: 6) == nil)         // Close and Lock wait their own 8 s there
+        let closed = try #require(try home.tap(door, door.secures, at: 13))
+        #expect(try home.tap(door, door.secures, at: 13.1) == nil)       // one command
+        try home.draw(at: 13.2)
+        try home.end(door, closed, at: 16)
         home.set(door.id, door.secured)
-        try home.draw(at: 10)
+        try home.draw(at: 17)
         #expect(home.card.unlockDimmed == true || home.card.garage?.openDimmed == true)     // the 3 minutes, as before
-        try home.draw(at: 10 + Self.holds + 1)
+        try home.draw(at: 17 + Self.holds + 1)
         expectFree()
-        #expect(try home.tap(door, door.opens, at: 10 + Self.holds + 1.1) != nil)
+        #expect(try home.tap(door, door.opens, at: 17 + Self.holds + 1.1) != nil)
     }
 
     /// The failed Close or Lock is from before anything was kept, so the 3 minutes don't apply either.
@@ -798,8 +800,14 @@ struct DoorHoldTests {
         #expect(drawn.last == bright)
         home.set(door.id, door.unsecured)
         try home.draw(at: 10)
-        #expect(home.cards.count == 1)
-        #expect(dim(home.card) == bright)
+        // Open and Unlock are gone; Close or Lock in their place is dimmed for its own 8 s, and bright by the last card.
+        #expect(home.cards.map(\.at) == [10, 12, 18].map(ArmHoldHome.at))
+        for (at, card) in home.cards {
+            #expect(dim(card) == bright)
+            let rests = at < ArmHoldHome.at(18)
+            #expect((card.lockDimmed == true) == (door == .front && rests))
+            #expect((card.garage?.closeDimmed == true) == (door == .garage && rests))
+        }
     }
 
     @Test("A stored file that knows only Arm's hold is still read", arguments: Door.allCases)
