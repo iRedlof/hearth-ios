@@ -76,7 +76,70 @@ struct LockAfterUnlockRestTests {
         #expect(try home.tap("lock", at: Self.rest, on: Home.lock) != nil)
     }
 
+    @Test("After a card without a key for any other reason it rests all the same, however long that one stood")
+    func afterNoReading() throws {
+        let home = try home("locked")
+        try home.draw(at: -60, unreachable: true)
+        home.set(Home.lock, "unlocked")
+        try home.draw(at: 0)
+        try rests(home)
+    }
+
+    /// This card's Unlock has left, and a Disarm tapped at 3 took its place: the door takes no command until 15. The Disarm ends at `end`, and the card
+    /// that shows the door's key as off is handed over then. `drawn`: one was also drawn while the Disarm ran.
+    private func takenOver(offFrom end: TimeInterval, drawn: Bool = false) throws -> Home {
+        let home = try home("locked")
+        home.set(Home.panel, "armed_home")
+        try home.draw(at: -60)
+        let unlock = try #require(try home.tap("unlock", at: 0, on: Home.lock))
+        #expect(try home.store.claimLockStepDispatch(expectedScope: "fixture", operationID: unlock, now: Home.at(0.125)) == .claimed)
+        let disarm = try #require(try home.tap("disarm", at: 3))
+        if drawn { try home.draw(at: 4) }
+        home.set(Home.panel, "disarmed")
+        home.set(Home.lock, "unlocked")
+        _ = try #require(try home.store.finishAlarmStep(expectedScope: "fixture", operationID: disarm, end: .confirmed, now: Home.at(end)))
+        try home.draw(at: end)
+        #expect(home.card.doorAction == nil && home.card.doorDimmed == true && !home.card.commandPending)
+        #expect(home.cards.first { $0.card.doorAction != nil }?.at == Home.at(15))
+        return home
+    }
+
+    @Test("After a Disarm that took a running Unlock's place it rests if the key was off for less than 8 s, also if the Disarm ran longer",
+          arguments: [(7.25, false), (9.0, true)], [false, true])
+    func offShortly(off: (from: TimeInterval, drawn: Bool), readAgain: Bool) throws {
+        let home = try takenOver(offFrom: off.from, drawn: off.drawn), ends = Home.at(15 + Self.rest)
+        if readAgain { try home.draw(at: 15) }
+        let locks = home.cards.filter { $0.card.doorAction == .lock }
+        #expect(!locks.isEmpty && locks.allSatisfy { ($0.card.lockDimmed == true) == ($0.at < ends) })
+        #expect(locks.contains { $0.at == ends })
+        for seconds in [14.9, 15.1, 15 + Self.rest - 0.1] { #expect(try home.tap("lock", at: seconds, on: Home.lock) == nil, "locked at \(seconds) s") }
+        #expect(try home.tap("lock", at: 15 + Self.rest, on: Home.lock) != nil)
+    }
+
     // MARK: It doesn't
+
+    @Test("After a Disarm that took a running Unlock's place it is free once it comes back, if the key was off for at least 8 s",
+          arguments: [4.25, 7], [false, true])
+    func offLong(from: TimeInterval, readAgain: Bool) throws {
+        let home = try takenOver(offFrom: from)
+        if readAgain { try home.draw(at: 15) }
+        #expect(home.cards.contains { $0.card.doorAction == .lock } && home.cards.allSatisfy { $0.card.lockDimmed != true })
+        #expect(try home.tap("lock", at: 14.9, on: Home.lock) == nil)
+        #expect(try home.tap("lock", at: 15.1, on: Home.lock) != nil)
+    }
+
+    @Test("That counts once: where Unlock stands again after it, Lock rests as ever", arguments: [false, true])
+    func offCountsOnce(byThisCard: Bool) throws {
+        let home = try takenOver(offFrom: 4.25)
+        home.set(Home.lock, "locked")
+        try home.draw(at: 60)
+        #expect(home.card.doorAction == .unlock)
+        if byThisCard { _ = try step(home, "unlock", at: 300, ends: 305, nil) }
+        home.set(Home.lock, "unlocked")
+        try home.draw(at: 306)
+        #expect(home.card.doorAction == .lock && home.card.lockDimmed == true)
+        #expect(try home.tap("lock", at: 306.5, on: Home.lock) == nil)
+    }
 
     @Test("Lock that was there all along is free, also after a card without a reading")
     func alwaysThere() throws {

@@ -21,7 +21,7 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// Close itself stood before its own step ran, as "Try again" of it. A tap in that time doesn't make it longer.
     static let closeHolds: TimeInterval = 8
     /// How long the front door's Lock waits where Unlock stood, or its "Try again", counted the same way. Where any other key stood last
-    /// it takes a tap at once.
+    /// it takes a tap at once, and also after a Disarm that kept the door's key off for at least as long (`offSince`).
     static let relockHolds: TimeInterval = 8
     /// In a wait of Disarm that begins so soon after this phone's own Arm, "pending" may be the exit delay.
     static let exitDelayMayFollow: TimeInterval = 30
@@ -39,6 +39,9 @@ public struct KeyHold: Codable, Sendable, Equatable {
     /// When this phone's own Arm left, as long as no other key has stood here since and no reading has said armed or disarmed. Only
     /// used for Disarm.
     private(set) var ownArmSent: Date?
+    /// Since when the cards have said that the front door takes no command after a Disarm (`LockRetryLeft`), until a key stands
+    /// there again. Only used for Lock.
+    private(set) var offSince: Date?
     private(set) var from: Date?
     private(set) var until: Date?
     /// The failed command after which the key was handed over and waits or has waited: drawn again it doesn't wait anew.
@@ -76,6 +79,7 @@ public struct KeyHold: Codable, Sendable, Equatable {
                  retry: String? = nil) -> KeyHold {
         var next = self
         if old {
+            next.offSince = nil
             if date <= now || !plans { next.oldStood = true; next.ownArmSent = nil } else { next.oldPlanned = oldPlanned ?? date }
         } else if new, let retry, !oldStood,
                   oldPlanned.map({ max(date, now) < $0.addingTimeInterval(Self.plannedCountsBeforeRetry) }) ?? true {
@@ -126,7 +130,21 @@ public struct KeyHold: Codable, Sendable, Equatable {
         var next = self
         next.oldStood = true
         next.oldPlanned = nil
+        next.offSince = nil
         return next
+    }
+
+    /// A card that says the front door takes no command is handed over at `now`, to be drawn at `date`. Only one drawn at once counts.
+    func off(at date: Date, now: Date) -> KeyHold {
+        guard date <= now, offSince == nil else { return self }
+        var next = self
+        next.offSince = now
+        return next
+    }
+
+    /// Lock comes back at `date` after at least as long without a key as it would wait, so it doesn't wait as well.
+    func wasOffLong(at date: Date, now: Date) -> Bool {
+        offSince.map { max(date, now).timeIntervalSince($0) >= Self.relockHolds } ?? false
     }
 
     /// Another key stood there since, or was tapped: the old one doesn't count any more. A wait that runs goes on.
@@ -134,6 +152,7 @@ public struct KeyHold: Codable, Sendable, Equatable {
         var next = self
         next.oldStood = false
         next.oldPlanned = nil
+        next.offSince = nil
         return next
     }
 
@@ -207,7 +226,11 @@ public struct AlarmKeyHolds: Sendable, Equatable {
             next.lock = next.lock.showing(old: door != nil && door != unlock, new: door == unlock,
                                           at: at, now: now, holds: KeyHold.doorHolds, plans: true,
                                           retry: failedUnlock(card))
-            if door == unlock || door == LockAction.lock.rawValue && card.lockHeld?.key != .tryAgain {
+            if card.doorDimmed == true {        // never while a command of the card runs
+                next.relock = next.relock.off(at: at, now: now)
+            } else if door == LockAction.lock.rawValue, next.relock.wasOffLong(at: at, now: now) {
+                if at <= now { next.relock = next.relock.forgettingOld() }
+            } else if door == unlock || door == LockAction.lock.rawValue && card.lockHeld?.key != .tryAgain {
                 next.relock = next.relock.showing(old: door == unlock, new: door != unlock, at: at, now: now, holds: KeyHold.relockHolds, plans: true)
             } else if door != nil, at <= now {
                 next.relock = next.relock.forgettingOld()       // another key stood there last
