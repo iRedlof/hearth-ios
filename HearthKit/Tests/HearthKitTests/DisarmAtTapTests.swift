@@ -102,16 +102,18 @@ struct DisarmAtTapTests {
         let keeper = ArmNoticeKeeper(enabled: { true }, add: { _, _, _, _ in }, remove: { _, _ in }, failed: { _ in })
         let lock = what == "lock ends" ? try home.tap("lock", at: 0.5, on: ArmHoldHome.lock) : nil, number = try store.snapshot().alarmRevision
         if what == "Goodnight's Arm" { await keeper.goodnightBegan("run", entityID: Self.panel, action: "armNight", at: ArmHoldHome.at(-20), store: store) }
-        let begun = try #require(try await tap(home, at: clock, says: "triggered", meanwhile: {
+        let tapped = try await tap(home, at: clock, says: "triggered", meanwhile: {
             switch what {
             case "lock ends":
-                _ = try #require(try store.finishLockStep(expectedScope: Self.scope, operationID: try #require(lock), outcome: nil, heldSince: nil, now: ArmHoldHome.at(1.2)))
+                let step = try #require(lock)
+                _ = try #require(try store.finishLockStep(expectedScope: Self.scope, operationID: step, outcome: nil, heldSince: nil, now: ArmHoldHome.at(1.2)))
             case "lock begins":
                 _ = try #require(try store.beginAlarmOperation(expectedScope: Self.scope, expectedRevision: number, entityID: ArmHoldHome.lock, action: "lock",
                                                                now: ArmHoldHome.at(1.1)))
             default: keeper.goodnightSends("run", action: "armNight", at: ArmHoldHome.at(1.1), reading: nil, store: store)
             }
-        }))
+        })
+        let begun = try #require(tapped)
         let sent = try await run(begun, store, at: clock)
         #expect(begun.byReading && sent.at.count == 1 && sent.asked == 1)
         #expect(try home.store.snapshot().alarmOperation == nil)
