@@ -190,6 +190,38 @@ struct GoodnightNoticeTests {
         #expect(home.phone.onlyWaits)
     }
 
+    @Test("The Disarm of the siren's card finds the alarm armed again: it doesn't leave, and Goodnight neither locks nor arms after that tap. No text says disarmed")
+    func sirensDisarmHeldBack() async throws {
+        let home = GoodnightNoticeHome(panel: "triggered"), store = home.store, panel = ArmHoldHome.panel, sends = GoodnightCount()
+        try home.keep("triggered")
+        let before = try store.snapshot()
+        let first = try #require(try store.beginAlarmOperation(expectedScope: before.scope, expectedRevision: before.alarmRevision, entityID: panel,
+                                                               action: "disarm", now: home.start.addingTimeInterval(-40))?.alarmOperation?.id)
+        #expect(try store.claimLockStepDispatch(expectedScope: before.scope, operationID: first, now: home.start.addingTimeInterval(-39)) == .claimed)
+        _ = try #require(try store.finishAlarmStep(expectedScope: before.scope, operationID: first, end: .noAnswer, now: home.start.addingTimeInterval(-20)))
+        let result = await home.run(lock: ArmHoldHome.lock, atLights: {
+            home.house.setPanel("armed_away")
+            do {
+                let card = try store.snapshot()
+                let started = try #require(try store.beginAlarmOperation(expectedScope: card.scope, expectedRevision: card.alarmRevision, entityID: panel, action: "disarm"))
+                let operation = try #require(started.alarmOperation)
+                #expect(operation.onlyGoingOff == true)
+                let isDone = try await runAlarmStep(
+                    store: store, started: started, operation: operation, clock: WidgetDispatchClock(), notices: home.keeper,
+                    signals: AlarmStepSignals(handedOver: {}, answered: {}),
+                    read: { HaStateReading(entityID: panel, json: home.reading("armed_away", at: 0).json, checkedAt: .now) },
+                    send: { _, isAuthorized in if isAuthorized() { sends.add() } }, wait: {}, redraw: {})
+                #expect(!isDone)
+            } catch { Issue.record(error) }
+        })
+        #expect(sends.value == 0 && home.house.services.isEmpty, "no Disarm, no Lock, no Arm")
+        #expect(result.lockStopped && result.arm == .stopped)
+        let after = try store.snapshot(), card = alarmStoredSnapshot(after)
+        #expect(after.alarmOperation == nil && card.stateWord == "Armed away")
+        let texts = home.phone.titles + home.phone.bodies + [result.closing, card.railDetail, card.railDetailSpoken]
+        #expect(texts.allSatisfy { !$0.localizedCaseInsensitiveContains("disarmed") })
+    }
+
     @Test("The store can be read but not written when the Arm should leave, as with a full disk: no Disarm is seen, so it leaves, and the timed notice stays")
     func sendOnFullDisk() async throws {
         let home = GoodnightNoticeHome(armsTo: "disarmed")
@@ -643,9 +675,9 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
                                  remove: { phone.remove($0, shown: $1) }, failed: { _ in errors.add() }, limit: limit)
     }
 
-    /// Goodnight for Night. `heldUp`: so many seconds pass at the lights. `request` runs before each request, counted from 1.
+    /// Goodnight for Night. `heldUp`: so many seconds pass at the lights; `atLights` happens there. `request` runs before each request, counted from 1.
     func run(lock door: String = "", alarm: String = ArmHoldHome.panel, notices: Bool = true, heldUp: TimeInterval = 0,
-             request: @escaping @Sendable (Int) throws -> Void = { _ in }) async -> GoodnightResult {
+             request: @escaping @Sendable (Int) throws -> Void = { _ in }, atLights: @escaping @Sendable () async -> Void = {}) async -> GoodnightResult {
         let config = HaConfig(baseUrl: "https://home.example", token: "fixture", entityId: alarm, lockId: door, garageId: "")
         let client = house.client(config) {
             let count = self.lock.withLock { self.requests += 1; return self.requests }
@@ -656,7 +688,10 @@ private final class GoodnightNoticeHome: @unchecked Sendable {
         return await GoodnightRuntime.run(
             config: GoodnightConfig(enabled: true, armMode: .night), haConfig: config, now: start,
             injectedFetchState: { _ in (["light.test"], true) },
-            injectedTurnOffLights: { _ in self.lock.withLock { self.late += heldUp } },
+            injectedTurnOffLights: { _ in
+                self.lock.withLock { self.late += heldUp }
+                await atLights()
+            },
             injectedRecord: { _ in self.lock.withLock { self.records += 1 } },
             client: client, notices: notices ? (keeper: keeper, store: store) : nil, store: store, wait: {},
             clock: {
