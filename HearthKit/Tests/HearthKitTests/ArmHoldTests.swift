@@ -360,6 +360,10 @@ final class ArmHoldHome {
         _ = try #require(try store.finishAlarmOperation(expectedScope: card.requestScope, operationID: id, error: error))
     }
 
+    /// As with a full disk: the stored file can be read, but not written. The store sets its folder's rights itself at every access, so the file is locked.
+    func lockFile(_ locked: Bool) throws {
+        try FileManager.default.setAttributes([.immutable: locked], ofItemAtPath: url.appendingPathComponent("ha-state.json").path)
+    }
     /// Changes the stored file as `edit` does.
     func editFile(_ edit: (inout [String: Any]) throws -> Void) throws {
         let file = url.appendingPathComponent("ha-state.json")

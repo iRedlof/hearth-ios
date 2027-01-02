@@ -190,6 +190,19 @@ struct GoodnightNoticeTests {
         #expect(home.phone.onlyWaits)
     }
 
+    @Test("The store can be read but not written when the Arm should leave, as with a full disk: no Disarm is seen, so it leaves, and the timed notice stays")
+    func sendOnFullDisk() async throws {
+        let home = GoodnightNoticeHome(armsTo: "disarmed")
+        let result = await home.run { request in
+            if request == 5 { try home.home.lockFile(true) }
+        }
+        try home.home.lockFile(false)       // before anything that can end this test: its folder is deleted at the end
+        #expect(home.failures >= 1)
+        #expect(result.arm == .unknown)
+        #expect(home.house.services == [Self.night])
+        #expect(home.phone.onlyWaits)
+    }
+
     @Test("The moment its Arm left couldn't be written down then: it is at the run's end, and the notice waits on")
     func sentWrittenAtTheEnd() async throws {
         let home = GoodnightNoticeHome()
