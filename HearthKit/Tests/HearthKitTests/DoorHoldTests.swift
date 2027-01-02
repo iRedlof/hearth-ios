@@ -674,7 +674,7 @@ struct DoorHoldTests {
         #expect(try home.tap(.front, "lock", at: 30.1) != nil)
     }
 
-    @Test("Open and Unlock after Settings or Sign in are held", arguments: Door.allCases, ["Check the token in Settings", "Sign in again"])
+    @Test("Open and Unlock after Settings or Sign in are held, and Arm waits 8 s there", arguments: Door.allCases, ["Check the token in Settings", "Sign in again"])
     func afterSettings(door: Door, problem: String) throws {
         let home = ArmHoldHome()
         try home.draw(at: -600)
@@ -683,7 +683,8 @@ struct DoorHoldTests {
         try home.draw(at: 0)
         #expect(home.key(door) == door.opens)
         #expect(try home.tap(door, door.opens, at: 5) == nil)
-        #expect(try home.tap("armHome", at: 5) != nil)
+        #expect(try home.tap("armHome", at: 5) == nil)
+        #expect(try home.tap("armHome", at: 8) != nil)
     }
 
     @Test("Open after Stop is held, also when its own Open had failed")

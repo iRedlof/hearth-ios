@@ -257,6 +257,22 @@ struct DisarmRestTests {
         try entryDelay(try ownArm(sentBefore: 90, endedAfter: 21, .failed("x"), reads: "pending"), at: 0)
     }
 
+    @Test("Armed, but \"armed\" was never read: somebody comes home 10 minutes later and the alarm says \"pending\". Disarm works at once, whether the card knows it or not",
+          arguments: [true, false], [true, false])
+    func comesHome(byThisPhone: Bool, cardKnows: Bool) async throws {
+        let home = byThisPhone ? try ownArm(.arming, says: "arming") : try disarmed()
+        home.set(Self.panel, "arming")
+        try home.draw(at: 0)
+        #expect(home.card.actions == [.disarm] && home.card.disarmDimmed == true)
+        try home.draw(at: 300)
+        #expect(home.card.actions == [.disarm])
+        if cardKnows { return try entryDelay(home, at: 600) }
+        let tap = try await home.store.beginAlarmTap(expectedScope: Self.scope, expectedRevision: home.card.alarmRevision, entityID: Self.panel, action: "disarm",
+                                                     now: { ArmHoldHome.at(600) }, read: { ArmHoldHome.reading(ArmHoldHome.panel, "pending", at: 600) })
+        #expect(tap?.started.alarmOperation?.action == "disarm")
+        #expect(try home.store.snapshot().alarmOperation?.pending == true)
+    }
+
     @Test("A card is drawn by the wait that began with it, not by the one in the store before it: bright for a late card, grey for an early one",
           arguments: [(90.0, false), (25.0, true)])
     func drawnByItsOwnWait(sentBefore: TimeInterval, grey: Bool) throws {
@@ -271,7 +287,11 @@ struct DisarmRestTests {
 
     @Test("The clock is set back after the Arm: \"pending\" makes Disarm work at once")
     func pendingAfterClockSetBack() throws {
-        try entryDelay(try ownArm(sentBefore: 5, endedAfter: 1, .arming, reads: "pending"), at: -100)
+        // 40 s, not more: a reading over 60 s in the future counts as old, and the card shows "Check again" instead of Disarm.
+        try entryDelay(try ownArm(sentBefore: 5, endedAfter: 1, .arming, reads: "pending"), at: -40)
+        let far = try ownArm(sentBefore: 5, endedAfter: 1, .arming, reads: "pending")
+        try far.draw(at: -100)
+        #expect(far.card.actionSlots.isEmpty && far.card.error == alarmOldDataError, "Check again")
     }
 
     @Test("The Arm had no answer and \"Check again\" stood there: \"pending\" 20 s after the Arm makes Disarm work at once")
