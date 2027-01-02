@@ -300,6 +300,7 @@ extension HaStateStore {
             let delay = state.readings[entityID].flatMap { alarmExitDelay($0.json) }
             state.armNotices = state.armNotices.map { $0.isGoodnight ? $0.deciding(.silent) : $0.overtaken(at: startedAt) }
                 + [ArmNotice(goodnight: id, entityID: entityID, action: action, startedAt: startedAt, exitDelay: delay)]
+            state.goodnightStopped = nil        // the one before is no longer what matters
             return (true, true)
         }.value
     }
@@ -428,6 +429,7 @@ public struct ArmNoticeKeeper: Sendable {
     /// last reading of the whole run.
     func goodnightEnded(_ id: String, _ end: ArmNoticeEnd, action: String, leftAt: Date?, seen: HaStateReading? = nil,
                         offSeen: Date? = nil, stop: GoodnightStop? = nil, panel: HaStateReading? = nil, store: HaStateStore) async {
+        do { try store.noteGoodnightStop(id, stop) } catch { failed(error) }        // only the card's line depends on it
         do { try store.changeGoodnightNotice(id) { $0.goodnightEnded(leftAt: leftAt, action: action, stop: stop) } } catch { failed(error); return }
         await ended(id, end, seen: leftAt == nil ? seen : nil, offSeen: offSeen, panel: panel, store: store)
         // It counts for another Goodnight's notice too.

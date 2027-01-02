@@ -5,6 +5,8 @@ enum GoodnightStopText {
     static let title = "Goodnight stopped"
     /// Only the alarm was left. Nothing about how that Disarm ended: one from the card may not have got there, or may fail.
     static let onlyAlarm = "Disarm was used, so Hearth didn't arm the alarm."
+    /// On the card, without a front door chosen in Hearth.
+    static let checkDoors = "Check the doors"
     /// Two garages are called by their names, more of them like this.
     private static let garages = "the garage doors"
     private static let namedGarages = 2
@@ -47,6 +49,11 @@ public struct GoodnightStop: Codable, Equatable, Sendable {
     public let isCertain: Bool
     /// The sentence about the doors; nil: none has to be looked at.
     public let doors: String?
+    /// The garages not seen shut. nil: kept before the card asked for them. It has to stay optional, or such a notice can't be read, and
+    /// with it all the others. So does the next one.
+    public var garages: [String]?
+    /// The front door wasn't seen locked.
+    public var lock: Bool?
 }
 
 extension GoodnightResult {
@@ -60,6 +67,7 @@ extension GoodnightResult {
         // Nothing of this Goodnight's reached these, or the home refused it.
         let undone = GoodnightDoors(lock: lockStopped ? door : nil, garages: names([.stopped, .unread, .notSent, .leftOpen]))
         let unsure = GoodnightDoors(lock: lockStopped ? nil : door, garages: names([.closing, .stillOpen, .unconfirmed]))
-        return GoodnightStop(isCertain: arm == .stopped, doors: GoodnightStopText.doors(undone: undone, unsure: unsure))
+        return GoodnightStop(isCertain: arm == .stopped, doors: GoodnightStopText.doors(undone: undone, unsure: unsure),
+                             garages: garages.filter { $0.end != .shut }.map(\.id), lock: !locked)
     }
 }

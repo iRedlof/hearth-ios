@@ -87,6 +87,8 @@ public struct HaStoreSnapshot: Sendable {
     public let lockRetryLeft: LockRetryLeft?
     /// An Arm the home never answered.
     public let lateArm: LateArm?
+    /// A Disarm stopped a Goodnight.
+    public let goodnightStopped: GoodnightStopMark?
 
     /// Also permits an in-memory Settings runtime to supply a coherent, empty-cache context.
     public init(config: HaConfig?, scope: String, readings: [String: HaStateReading] = [:],
@@ -98,7 +100,7 @@ public struct HaStoreSnapshot: Sendable {
                 disarmHold: KeyHold? = nil,
                 lockHold: KeyHold? = nil, garageHold: KeyHold? = nil, closeHold: KeyHold? = nil, relockHold: KeyHold? = nil,
                 armNotices: [ArmNotice] = [], alarmEndedAt: Date? = nil, lockEndedAt: Date? = nil,
-                lockRetryLeft: LockRetryLeft? = nil, lateArm: LateArm? = nil) {
+                lockRetryLeft: LockRetryLeft? = nil, lateArm: LateArm? = nil, goodnightStopped: GoodnightStopMark? = nil) {
         self.config = config; self.scope = scope; self.readings = readings
         self.climateRevision = climateRevision; self.climateOperation = climateOperation
         self.alarmRevision = alarmRevision; self.alarmOperation = alarmOperation
@@ -109,7 +111,7 @@ public struct HaStoreSnapshot: Sendable {
         self.armHold = armHold; self.disarmHold = disarmHold; self.lockHold = lockHold; self.garageHold = garageHold
         self.closeHold = closeHold; self.relockHold = relockHold
         self.armNotices = armNotices; self.alarmEndedAt = alarmEndedAt; self.lockEndedAt = lockEndedAt
-        self.lockRetryLeft = lockRetryLeft; self.lateArm = lateArm
+        self.lockRetryLeft = lockRetryLeft; self.lateArm = lateArm; self.goodnightStopped = goodnightStopped
     }
 }
 
@@ -171,6 +173,8 @@ public struct HaStateStore: Sendable {
         var lockRetryLeft: LockRetryLeft?
         var disarmRevisions: DisarmRevisions?
         var lateArm: LateArm?
+        /// A Disarm stopped a Goodnight, for the card (`GoodnightStopMark`).
+        var goodnightStopped: GoodnightStopMark?
         /// A Disarm had no answer and "Check again" brought the key back: the next one is `AlarmOperation.afterUnanswered`.
         var disarmUnanswered: Bool?
         /// The last Disarm the card's key began, for a Goodnight that is still running (`GoodnightDisarmWatch`).
@@ -197,7 +201,7 @@ public struct HaStateStore: Sendable {
         private enum CodingKeys: String, CodingKey {
             case version, config, scope, readings, climateRevision, thermostatSelectionRevision, climateOperation, alarmRevision, alarmOperation, failures
             case collectionRevision, collectionCaches, collectionReads, carRouteReadPrefix, carReadLease, doorOperation, doorActionRevision, armHold, disarmHold, lockHold, garageHold, armNotices, alarmEndedAt, lockEndedAt
-            case closeHold, relockHold, goodnightCloses, lockRetryLeft, disarmRevisions, lateArm, disarmUnanswered, disarmBegun
+            case closeHold, relockHold, goodnightCloses, lockRetryLeft, disarmRevisions, lateArm, disarmUnanswered, disarmBegun, goodnightStopped
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -241,6 +245,7 @@ public struct HaStateStore: Sendable {
             lockRetryLeft = try? values.decodeIfPresent(LockRetryLeft.self, forKey: .lockRetryLeft)
             disarmRevisions = try? values.decodeIfPresent(DisarmRevisions.self, forKey: .disarmRevisions)
             lateArm = try? values.decodeIfPresent(LateArm.self, forKey: .lateArm)
+            goodnightStopped = try? values.decodeIfPresent(GoodnightStopMark.self, forKey: .goodnightStopped)
             disarmUnanswered = try? values.decodeIfPresent(Bool.self, forKey: .disarmUnanswered)
             disarmBegun = try? values.decodeIfPresent(String.self, forKey: .disarmBegun)
         }
@@ -268,7 +273,7 @@ public struct HaStateStore: Sendable {
                 collectionRevision: collectionRevision, collectionCaches: collectionCaches, doorOperation: doorOperation,
                 doorActionRevision: doorActionRevision, thermostatSelectionRevision: thermostatSelectionRevision, armHold: armHold,
                 disarmHold: disarmHold, lockHold: lockHold, garageHold: garageHold, closeHold: closeHold, relockHold: relockHold, armNotices: armNotices, alarmEndedAt: alarmEndedAt,
-                lockEndedAt: lockEndedAt, lockRetryLeft: lockRetryLeft, lateArm: lateArm)
+                lockEndedAt: lockEndedAt, lockRetryLeft: lockRetryLeft, lateArm: lateArm, goodnightStopped: goodnightStopped)
         }
         var holds: AlarmKeyHolds {
             get {
@@ -396,6 +401,7 @@ public struct HaStateStore: Sendable {
             stored.alarmOperation = nil
             stored.lockRetryLeft = nil
             stored.lateArm = nil
+            stored.goodnightStopped = nil
             stored.disarmUnanswered = nil
             stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
         }
@@ -798,7 +804,7 @@ public struct HaStateStore: Sendable {
                 collectionReads: stored.collectionReads, armNotices: stored.armNotices, alarmEndedAt: stored.alarmEndedAt,
                 lockEndedAt: stored.lockEndedAt, armHold: stored.armHold, disarmHold: stored.disarmHold, lockHold: stored.lockHold,
                 garageHold: stored.garageHold, closeHold: stored.closeHold, relockHold: stored.relockHold, disarmRevisions: stored.disarmRevisions, lateArm: stored.lateArm,
-                disarmUnanswered: stored.disarmUnanswered)
+                disarmUnanswered: stored.disarmUnanswered, goodnightStopped: stored.goodnightStopped)
             let result = try body(&state)
             if result.changed {
                 stored.readings = state.readings; stored.failures = state.failures
@@ -811,6 +817,7 @@ public struct HaStateStore: Sendable {
                 stored.closeHold = state.closeHold; stored.relockHold = state.relockHold
                 stored.disarmRevisions = state.disarmRevisions
                 stored.lateArm = state.lateArm; stored.disarmUnanswered = state.disarmUnanswered
+                stored.goodnightStopped = state.goodnightStopped
                 try write(stored)
             }
             return (stored.snapshot, result.value)
@@ -948,6 +955,11 @@ public struct HaStateStore: Sendable {
                 stored.disarmUnanswered = nil
                 stored.disarmHold = stored.disarmHold?.ownArm(sent: nil)
                 if panelAction == .disarm { stored.disarmBegun = operation.id }
+                // The first Disarm stopped it; another one of the same run changes nothing about that.
+                if panelAction == .disarm, let stopped = stored.armNotices.first(where: { $0.decision == nil && $0.sentAt == nil && $0.runs(at: now) }),
+                   stored.goodnightStopped?.run != stopped.operationID {
+                    stored.goodnightStopped = GoodnightStopMark(run: stopped.operationID, at: now)
+                }
                 stored.armNotices = stored.armNotices.map { $0.overtaken(at: now, byDisarm: panelAction == .disarm) }
                 if panelAction.isArm, owesNotice {
                     stored.armNotices.append(ArmNotice(operation, exitDelay: stored.readings[entityID].flatMap { alarmExitDelay($0.json) }))
@@ -1128,6 +1140,7 @@ public struct HaStateStore: Sendable {
         var stored = stored
         stored.noteOwnArm()
         stored.noteDisarmEnd()
+        stored.goodnightStopped = stored.goodnightStopped?.settled(by: stored.readings, config: stored.config)
         let data = try JSONEncoder().encode(stored)
         if let climatePhase, let climateWriter { try climateWriter(climatePhase, data, staged) }
         else { try data.write(to: staged, options: .withoutOverwriting) }
