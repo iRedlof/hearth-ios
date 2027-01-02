@@ -84,6 +84,30 @@ struct DisarmAgainTests {
         #expect(home.sends.isEmpty)
     }
 
+    /// The price of that number (main's to accept): the picture from before, "Working…", carries it too.
+    @Test("A tap on the older picture that still says Working: none goes out in the first 90 s; later, and only while it goes off, one more does, and never a third",
+          arguments: ["triggered", "armed_away"], [60.0, 92])
+    func olderPicture(state: String, seconds: TimeInterval) async throws {
+        let home = Home(state, fault: .cancelledDuringLooks)        // iOS stops the first one's task once it has left
+        #expect(try await home.run(try home.begin("disarm")) == false)
+        #expect(try home.sends.count == 1 && home.record()?.pending == true)
+        let working = try home.card()
+        #expect(working.alarmKeyTitle(for: "disarm") == AlarmKeyText.working)
+        home.fault = .stays(state)
+        home.nextTap(after: seconds - home.seconds)
+        let counts = state == "triggered" && seconds > 90
+        _ = try home.store.expireAlarmOperation(now: home.date)     // the key's action does this first
+        let started = try home.store.beginAlarmOperation(expectedScope: working.requestScope, expectedRevision: working.alarmRevision, entityID: Home.panel,
+                                                         action: "disarm", now: home.date)
+        #expect((started != nil) == counts)
+        if let started, let operation = started.alarmOperation { _ = try await home.run(Home.Step(started: started, operation: operation)) }
+        #expect(home.sends.count == (counts ? 2 : 1))
+        // Once more on the same picture: it was written over by the second one's number.
+        #expect(try home.store.beginAlarmOperation(expectedScope: working.requestScope, expectedRevision: working.alarmRevision, entityID: Home.panel,
+                                                   action: "disarm", now: home.date) == nil)
+        #expect(home.sends.count == (counts ? 2 : 1))
+    }
+
     @Test("While the first one runs a tap sends nothing", arguments: [5.0, 12, 60])
     func whileItRuns(seconds: TimeInterval) throws {
         let home = Home("triggered"), step = try home.begin("disarm")
