@@ -43,6 +43,19 @@ struct LastKnownDuringStepTests {
         #expect(home.cards.allSatisfy { $0.card.doorState == "Unlocked" && !$0.card.doorStale })
     }
 
+    @Test("The home says locked once more after the tap: from 20 s on that is last known too, with the time of that reading")
+    func unlockRepeated() throws {
+        let (home, step) = try running("unlock")
+        _ = try #require(try home.store.observeAlarmOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.lock, "locked", at: 9)))
+        try home.draw(at: 10)
+        #expect(home.cards.contains { $0.at == Home.at(20) } && home.cards.contains { $0.at == Home.at(30) })
+        #expect(home.cards.allSatisfy { $0.card.doorState == "Locked" && $0.card.doorStale == ($0.at >= Home.at(20)) })
+        let read = try #require(try home.store.snapshot().readings[Home.lock]?.checkedAt)
+        #expect(read == Home.at(9))
+        let since = try #require(sinceLabel(read, now: Home.at(20))).replacingOccurrences(of: "since ", with: "Last checked ")
+        #expect(home.cards.first { $0.at == Home.at(20) }?.card.doorSince == since)
+    }
+
     @Test("An unconfirmed Lock keeps its \"Unlocked\"")
     func lock() throws {
         let (home, _) = try running("lock")
@@ -100,6 +113,16 @@ struct LastKnownDuringStepTests {
         _ = try #require(try home.store.observeDoorOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.garage, state, at: 4)))
         try home.draw(at: 5)
         #expect(home.cards.allSatisfy { $0.card.garage?.open == true && $0.card.garage?.lastKnown != true })
+    }
+
+    @Test("The home says closed once more after the tap: from 40 s on that is last known too")
+    func openRepeated() throws {
+        let (home, step) = try moving("open")
+        _ = try #require(try home.store.observeDoorOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.garage, "closed", at: 9)))
+        try home.draw(at: 10)
+        #expect(try home.store.snapshot().readings[Home.garage]?.checkedAt == Home.at(9))
+        #expect(home.cards.contains { $0.at == Home.at(40) } && home.cards.contains { $0.at == Home.at(60) })
+        #expect(home.cards.allSatisfy { $0.card.garage?.open == false && ($0.card.garage?.lastKnown == true) == ($0.at >= Home.at(40)) })
     }
 
     @Test("An unconfirmed Close keeps its open door")
