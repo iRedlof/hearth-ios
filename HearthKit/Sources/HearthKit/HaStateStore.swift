@@ -238,7 +238,10 @@ public struct HaStateStore: Sendable {
         /// Before each write: once the card's Disarm has ended, however it ended, Goodnight's notices know when.
         mutating func noteDisarmEnd() {
             if let operation = alarmOperation, operation.pending, operation.action == AlarmAction.disarm.rawValue { return }
-            armNotices = armNotices.map { $0.disarmEnded(at: alarmEndedAt) }
+            // An end without a time of its own, as when another door is chosen meanwhile: now.
+            armNotices = armNotices.map { notice in
+                notice.disarmEnded(at: alarmEndedAt.flatMap { $0 > notice.disarmedAt ?? .distantPast ? $0 : nil } ?? .now)
+            }
         }
         /// Before each write: this phone's own Arm has left (`KeyHold.ownArmSent`), or the alarm has read armed or disarmed since.
         mutating func noteOwnArm() {

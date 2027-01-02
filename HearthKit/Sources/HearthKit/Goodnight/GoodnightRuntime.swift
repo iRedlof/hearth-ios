@@ -172,7 +172,7 @@ public enum GoodnightRuntime {
         let locked = lock == .done
 
         // Step 4: Arm
-        let arm: GoodnightArm
+        var arm: GoodnightArm
         var lastReadArmed = false
         if let armMode = plan.armMode {
             let run = GoodnightArmRun()
@@ -184,6 +184,8 @@ public enum GoodnightRuntime {
                 guard let notices else { return }
                 notices.keeper.goodnightSends(runID, action: action, at: date, reading: reading, store: notices.store)
             }
+            // Disarmed while this step's own look still said armed: nothing left, and the house is open.
+            if run.leftAt == nil, !disarms.mayGoOn { arm = .stopped }
             lastReadArmed = run.last.flatMap { AlarmState.fromJson($0.json) }?.state.hasPrefix("armed") == true
             if let notices {
                 await notices.keeper.goodnightEnded(runID, noticeEnd(arm, run: run, action: action), action: action,

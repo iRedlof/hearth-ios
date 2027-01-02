@@ -426,6 +426,34 @@ struct GoodnightNoticeTests {
         #expect(home.phone.onlyWaits)       // `home`: its folder must stay until here
     }
 
+    @Test("Disarm is tapped on the card while the Arm step's own look is under way, which still says armed: the run has stopped, and that is told",
+          arguments: ["armed_away", "armed_night"])
+    func disarmDuringTheLook(panel: String) async throws {
+        let home = GoodnightNoticeHome(panel: panel)
+        let result = await home.run { request in
+            if request == 4 { try home.tap("disarm") }      // the Arm step's own look
+        }
+        #expect(result.arm == .stopped)
+        #expect(home.house.services.isEmpty)
+        #expect(home.phone.titles == ["Arm wasn't sent"])
+        #expect(result.lastRun(startedAt: home.start)?.unarmed != nil)
+    }
+
+    @Test("Another front door is chosen while the card's Disarm runs, which ends it without a time: its own look still isn't a new Arm")
+    func disarmDropped() async throws {
+        let home = GoodnightNoticeHome(), store = home.store
+        try home.keep("armed_away")
+        await home.begin()
+        let before = try store.snapshot()
+        let id = try #require(try store.beginAlarmOperation(expectedScope: before.scope, expectedRevision: before.alarmRevision, entityID: ArmHoldHome.panel,
+                                                            action: "disarm")?.alarmOperation?.id)
+        _ = try #require(try store.observeAlarmOperation(expectedScope: before.scope, operationID: id,
+                                                         reading: home.reading("armed_away", at: Date.now.timeIntervalSince(home.start))))
+        _ = try #require(try store.editConfig(expectedScope: before.scope) { $0.lockId = "lock.other" })
+        await home.keeper.goodnightEnded("run", .heldBack, action: "armNight", leftAt: nil, store: store)
+        #expect(home.phone.titles == ["Arm wasn't sent"])
+    }
+
     @Test("iOS takes the notice only after a card has read it armed: it is taken back then")
     func slowPhoneArmed() async throws {
         let home = GoodnightNoticeHome(limit: 0.05)
