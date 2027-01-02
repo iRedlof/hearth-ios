@@ -150,6 +150,40 @@ struct DisarmAgainTests {
         #expect(try tap(home, on: card, at: ended + (rests ? 8 : 0.5)) != nil, "an ordinary Disarm again")
     }
 
+    @Test("The store has read it armed already, the siren's card is still on screen: a tap there sends nothing either, and Disarm rests 8 s",
+          arguments: [true, false])
+    func armedInTheStore(sent: Bool) async throws {
+        let (home, _) = try ended(sent: sent), card = try home.card()
+        #expect(hasDisarm(card))
+        home.nextTap(after: 1)
+        try home.read("armed_away", at: 0)
+        #expect(try checksAgain(home.card()) && home.card().alarmRevision == card.alarmRevision)
+        home.turns("armed_away")
+        let started = try #require(try home.store.beginAlarmOperation(expectedScope: card.requestScope, expectedRevision: card.alarmRevision, entityID: Home.panel,
+                                                                      action: "disarm", now: home.date))
+        let operation = try #require(started.alarmOperation)
+        #expect(try await home.run(Home.Step(started: started, operation: operation)) == false)
+        #expect(home.sends.isEmpty)
+        let after = try home.card(), over = home.seconds
+        #expect(try home.record() == nil && after.stateWord == "Armed away")
+        #expect(try tap(home, on: after, at: over + 7.9) == nil)
+        #expect(try tap(home, on: after, at: over + 8) != nil)
+    }
+
+    @Test("After a good \"Check again\" it is an ordinary Disarm: it goes out to the armed alarm")
+    func ordinaryAfterTheCheck() async throws {
+        let (home, step) = try ended(sent: true), checked = home.date.addingTimeInterval(1)
+        try home.store.recheckDisarm(now: checked)
+        #expect(try home.store.settleAlarmStep(expectedScope: Home.scope, operationID: step.operation.id, reading: ArmHoldHome.reading(Home.panel, "armed_away", at: 31),
+                                               requestedAt: checked, now: checked) != nil)
+        home.nextTap(after: 10)
+        home.turns("armed_away")
+        let next = try home.begin("disarm")
+        #expect(next.operation.onlyGoingOff == nil && next.operation.afterUnanswered == true)
+        #expect(try await home.run(next))
+        #expect(home.sends.count == 1)
+    }
+
     @Test("The siren ends that rest")
     func armedAgainAndSiren() async throws {
         let home = Home("triggered", fault: .deliveryUnknown)

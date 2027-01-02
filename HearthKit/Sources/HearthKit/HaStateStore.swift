@@ -906,7 +906,6 @@ public struct HaStateStore: Sendable {
                       lockJammedUnlockRetryAllowed(stored.alarmOperation, entityID: entityID, now: now) else { return nil }
             }
             let panelAction = AlarmAction(rawValue: action)
-            let goesOff = stored.readings[entityID].flatMap { alarmObservation($0, entityID: entityID) }?.state == "triggered"
             if panelAction == .disarm, let seen, seen.entityID == entityID, stored.readings[entityID].map({ $0.checkedAt <= seen.checkedAt }) ?? true {
                 stored.readings[entityID] = seen
                 stored.failures.removeValue(forKey: entityID)
@@ -945,7 +944,9 @@ public struct HaStateStore: Sendable {
             }
             if let panelAction {
                 if panelAction.isArm || stored.snapshot.lateArmIsOver(at: now) { stored.lateArm = nil }
-                if panelAction == .disarm, goesOff, let last = stored.alarmOperation, last.isUnsentDisarm || last.isUnansweredDisarm {
+                // Behind such a record only the siren's card has Disarm, any other has "Check again". A newer reading may be in the store already,
+                // and that card still on screen with the same number: so what the store reads now decides nothing here.
+                if panelAction == .disarm, let last = stored.alarmOperation, last.isUnsentDisarm || last.isUnansweredDisarm {
                     operation.onlyGoingOff = true
                 }
                 if panelAction == .disarm, stored.disarmUnanswered == true || stored.alarmOperation?.isUnansweredDisarm == true { operation.afterUnanswered = true }
