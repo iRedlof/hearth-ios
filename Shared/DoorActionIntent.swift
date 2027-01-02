@@ -98,12 +98,11 @@ enum DoorActionRuntime {
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 
-    /// Starts the garage's step and returns as soon as its pending state is written
-    /// (`widgetStepPerform`). WidgetKit draws nothing while an intent runs, and its completion
-    /// reload is the free one, so that reload draws the ring and "Opening garage…" at once. The
-    /// step itself (the live read, the one call, the wait) runs on in this process (an expiring
-    /// activity) to HA's answer, which it settles with one reload. If iOS takes the time back
-    /// first, the step stays pending: its deadline entry and the next read settle it.
+    /// Starts the garage's step. WidgetKit draws nothing while an intent runs, and the card at its return is the one iOS draws for
+    /// sure. So an Open or Close stays until the home has answered its request and the door has been looked at once, or until the step
+    /// has ended, at most `garageEndWait` after the request left; a Stop returns at once. The step itself (the live read, the one call, the wait) runs on in this process
+    /// (an expiring activity) to HA's answer, which it settles with one reload. If iOS takes the time back first, the step stays
+    /// pending: its deadline entry and the next read settle it.
     static func perform(scope: String, revision: String, entityID: String, action: String,
                         replacingOperation: String = "") async throws {
         StepTiming.mark("intent.start")
@@ -119,22 +118,11 @@ enum DoorActionRuntime {
         // the store also carries it over).
         GarageCloseSafety.postOwedAlert(store: store, scope: scope)
         let awake = CpProcessAwake(reason: "Garage command")
-        // Write the pending step, hand the step (its live read, its one call, its wait) to its
-        // own task, return: no Home Assistant round trip sits between the tap and the ring.
-        let begun = try widgetStepPerform(begin: { () throws -> (HaConfig, DoorOperation)? in
-            guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
-                    entityID: entityID, action: action,
-                    replacingID: replacingOperation.isEmpty ? nil : replacingOperation),
-                  let config = started.config, let operation = started.doorOperation else { return nil }
-            StepTiming.mark("pending.written", operation.id)
-            return (config, operation)
-        }, step: { begun in
-            await run(store: store, scope: scope, operation: begun.1, config: begun.0, entityID: entityID,
-                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty,
-                      clock: clock)
-            awake.end()
-        }, handedOff: { task in awake.onExpiry { task.cancel() } })
-        guard let begun else {
+        // Write the pending step, then hand the step (its live read, its one call, its wait) to its own task.
+        guard let started = try store.beginDoorOperation(expectedScope: scope, expectedRevision: revision,
+                entityID: entityID, action: action,
+                replacingID: replacingOperation.isEmpty ? nil : replacingOperation),
+              let config = started.config, let operation = started.doorOperation else {
             awake.end()
             if action == DoorAction.open.rawValue, HaConfigStore.context()?.garageHold?.holds(at: .now) == true {
                 StepTiming.mark("key.double-tap", action)   // held, nothing sent
@@ -146,7 +134,16 @@ enum DoorActionRuntime {
             }
             return
         }
-        StepTiming.mark("intent.return", begun.1.id)
+        StepTiming.mark("pending.written", operation.id)
+        await MainActor.run { RefreshSignal.shared.bump() }     // the app's own card; the widget is drawn when this returns
+        await alarmStepPerform(endWait: garageEndWait, handedOff: { task in awake.onExpiry { task.cancel() } }, step: { signals in
+            if action == DoorAction.stop.rawValue { signals.ended() }
+            await run(store: store, scope: scope, operation: operation, config: config, entityID: entityID,
+                      action: action, ownedStop: action == DoorAction.stop.rawValue && !replacingOperation.isEmpty,
+                      clock: clock, signals: signals)
+            awake.end()
+        })
+        StepTiming.mark("intent.return", operation.id)
     }
 
     /// The held operation is still this one (no newer garage command took over).
@@ -156,7 +153,8 @@ enum DoorActionRuntime {
     }
 
     private static func run(store: HaStateStore, scope: String, operation: DoorOperation, config: HaConfig,
-                            entityID: String, action: String, ownedStop: Bool, clock: WidgetDispatchClock) async {
+                            entityID: String, action: String, ownedStop: Bool, clock: WidgetDispatchClock,
+                            signals: AlarmStepSignals) async {
         let id = operation.id
         let client = HaClient(config)
         let isCurrent: @Sendable () -> Bool = {
@@ -177,7 +175,7 @@ enum DoorActionRuntime {
         let result: GarageStepResult
         do {
             result = try await runGarageStep(entityID: entityID, action: action, startedAt: operation.startedAt,
-                ownedStopTakeover: ownedStop, isCurrent: isCurrent,
+                ownedStopTakeover: ownedStop, pauses: garageStepPauses, isCurrent: isCurrent,
                 // The dispatch deadline (F-61): the store's claim before connecting, then again
                 // at the request's dispatch boundary (`isAuthorized` below).
                 claimDispatch: { preflight in
@@ -193,7 +191,11 @@ enum DoorActionRuntime {
                     StepTiming.mark("ha.call", id)
                     do {
                         try await client.callService(domain: command.domain, service: command.service,
-                            entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: id) },
+                            entityId: command.entityID, isAuthorized: {
+                                guard isCurrent(), clock.inTime(id: id) else { return false }
+                                signals.handedOver()
+                                return true
+                            },
                             serviceGate: store.doorServiceGate(entityID: command.entityID))
                     } catch where clock.expiredAtBoundary {
                         // Stopped at its dispatch boundary: never sent ("Open wasn't sent"), N3.
@@ -206,7 +208,8 @@ enum DoorActionRuntime {
                     record { try store.markGarageSendUncertain(expectedScope: scope, operationID: id); return nil }
                 },
                 observe: { reading in
-                    _ = try store.observeDoorOperation(expectedScope: scope, operationID: id, reading: reading)
+                    let seenIn = try store.observeDoorOperation(expectedScope: scope, operationID: id, reading: reading)
+                    if let sent = seenIn?.doorOperation, garageStepRunsOn(sent, reading: reading) { signals.ended() }
                     // A new state from HA redraws the step (its deadline entry is drawn from it).
                     if await seen.changed(doorFromState(reading.json)?.state) { await notify() }
                 },
@@ -224,6 +227,7 @@ enum DoorActionRuntime {
                 record { try store.finishDoorOperation(expectedScope: scope, operationID: id,
                                                        error: sent ? "Couldn't confirm · Refresh to check" : friendlyError(error)) }
             }
+            signals.ended()
             await notify()
             return
         }
@@ -236,6 +240,7 @@ enum DoorActionRuntime {
             if isClose { GarageCloseSafety.cancelUnconfirmed(id) }
         case .noAnswer where isStep:
             record { try store.finishGarageStep(expectedScope: scope, operationID: id, outcome: .noAnswer, heldSince: heldSince) }
+            signals.ended()
             if isClose {
                 // Closing, unread, or delivery unknown: the safety follow-up is deferred, not dropped.
                 await notify()
@@ -264,6 +269,7 @@ enum DoorActionRuntime {
         case .rejected:
             record { try store.finishDoorOperation(expectedScope: scope, operationID: id, error: "Action no longer available · Refresh to check") }
         }
+        signals.ended()
         GarageCloseSafety.postOwedAlert(store: store, scope: scope)
         await notify()
     }

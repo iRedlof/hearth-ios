@@ -84,7 +84,9 @@ enum AlarmLiveSnapshot {
         do {
             if let door = context.doorOperation, door.pending, door.stepAction != nil,
                now.timeIntervalSince(door.startedAt) >= settleAfter {
-                let json = try await client.stateJson(door.entityID)
+                let entityID = door.entityID
+                guard let json = try await garageStateForRunningStep(door, now: now, settleAfter: settleAfter,
+                                                                     read: { try await client.stateJson(entityID) }) else { return nil }
                 let settled = try store.settleGarageStep(expectedScope: context.scope, operationID: door.id,
                     reading: HaStateReading(entityID: door.entityID, json: json, checkedAt: .now), now: now)
                 // A Close confirmed by this read: its bound's scheduled alert goes.

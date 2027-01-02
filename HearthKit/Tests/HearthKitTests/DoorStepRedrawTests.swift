@@ -127,7 +127,7 @@ struct DoorStepRedrawTests {
         #expect(try timeline(home, 300).redraws.isEmpty)
     }
 
-    @Test("The garage's step, with and without Stop: once more 0.75 s after its start, none after the end, one command",
+    @Test("The garage's step, with and without Stop: once more 0.75 s after its start and each second from its action's latest return, none after the end, one command",
           arguments: ["open", "close"], [true, false])
     func garage(action: String, stops: Bool) throws {
         let home = ArmHoldHome()
@@ -138,15 +138,15 @@ struct DoorStepRedrawTests {
         let begun = try home.store.beginDoorOperation(expectedScope: home.card.requestScope,
             expectedRevision: home.card.garage?.actionRevision ?? "", entityID: ArmHoldHome.garage, action: action, now: ArmHoldHome.at(0))
         let step = try #require(begun?.doorOperation?.id)
-        #expect(try home.store.claimGarageStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.1)) == .claimed)
+        #expect(try home.store.claimGarageStepDispatch(expectedScope: "fixture", operationID: step, now: ArmHoldHome.at(0.125)) == .claimed)
         let sent = try home.store.snapshot().doorOperation
         try home.draw(at: 0.2)
-        #expect(home.cards.map(\.at) == dates([0.2, 0.75, 3, 10, 20, 30, 40, 50, 60]))
+        #expect(home.cards.map(\.at) == dates([0.2, 0.75, 3, 5.125, 6.125, 7.125, 8.125, 9.125, 10, 10.125, 11.125, 12.125, 20, 30, 40, 50, 60]))
         for (at, card) in home.cards where at < ArmHoldHome.at(60) {
             #expect(card.garage?.progress != nil && card.garage?.action == (stops ? .stop : nil))
         }
         #expect(try timeline(home, 0.2).reloadAt == ArmHoldHome.at(31))
-        #expect(try home.store.snapshot().doorOperation == sent && sent?.dispatchedAt == ArmHoldHome.at(0.1))
+        #expect(try home.store.snapshot().doorOperation == sent && sent?.dispatchedAt == ArmHoldHome.at(0.125))
         _ = try #require(try home.store.finishGarageStep(expectedScope: "fixture", operationID: step, outcome: nil, heldSince: nil,
                                                          now: ArmHoldHome.at(0.5)))
         #expect(try timeline(home, 0.5) == AlarmProgressTimeline(redraws: [], reloadAt: nil))

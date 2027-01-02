@@ -51,6 +51,7 @@ public func alarmProgressTimeline(_ context: HaStoreSnapshot, now: Date) -> Alar
         let progress = WidgetProgress(action: step, startedAt: door.startedAt, name: "")
         dates += progress.redrawDates(now: now)
         dates.append(door.startedAt.addingTimeInterval(doorStepRunningRedraw))
+        if let sent = door.dispatchedAt { dates += garageWaitRedraws.map(sent.addingTimeInterval) }
         if let tap = door.duplicateTapAt { dates.append(tap.addingTimeInterval(garageDuplicateTapShownFor)) }
         reload = widgetStepReloadAt(progress, now: now)
     }
