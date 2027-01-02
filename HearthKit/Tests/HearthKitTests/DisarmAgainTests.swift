@@ -122,7 +122,7 @@ struct DisarmAgainTests {
     func readsFirst(isOff: Bool) async throws {
         let home = Home("triggered", fault: .deliveryUnknown)
         #expect(try await home.run(try home.begin("disarm")) == false)
-        #expect(home.sends.count == 1 && hasDisarm(try home.card()))
+        #expect(try home.sends.count == 1 && hasDisarm(home.card()))
         home.fault = .none
         home.nextTap(after: 1)
         if isOff { home.turns("disarmed") }
