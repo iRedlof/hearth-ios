@@ -218,7 +218,9 @@ struct GoodnightNoticeTests {
         #expect(result.lockStopped && result.arm == .stopped)
         let after = try store.snapshot(), card = alarmStoredSnapshot(after)
         #expect(after.alarmOperation == nil && card.stateWord == "Armed away")
-        let texts = home.phone.titles + home.phone.bodies + [result.closing, card.railDetail, card.railDetailSpoken]
+        #expect(home.phone.titles == ["Goodnight stopped"] && home.phone.bodies == ["Hearth didn't lock the front door. Check it."])
+        let note = try #require(result.lastRun(startedAt: home.start, home: after.config)?.note(now: home.start.addingTimeInterval(60), time: { _ in "9:41 PM" }))
+        let texts = home.phone.titles + home.phone.bodies + [result.closing, note.title, note.detail, card.railDetail, card.railDetailSpoken]
         #expect(texts.allSatisfy { !$0.localizedCaseInsensitiveContains("disarmed") })
     }
 
