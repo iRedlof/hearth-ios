@@ -372,6 +372,60 @@ struct GoodnightNoticeTests {
         #expect(home.phone.waiting.isEmpty)
     }
 
+    /// As it really goes: the Disarm's own step looks, which still says armed, stores that, and sends. Meanwhile the run ends.
+    @Test("The run ends while the card's Disarm is on its way: that the Arm wasn't sent is told, and the Disarm's end takes nothing back")
+    func disarmOnItsWay() async throws {
+        let home = GoodnightNoticeHome(), store = home.store, sent = GoodnightCount(), before = try store.snapshot()
+        try home.keep("armed_away")
+        await home.begin()
+        let started = try #require(try store.beginAlarmOperation(expectedScope: before.scope, expectedRevision: before.alarmRevision,
+                                                                 entityID: ArmHoldHome.panel, action: "disarm"))
+        let done = try await runAlarmStep(store: store, started: started, operation: try #require(started.alarmOperation), clock: WidgetDispatchClock(),
+            notices: home.keeper, signals: AlarmStepSignals(handedOver: {}, answered: {}), looks: 1,
+            read: { home.reading(sent.value == 0 ? "armed_away" : "disarmed", at: Date.now.timeIntervalSince(home.start)) },
+            send: { _, isAuthorized in
+                #expect(isAuthorized())
+                sent.add()
+                await home.keeper.goodnightEnded("run", .heldBack, action: "armNight", leftAt: nil, store: store)
+            }, wait: {}, redraw: {})
+        #expect(done && sent.value == 1)
+        #expect(home.phone.titles == ["Arm wasn't sent"])
+        #expect(home.phone.waiting.isEmpty)
+    }
+
+    @Test("The card's Disarm didn't work and the alarm stayed on: a reading after its end counts again", arguments: [AlarmStepEnd.failed("x"), .noAnswer, .notSent])
+    func disarmFailed(end: AlarmStepEnd) async throws {
+        let home = GoodnightNoticeHome(), store = home.store
+        try home.keep("armed_away")
+        await home.begin()
+        let before = try store.snapshot()
+        let id = try #require(try store.beginAlarmOperation(expectedScope: before.scope, expectedRevision: before.alarmRevision, entityID: ArmHoldHome.panel,
+                                                            action: "disarm", now: home.start.addingTimeInterval(2))?.alarmOperation?.id)
+        _ = try #require(try store.finishAlarmStep(expectedScope: before.scope, operationID: id, end: end, now: home.start.addingTimeInterval(10)))
+        try await home.read("armed_away", at: 9)
+        #expect(home.phone.onlyWaits, "asked before its end")
+        try await home.read("armed_away", at: 11)
+        #expect(home.phone.silent)
+    }
+
+    @Test("iOS stopped the card's Disarm in the middle: nothing armed counts until its limit has ended it")
+    func disarmStopped() async throws {
+        let home = GoodnightNoticeHome(), store = home.store
+        try home.keep("armed_away")
+        await home.begin()
+        let before = try store.snapshot()
+        let id = try #require(try store.beginAlarmOperation(expectedScope: before.scope, expectedRevision: before.alarmRevision, entityID: ArmHoldHome.panel,
+                                                            action: "disarm", now: home.start.addingTimeInterval(2))?.alarmOperation?.id)
+        _ = try #require(try store.observeAlarmOperation(expectedScope: before.scope, operationID: id, reading: home.reading("armed_away", at: 3)))
+        #expect(try store.withdrawArmNotices(now: home.start.addingTimeInterval(60)).isEmpty)
+        #expect(try store.settleArmNotices(now: home.start.addingTimeInterval(151)).isEmpty)
+        _ = try store.expireAlarmOperation(now: home.start.addingTimeInterval(152))
+        #expect(try store.settleArmNotices(now: home.start.addingTimeInterval(153)).isEmpty, "the old look still doesn't")
+        try home.keep("armed_away", at: 154)
+        #expect(try store.settleArmNotices(now: home.start.addingTimeInterval(155)).map(\.decision) == [.silent])
+        #expect(home.phone.onlyWaits)       // `home`: its folder must stay until here
+    }
+
     @Test("iOS takes the notice only after a card has read it armed: it is taken back then")
     func slowPhoneArmed() async throws {
         let home = GoodnightNoticeHome(limit: 0.05)
