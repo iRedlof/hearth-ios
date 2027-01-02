@@ -114,7 +114,8 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
 private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation,
                                    step: WidgetProgressAction, reading: HaStateReading?, now: Date,
                                    zone: TimeZone, locale: Locale) -> AlarmSnapshot {
-    /// The card sends people to the door, which may be open by now: a "Locked" from before is drawn as last known.
+    /// The card sends people to the door, which may be open by now: a "Locked" while the Unlock isn't confirmed is drawn as last known, also
+    /// one that the home has said again since the tap.
     func lockedIsLastKnown(_ card: inout AlarmSnapshot) {
         guard step == .unlock, card.doorLocked == true, now >= operation.startedAt.addingTimeInterval(lockUnconfirmedAfter) else { return }
         card.doorStale = true

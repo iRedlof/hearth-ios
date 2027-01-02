@@ -4,8 +4,8 @@ import Testing
 
 private typealias Home = ArmHoldHome
 
-/// Once a card sends people to a door, it must not draw that door as secure from a reading of before the command.
-@Suite("While an Unlock or Open isn't confirmed, a secure door from before it is drawn as last known")
+/// Once a card sends people to a door, it must not draw that door as secure: nobody has confirmed the command.
+@Suite("While an Unlock or Open isn't confirmed, a secure door is drawn as last known")
 struct LastKnownDuringStepTests {
     // MARK: The front door
 

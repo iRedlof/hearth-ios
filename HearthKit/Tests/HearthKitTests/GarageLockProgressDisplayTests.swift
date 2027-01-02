@@ -158,24 +158,34 @@ struct GarageLockProgressDisplayTests {
         #expect(alarmStoredSnapshot(confirmed, now: Self.tap.addingTimeInterval(30)).garage?.state == "Open")
     }
 
-    /// Its line and what VoiceOver says for it are all that differs from one redraw to the next: the same keys, doing the same.
-    @Test("Between 3 s and the end nothing on the card changes but the step's own line", arguments: ["garage", "garage without Stop", "lock"])
+    /// Its line and what VoiceOver says for it are all that differs from one redraw to the next: the same keys, doing the same. Only a secure door
+    /// becomes last known while the command that opens it isn't confirmed, from when the line sends people there.
+    @Test("Between 3 s and the end nothing on the card changes but the step's own line, and a secure door that becomes last known",
+          arguments: ["garage", "garage without Stop", "lock", "open", "open without Stop", "unlock"])
     func onlyTheLineChanges(step: String) throws {
-        let store = store(), before = Self.tap.addingTimeInterval(-5)
-        _ = try store.merge(["alarm_control_panel.home": alarm(at: before), "lock.front": lock("unlocked", at: before),
-                             "cover.garage": garage("open", at: before, features: step == "garage" ? 11 : 3)], expectedScope: "scope")
-        if step == "lock" { _ = try #require(try beginLock(store)) } else { _ = try beginGarage(store, action: "close") }
+        let store = store(), before = Self.tap.addingTimeInterval(-5), isLock = step.hasSuffix("lock"), opens = step.hasPrefix("open")
+        let stops = step == "garage" || step == "open"
+        _ = try store.merge(["alarm_control_panel.home": alarm(at: before), "lock.front": lock(step == "unlock" ? "locked" : "unlocked", at: before),
+                             "cover.garage": garage(opens ? "closed" : "open", at: before, features: stops ? 11 : 3)], expectedScope: "scope")
+        if isLock { _ = try #require(try beginLock(store, action: step)) } else { _ = try beginGarage(store, action: opens ? "open" : "close") }
         func still(_ seconds: TimeInterval) throws -> AlarmSnapshot {
             var drawn = try card(store, at: seconds)
-            #expect((step == "lock" ? drawn.lockProgress : drawn.garage?.progress) != nil)
-            #expect(drawn.garage?.action == (step == "garage" ? .stop : step == "lock" ? .close : nil))
+            #expect((isLock ? drawn.lockProgress : drawn.garage?.progress) != nil)
+            #expect(drawn.garage?.action == (stops ? .stop : isLock ? .close : nil))
+            #expect(drawn.doorStale == (step == "unlock" && seconds >= 20) && (drawn.garage?.lastKnown == true) == (opens && seconds >= 40))
+            if drawn.doorStale {
+                #expect(drawn.doorSince?.hasPrefix("Last checked ") == true)
+                drawn.doorStale = false
+                drawn.doorSince = try card(store, at: 3).doorSince
+            }
+            drawn.garage?.lastKnown = nil
             drawn.garage?.progressDrawnAt = nil
             drawn.lockProgressDrawnAt = nil
             drawn.commandFeedback = nil
             return drawn
         }
         let first = try still(3)
-        let later: [TimeInterval] = step == "lock" ? [10, 20, 29.9] : [10, 20, 30, 40, 50, 59.9]
+        let later: [TimeInterval] = isLock ? [10, 20, 29.9] : [10, 20, 30, 40, 50, 59.9]
         for seconds in later {
             #expect(try still(seconds) == first)
         }

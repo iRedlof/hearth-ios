@@ -33,7 +33,8 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var openDimmed: Bool?
     /// Close, the same.
     public var closeDimmed: Bool?
-    /// Its own Open isn't confirmed, and the shut door is from before it: the sign of a last-known state stands in place of the door.
+    /// A shut door while its own Open isn't confirmed, also one that the home has said again since the tap: the sign of a last-known state
+    /// stands in its place.
     public var lastKnown: Bool?
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
