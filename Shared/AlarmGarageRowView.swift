@@ -40,7 +40,7 @@ struct AlarmGarageRowView: View {
     }
 
     private var icon: String {
-        if garage.stale { return "clock" }
+        if garage.stale || garage.lastKnown == true { return "clock" }
         guard let open = garage.open else { return "questionmark.circle" }
         return open ? "door.garage.open" : "door.garage.closed"
     }

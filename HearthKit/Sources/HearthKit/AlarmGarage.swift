@@ -33,6 +33,8 @@ public struct AlarmGarageRow: Codable, Sendable, Equatable {
     public var openDimmed: Bool?
     /// Close, the same.
     public var closeDimmed: Bool?
+    /// Its own Open isn't confirmed, and the shut door is from before it: the sign of a last-known state stands in place of the door.
+    public var lastKnown: Bool?
 
     public init(entityID: String, name: String, state: String, since: String? = nil, open: Bool? = nil,
                 moving: Bool = false, action: DoorAction? = nil, stale: Bool = false, error: String? = nil,
@@ -178,10 +180,12 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
             garage.action = stoppable ? .stop : nil
             garage.replacingOperation = stoppable ? operation.id : ""
             if let step = operation.stepAction {
+                let shutIsLastKnown = step == .garageOpen && garage.open == false && now >= operation.startedAt.addingTimeInterval(garageUnconfirmedAfter)
                 let progress = WidgetProgress(action: step, startedAt: operation.startedAt, name: garage.title)
                 if progress.phase(now: now) == .working {
                     garage.progress = progress
                     garage.progressDrawnAt = progress.drawnTime(now: now)
+                    garage.lastKnown = shutIsLastKnown ? true : nil
                     garage.duplicateTap = operation.duplicateTapAt.map {
                         now >= $0 && now.timeIntervalSince($0) < garageDuplicateTapShownFor
                     } ?? false
@@ -191,6 +195,7 @@ public func alarmApplyingDoorOperation(_ snapshot: AlarmSnapshot, _ operation: D
                     let outcome = garageWindowOutcome(step, reading: reading, entityID: operation.entityID,
                                                       dispatchedAt: operation.dispatchedAt, sendUncertain: operation.sendUncertain == true)
                     garage.held = widgetHeldLine(step, outcome)
+                    garage.lastKnown = shutIsLastKnown && outcome == .noAnswer ? true : nil
                     garage.heldOperation = operation.id
                     // Try again re-sends the same command (the store ends this step at the tap).
                     garage.action = outcome == .noAnswer ? nil : action

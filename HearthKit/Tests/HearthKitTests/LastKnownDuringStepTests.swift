@@ -67,4 +67,58 @@ struct LastKnownDuringStepTests {
         #expect(view.contains("if snap.doorStale || snap.doorError != nil { return surfaceInk.opacity(PanelMetrics.secondaryOpacity) }"))
         #expect(view.contains(#"\(snap.doorStale ? "last known " : "")\(snap.doorState)"#))
     }
+
+    // MARK: The garage
+
+    private func moving(_ action: String) throws -> (home: Home, step: String) {
+        let home = Home()
+        home.set(Home.garage, action == "open" ? "closed" : "open")
+        try home.draw(at: -400)
+        try home.draw(at: -1)
+        let begun = try home.store.beginDoorOperation(expectedScope: home.card.requestScope, expectedRevision: home.card.garage?.actionRevision ?? "",
+                                                      entityID: Home.garage, action: action, now: Home.at(0))
+        let step = try #require(begun?.doorOperation?.id)
+        #expect(try home.store.claimGarageStepDispatch(expectedScope: "fixture", operationID: step, now: Home.at(0.125)) == .claimed)
+        try home.draw(at: 0.25)
+        return (home, step)
+    }
+
+    @Test("From 40 s on an unconfirmed Open's shut door is last known, with the words that send people there, also past its deadline")
+    func open() throws {
+        let (home, _) = try moving("open")
+        #expect(home.cards.contains { $0.at == Home.at(40) } && home.cards.contains { $0.at == Home.at(60) })
+        for (at, card) in home.cards {
+            let garage = try #require(card.garage)
+            #expect(garage.open == false && (garage.lastKnown == true) == (at >= Home.at(40)), "at \(at)")
+            #expect((alarmGarageStatusLines(garage) == ["Look at the garage."]) == (at >= Home.at(40) && at < Home.at(60)), "at \(at)")
+        }
+    }
+
+    @Test("The home has said opening or open meanwhile: the door is drawn as that", arguments: ["opening", "open"])
+    func openSeen(state: String) throws {
+        let (home, step) = try moving("open")
+        _ = try #require(try home.store.observeDoorOperation(expectedScope: "fixture", operationID: step, reading: Home.reading(Home.garage, state, at: 4)))
+        try home.draw(at: 5)
+        #expect(home.cards.allSatisfy { $0.card.garage?.open == true && $0.card.garage?.lastKnown != true })
+    }
+
+    @Test("An unconfirmed Close keeps its open door")
+    func close() throws {
+        let (home, _) = try moving("close")
+        #expect(home.cards.contains { $0.at == Home.at(40) })
+        #expect(home.cards.allSatisfy { $0.card.garage?.open == true && $0.card.garage?.lastKnown != true })
+    }
+
+    @Test("The Open has ended and the garage reads shut: that is so now")
+    func openEnded() throws {
+        let (home, step) = try moving("open")
+        _ = try #require(try home.store.finishGarageStep(expectedScope: "fixture", operationID: step, outcome: .noAnswer, heldSince: nil, now: Home.at(60)))
+        try home.draw(at: 60.25)
+        #expect(home.cards.allSatisfy { $0.card.garage?.open == false && $0.card.garage?.lastKnown != true })
+    }
+
+    @Test("The garage's row draws it with the clock")
+    func garageLook() throws {
+        #expect(try CpWidgetRefreshArrowTests.source("Shared/AlarmGarageRowView.swift").contains(#"if garage.stale || garage.lastKnown == true { return "clock" }"#))
+    }
 }
