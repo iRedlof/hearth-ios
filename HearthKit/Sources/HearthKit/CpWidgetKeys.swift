@@ -21,6 +21,8 @@ public enum CpKeyRoute: Equatable, Sendable {
     case brainPage
     /// Hearth itself, where Home Assistant's sign-in lives (`hearth://home`).
     case openHearth
+    /// Where this Hearth is updated: TestFlight, else Hearth's TestFlight link (`cpUpdateHearthLink`, QA-105).
+    case updateHearth
     /// Every charger is excluded (brain 0.3.9): Settings › ChargePoint › Excluded chargers
     /// (`cpExcludedChargersLink`).
     case excludedChargers
@@ -28,16 +30,31 @@ public enum CpKeyRoute: Equatable, Sendable {
     case off
 }
 
-/// The two keys Android sends without asking: its answer to ChargePoint's "Still need to charge?".
-let cpDirectCommands: Set<String> = ["still", "done"]
+/// The key sent without asking: Keep charging, ChargePoint's "Still need to charge?" answered yes
+/// (F-105 Q6: not destructive). I'm done always asks first (F-85, QA-110), unlike Android's.
+let cpDirectCommands: Set<String> = ["still"]
 
-/// The keys Android confirms first, by the sheet each opens.
+/// The keys that ask first, by the sheet each opens.
 let cpConfirmedCommands: [String: CpConfirmKind] = [
     "accept": .accept, "snooze": .snooze, "leave": .leave, "unsnooze": .unsnooze, "rejoin": .unsnooze, "stop": .stop,
+    "done": .done,
 ]
+
+/// Whether the first tap on a key that carries its own command sends it (`CpCommandIntent`). A card
+/// stays on the Home Screen until it is drawn again, so its keys may be an earlier Hearth's. I'm done
+/// always asks first (QA-707), and only on a card drawn with its question: such a tap draws the card
+/// again, whose own key asks. Every other command goes on as it was drawn.
+public func cpDrawnCommandSends(_ command: String) -> Bool { command != "done" }
 
 /// Opens Hearth on Home (the link Hearth itself takes no further).
 public let cpHearthHomeLink = URL(string: "hearth://home")!
+
+/// "Update Hearth" (QA-105, F-105 Q10): Hearth hands it on to TestFlight, else Hearth's TestFlight link
+/// (`hearthUpdateTargets`). A widget's link always opens Hearth first; never the ChargePoint app.
+public let cpUpdateHearthLink = URL(string: "hearth://update")!
+
+/// Whether `url` is exactly `cpUpdateHearthLink`.
+public func cpIsUpdateHearthLink(_ url: URL) -> Bool { url.absoluteString == cpUpdateHearthLink.absoluteString }
 
 /// Opens Settings › ChargePoint › Excluded chargers: the zero-included card's key (brain 0.3.9).
 public let cpExcludedChargersLink = URL(string: "hearth://chargepoint-excluded")!
@@ -69,6 +86,7 @@ public func cpPrimaryKeyRoute(_ snap: CpSnapshot, origin: String, brainMode: Boo
     case cpExcludedChargersActionLabel: return .excludedChargers
     case cpBrainPageActionLabel: return .brainPage
     case CpBrainNotice.openHearth: return .openHearth
+    case CpBrainNotice.updateHearthLabel: return .updateHearth
     case "Open": return .openApp
     case "Sign in": return brainMode ? .brainPage : .signIn
     case "Join": return snap.working || origin.isEmpty ? .off : confirm(.join, origin: origin)

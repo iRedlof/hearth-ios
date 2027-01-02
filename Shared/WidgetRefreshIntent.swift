@@ -37,6 +37,10 @@ struct WidgetRefreshIntent: AppIntent {
             RefreshSignal.shared.requestThermostatRefresh(ThermostatRefreshRequest(selection: origin))
             return .result()
         }
+        if kind == "com.rohit.hearth.alarm" {       // before the reading it asks for; sends nothing
+            do { try HaConfigStore.store?.recheckDisarm() }
+            catch { AlarmActionRuntime.logger.error("Check again not kept: \(error.localizedDescription, privacy: .public)") }
+        }
         // One more turn for the arrow: the fresh drawing spins it once as the new reading lands.
         RefreshTurnsStore.bump(kind: kind)
         if kind.isEmpty {

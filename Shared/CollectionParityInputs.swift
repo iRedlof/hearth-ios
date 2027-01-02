@@ -5,7 +5,10 @@ import HearthKit
 enum CollectionParityInputs {
     /// Activity fixtures: five events (the latest on the rail), a quiet day, eighteen events
     /// ("+N more"), long names, not set up, and unreachable with the earlier events kept.
-    static let activityStates = ["ready", "empty", "overflow", "long_names", "setup", "failed", "many41", "many112"]
+    /// Then the rows' own cases: a jam as the newest event, a count that names what it hides, two alarms going off,
+    /// one door opened once and shut again, a solved jam with a long name, and a busy day with counts.
+    static let activityStates = ["ready", "empty", "overflow", "long_names", "setup", "failed", "many41", "many112",
+                                 "jam_newest", "hidden", "two_alarms", "opened_shut", "solved_jam", "busy"]
     /// Batteries fixtures: all good (green), one low with one unavailable (amber), sixteen
     /// ("+13 more"), long names, not set up, and unreachable with the last levels kept (two low).
     static let batteryStates = ["good", "low", "overflow", "long_names", "setup", "failed"]
@@ -32,7 +35,50 @@ enum CollectionParityInputs {
     private static let overflowActivityCount = 18
     private static let longActivityName = "Upstairs primary bedroom balcony entrance"
 
+    /// Devices only the rows' own cases use: `activityNames` alone feeds the memory guard's busy day.
+    private static let activityRowNames = ["lock.gate": "Garden Gate", "lock.shed": "Shed", "binary_sensor.side": "Side Door",
+        "binary_sensor.tool_room": "Tool Room", "alarm_control_panel.shed": "Workshop and Garden Shed Alarm",
+        "lock.balcony": longActivityName]
+
+    /// Device, state, minutes ago.
+    private typealias RowEvent = (String, String, Double)
+    /// The events of a row case; nil for every other state.
+    private static func activityRowEvents(_ state: String) -> [RowEvent]? {
+        switch state {
+        case "jam_newest": [("lock.front", "jammed", 2), ("lock.front", "unlocked", 4), ("binary_sensor.side", "off", 20),
+                            ("alarm_control_panel.home", "disarmed", 45)]
+        case "hidden": [("cover.garage", "closed", 2), ("alarm_control_panel.home", "disarmed", 5), ("lock.front", "jammed", 8),
+                        ("lock.gate", "jammed", 12), ("lock.balcony", "jammed", 15), ("binary_sensor.side", "on", 50),
+                        ("lock.shed", "unlocked", 70)]
+        case "two_alarms": [("cover.garage", "closed", 2), ("alarm_control_panel.home", "triggered", 4),
+                            ("alarm_control_panel.shed", "triggered", 6)]
+        case "opened_shut": [("binary_sensor.side", "off", 5), ("binary_sensor.side", "on", 7)]
+        case "solved_jam": [("cover.garage", "closed", 2), ("lock.balcony", "locked", 20), ("lock.balcony", "jammed", 22),
+                            ("binary_sensor.side", "off", 40)]
+        case "busy": activityBusyEvents
+        default: nil
+        }
+    }
+
+    /// A side door opened eight times and a lock unlocked three times, among single events.
+    private static var activityBusyEvents: [RowEvent] {
+        let side: [RowEvent] = (0..<16).map { (index: Int) -> RowEvent in
+            ("binary_sensor.side", index % 2 == 0 ? "off" : "on", 4 + Double(index) * 25)
+        }
+        let front: [RowEvent] = (0..<6).map { (index: Int) -> RowEvent in
+            ("lock.front", index % 2 == 0 ? "locked" : "unlocked", 9 + Double(index) * 50)
+        }
+        let single: [RowEvent] = [("cover.garage", "closed", 2), ("cover.garage", "open", 14),
+                                  ("binary_sensor.tool_room", "on", 90), ("alarm_control_panel.home", "disarmed", 200)]
+        return side + front + single
+    }
+
     private static func activityRaw(_ state: String, observed: Date) -> [[String: Any]] {
+        if let rows = activityRowEvents(state) {
+            return rows.map { (row: RowEvent) -> [String: Any] in
+                event(row.0, state: row.1, at: observed.addingTimeInterval(-row.2 * 60))
+            }
+        }
         switch state {
         case "empty": return []
         case let many where many.hasPrefix("many"):
@@ -62,6 +108,7 @@ enum CollectionParityInputs {
     static func activity(_ state: String) -> ActivitySnapshot {
         precondition(activityStates.contains(state))
         let names = activityNames.mapValues { state == "long_names" ? longActivityName : $0 }
+            .merging(activityRowEvents(state) == nil ? [:] : activityRowNames) { first, _ in first }
         let previous = mapActivitySnapshot(config: base, reply: .success(json(activityRaw("ready", observed: old))),
                                            names: names, now: old)
         let observed = state == "failed" ? old : now

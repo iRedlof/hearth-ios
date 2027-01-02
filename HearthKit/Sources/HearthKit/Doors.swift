@@ -10,9 +10,12 @@ public struct Door: Sendable, Equatable {
     public let id: String; public let name: String; public let kind: DoorKind; public let state: String; public let since: Date?
     /// nil is a missing legacy mask; false is explicit unsupported or malformed present telemetry.
     public let supportsStop: Bool?
-    public init(id: String, name: String, kind: DoorKind, state: String, since: Date?, supportsStop: Bool? = nil) {
+    /// A sensor that Home Assistant calls a garage door (`device_class` "garage_door"). false: another door, or it doesn't say.
+    public let isGarageDoor: Bool
+    public init(id: String, name: String, kind: DoorKind, state: String, since: Date?, supportsStop: Bool? = nil,
+                isGarageDoor: Bool = false) {
         self.id = id; self.name = name; self.kind = kind; self.state = state; self.since = since
-        self.supportsStop = supportsStop
+        self.supportsStop = supportsStop; self.isGarageDoor = isGarageDoor
     }
 }
 
@@ -63,7 +66,8 @@ public func doorFromState(_ json: String) -> Door? {
                 value.rounded(.towardZero) == value && (Int(value) & 8 != 0)
         } else { supportsStop = false }
     } else { supportsStop = nil }
+    let deviceClass = (obj["attributes"] as? [String: Any])?["device_class"] as? String
     return Door(id: id, name: doorName(friendly?.isEmpty == false ? friendly! : id, kind),
                 kind: kind, state: state, since: parseOffsetDateTime(obj["last_changed"] as? String),
-                supportsStop: supportsStop)
+                supportsStop: supportsStop, isGarageDoor: kind == .sensor && deviceClass == "garage_door")
 }

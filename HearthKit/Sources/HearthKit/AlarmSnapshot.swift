@@ -33,6 +33,8 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     public var commandPending = false
     public var commandFeedback: String?
     public var commandError: String?
+    /// The running Arm or Disarm isn't confirmed after a while (`alarmNotConfirmedYet`).
+    public var unconfirmed: Bool?
     public var operation: AlarmOperation?
     /// The garage row under the front door; nil when no garage is configured.
     public var garage: AlarmGarageRow?
@@ -52,6 +54,20 @@ public struct AlarmSnapshot: Codable, Sendable, Equatable {
     /// gated retry of an Unlock that left the lock jammed.
     public var lockRetry: String?
     public var lockRetryJammed: Bool?
+    /// The front door's command runs, and Disarm still takes a tap beside it (`DisarmRevisions`): the one key of the alarm that does.
+    public var disarmStays: Bool?
+    /// The alarm goes off, and this card's Disarm had no answer or wasn't sent: its key is Disarm again at once, in place of "Check again".
+    public var disarmAgain: Bool?
+    /// Arm home / Arm away take no tap yet (`KeyHold`) and are drawn dimmed.
+    public var armDimmed: Bool?
+    /// Disarm right after "Check again", the same.
+    public var disarmDimmed: Bool?
+    /// The front door's Unlock, the same.
+    public var unlockDimmed: Bool?
+    /// Its Lock, the same.
+    public var lockDimmed: Bool?
+    /// The front door's state is known, but it takes no command yet (`LockRetryLeft`): its key is drawn dimmed.
+    public var doorDimmed: Bool?
 
     /// Front door and garage share the middle of the card as two compact rows. With no garage
     /// (or during setup) the single front-door row keeps its roomier layout.

@@ -25,7 +25,7 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// The send's delivery is unknown (a timeout, a lost connection, a 5xx): no Safety retry.
     public var sendUncertain: Bool?
     /// Safety alerts' background Lock retry (F-59) is running for this held step: the card reads
-    /// "Still locking" and refuses taps until it ends.
+    /// "Still locking" and takes no tap but a Disarm until it ends.
     public var retrying: Bool?
     /// The Safety retry's last sign of life (its start, each attempt, each claimed send): it holds
     /// the card at most `widgetSafetyRetryStaleAfter` after it, unless it ends itself first.
@@ -36,6 +36,11 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
     /// confirm" notice waits until then (`lockConfirmFollowUp`); done once a reading decided it.
     public var confirmFollowUpUntil: Date?
     public var confirmFollowUpDone: Bool?
+    /// A Disarm after one that had no answer: that one may have worked, so the home can refuse this one because the alarm is off
+    /// already. A reading that says disarmed then ends it as done (`settleAlarmStep`).
+    var afterUnanswered: Bool?
+    /// A Disarm that the card had again only because the alarm went off (`AlarmSnapshot.disarmAgain`): it leaves only while it still does.
+    var onlyGoingOff: Bool?
     public var pending: Bool { error == nil }
     public init(entityID: String, action: String, startedAt: Date, id: String = UUID().uuidString,
                 error: String? = nil) {
@@ -55,11 +60,13 @@ public struct AlarmOperation: Codable, Sendable, Equatable {
 }
 
 public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation?,
-                                   lockReading: HaStateReading? = nil, now: Date = .now) -> AlarmSnapshot {
-    guard let operation, operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
+                                   lockReading: HaStateReading? = nil, now: Date = .now,
+                                   zone: TimeZone = .current, locale: Locale = .current) -> AlarmSnapshot {
+    guard let operation = operation?.drawn(at: now),
+          operation.entityID == snapshot.entityID || operation.entityID == snapshot.lockID else { return snapshot }
     if let step = operation.stepAction, operation.entityID == snapshot.lockID,
        operation.pending || operation.outcome != nil {
-        return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now)
+        return alarmApplyingLockStep(snapshot, operation, step: step, reading: lockReading, now: now, zone: zone, locale: locale)
     }
     var result = snapshot
     result.operation = operation
@@ -74,6 +81,11 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
         case "unlock": result.commandFeedback = "Unlocking door…"
         default: result.commandFeedback = "Updating…"
         }
+        // For an Arm only while the alarm reads off or can't be read: once it is arming, or its siren or entry delay runs, the card says that.
+        if operation.isUnconfirmed(at: now), operation.action == AlarmAction.disarm.rawValue || [.blue, .offline].contains(snapshot.tone) {
+            result.commandFeedback = alarmNotConfirmedYet
+            result.unconfirmed = true
+        }
         result.actions = []
         result.doorAction = nil
     } else if operation.notSent == true {
@@ -85,6 +97,14 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
     } else {
         result.commandFeedback = alarmFailureWord(operation.action)
     }
+    if operation.isUnsentDisarm || operation.isUnansweredDisarm, snapshot.tone == .triggered, snapshot.actions.contains(.disarm) {
+        // Every Disarm reads the alarm before it sends, so a tap on it does all that "Check again" would.
+        result.disarmAgain = true
+        if operation.notSent == true {
+            result.commandFeedback = alarmNotSentTitle(operation.action)
+            result.commandError = result.commandFeedback
+        }
+    }
     return result
 }
 
@@ -92,7 +112,16 @@ public func alarmApplyingOperation(_ snapshot: AlarmSnapshot, _ operation: Alarm
 /// place (roadmap "Lock failure copy"). A held line stands until HA reports the lock changed after
 /// it, or a reading after a deliberate Check again; then HA's state decides (`lockHeldDecision`).
 private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: AlarmOperation,
-                                   step: WidgetProgressAction, reading: HaStateReading?, now: Date) -> AlarmSnapshot {
+                                   step: WidgetProgressAction, reading: HaStateReading?, now: Date,
+                                   zone: TimeZone, locale: Locale) -> AlarmSnapshot {
+    /// The card sends people to the door, which may be open by now: a "Locked" while the Unlock isn't confirmed is drawn as last known, also
+    /// one that the home has said again since the tap.
+    func lockedIsLastKnown(_ card: inout AlarmSnapshot) {
+        guard step == .unlock, card.doorLocked == true, now >= operation.startedAt.addingTimeInterval(lockUnconfirmedAfter) else { return }
+        card.doorStale = true
+        card.doorSince = sinceLabel(reading?.checkedAt, now: now, zone: zone, locale: locale)?
+            .replacingOccurrences(of: GarageText.sincePrefix, with: GarageText.lastCheckedPrefix)
+    }
     var result = snapshot
     result.operation = operation
     if operation.pending {
@@ -100,23 +129,25 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
         if progress.phase(now: now) == .working {
             let drawn = progress.drawnTime(now: now)
             result.commandPending = true
-            result.commandFeedback = progress.line(now: drawn).text(now: drawn)
+            result.commandFeedback = progress.line(now: drawn).spoken      // only read out: the rail draws the step itself
             result.lockProgress = progress
             result.lockProgressDrawnAt = drawn
+            result.disarmStays = snapshot.actions.contains(.disarm) ? true : nil
             result.actions = []
             result.doorAction = nil
+            lockedIsLastKnown(&result)
             return result
         }
     }
     if alarmRetryActive(operation, now: now) {
-        // Safety alerts' Lock retry (F-59) runs: the card says so and refuses taps until it ends.
+        // Safety alerts' Lock retry (F-59) runs: the card says so and takes no tap but a Disarm until it ends.
         let line = WidgetHeldLine(forms: [WidgetProgressAction.lock.stillMovingTitle], key: .busy)
         result.commandPending = false
         result.commandError = line.forms[0]
         result.commandFeedback = line.forms[0]
         result.lockHeld = line
         result.lockHeldOperation = operation.id
-        result.actions = []
+        result.actions = snapshot.actions.filter { $0 == .disarm }
         result.doorAction = nil
         return result
     }
@@ -124,6 +155,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
     var outcome = operation.pending
         ? lockWindowOutcome(step, reading: reading, entityID: operation.entityID, dispatchedAt: operation.dispatchedAt)
         : operation.outcome ?? .noAnswer
+    if operation.pending, outcome == .noAnswer { lockedIsLastKnown(&result) }
     var title = step
     if !operation.pending, let reading, let observed, reading.checkedAt >= (operation.endedAt ?? .distantFuture),
        operation.recheckAt.map({ reading.checkedAt >= $0 }) == true
@@ -132,6 +164,7 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
         if outcome == .notSent {
             var cleared = snapshot
             cleared.operation = nil
+            cleared.lockHeldOperation = step == .unlock ? operation.id : nil     // an Unlock that failed (`KeyHold`)
             return cleared
         }
         switch lockHeldDecision(sent: step, state: observed.state) {
@@ -164,6 +197,11 @@ private func alarmApplyingLockStep(_ snapshot: AlarmSnapshot, _ operation: Alarm
     return result
 }
 
+/// An Arm or Disarm that isn't confirmed after a while. "Check", not "use": it may have worked already, and the code would undo it.
+let alarmNotConfirmedYet = "Not confirmed yet. Check the keypad."
+/// The same, longest first: where the whole sentence has no room the card says only what to do. VoiceOver reads the first.
+public let alarmNotConfirmedYetForms = [alarmNotConfirmedYet, "Check the keypad."]
+
 /// What the rail says after an action failed, in words ("Didn't arm", "Didn't unlock"). The
 /// pressed key reads "Try again" (`alarmKeyTitle`), so the rail need not say how to recover.
 public func alarmFailureWord(_ action: String) -> String {
@@ -193,7 +231,7 @@ extension AlarmSnapshot {
 
     /// The label of the key for `action` (an `AlarmAction` or `LockAction` raw value) while an
     /// operation runs or after it failed: "Working…" on the pressed key while pending, "Try again"
-    /// on it after a failure; nil for every other key, which keeps its own label.
+    /// on it after a failure; nil for every other key, which keeps its own label, and for a Disarm that is a key again (`disarmAgain`).
     public func alarmKeyTitle(for action: String) -> String? {
         guard let operation, operation.action == action else { return nil }
         if let lockProgress, operation.pending { return lockProgress.action.keyWord }
@@ -205,6 +243,7 @@ extension AlarmSnapshot {
             case .busy: return lockHeld.forms.first
             }
         }
+        if disarmAgain == true { return nil }
         if !operation.pending, operation.sendUncertain == true || operation.notSent == true { return AlarmKeyText.checkAgain }
         return operation.pending ? AlarmKeyText.working : AlarmKeyText.tryAgain
     }
@@ -214,8 +253,10 @@ extension AlarmSnapshot {
     /// a failure. With house doors, Android's lines: a failed arm says its cause under it
     /// ("Didn't arm" then "Deck open"), and a trigger names the door that opened ("Deck · 8:36 AM").
     /// A line that only repeats the answer ("Entry delay" under "Entry delay") is not drawn;
-    /// VoiceOver still reads it (`railDetailSpoken`).
+    /// VoiceOver still reads it (`railDetailSpoken`). A failed Disarm stands above a trigger's line, which the rail then draws from
+    /// `railMessage`.
     public var railDetail: String {
+        if let railMessage { return [railMessage.line, railMessage.door].compactMap { $0 }.joined(separator: "\n") }
         if let doorLines = houseDetailLines { return doorLines.joined(separator: "\n") }
         if operationFailed { return beaconRailDetail(commandFeedback ?? detail) }
         return alarmRailDroppingAnswer(alarmRailTimeLine(beaconRailDetail(detail)), answer: stateWord)
@@ -235,7 +276,13 @@ extension AlarmSnapshot {
     /// What VoiceOver reads for the rail's detail: the lines shown when a house door is the cause,
     /// else the failure in full or the alarm's own line.
     public var railDetailSpoken: String {
-        houseDetailLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+        if let railMessage { return [railMessage.spoken, railMessage.door].compactMap { $0 }.joined(separator: ", ") }
+        return houseSpokenLines?.joined(separator: ", ") ?? commandError ?? commandFeedback ?? detail
+    }
+
+    /// `houseDetailLines` as VoiceOver says them: the open doors in full words (`AlarmHouseTable.openSpoken`).
+    private var houseSpokenLines: [String]? {
+        houseDetailLines?.map { $0 == house?.openDoorsLine ? house?.openSpoken ?? $0 : $0 }
     }
 
     private var houseDetailLines: [String]? {
@@ -248,8 +295,8 @@ extension AlarmSnapshot {
 
     /// "Deck · 8:36 AM": the door that opened as the alarm went off, and when. It outranks a failed
     /// door command, whose own key already says "Try again" (Android's fold rule: a failure takes
-    /// only the plain time line). A failed arm keeps its "Didn't arm" lines, checked first.
-    private var houseTriggerLine: String? {
+    /// only the plain time line). A failed arm keeps its "Didn't arm" lines, checked first; a failed Disarm stands above it (`railMessage`).
+    var houseTriggerLine: String? {
         guard let cause = house?.triggerCause else { return nil }
         if operationFailed, let operation, AlarmAction(rawValue: operation.action)?.isArm == true { return nil }
         // "Triggered at 8:36 AM" → "8:36 AM"; "Triggered Mon 8:36 AM" → "Mon 8:36 AM".

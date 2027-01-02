@@ -21,7 +21,7 @@ struct CpCardStage {
 
     /// The Lock Screen Live Activity's card for this stage.
     func liveCard(now: Date) -> CpCardModel {
-        CpCardModel.live(content, account: CpCardStageCatalog.account, now: now)
+        CpCardModel.lockScreen(content, account: CpCardStageCatalog.account, now: now)
     }
 
     /// The stage the widget's timeline entry carries for it (QA-73 PR 5): its state, no brain facts.

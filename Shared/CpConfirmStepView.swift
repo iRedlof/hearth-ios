@@ -19,6 +19,11 @@ struct CpConfirmStepView: View {
     /// The entry's date: what a loading step's line says by then (`cpConfirmLoadingLine`).
     var now: Date = .now
     @Environment(\.cardStyle) private var cardStyle
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    /// Where the waiting look is (`question`): at the accessibility sizes the title comes down to the keys on a short
+    /// widget, so it is on the line above (QA-401).
+    private var waitsAboveTitle: Bool { dynamicType.isAccessibilitySize }
 
     private var look: BeaconLook { beaconLook(cardStyle) }
     private var textScale: CGFloat { look.textScale }
@@ -37,12 +42,11 @@ struct CpConfirmStepView: View {
                 question(messageLines: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Its running time is a system timer; the waiting look is never on it all (`question`).
+            .overlay { CpWidgetTapCatcher() }
             HStack(spacing: PanelMetrics.keySpacing) {
                 ForEach(buttons, id: \.title) { button in key(button) }
             }
-            // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit
-            // draws no new entry; the system's own pending look shows the keys are working.
-            .invalidatableContent()
         }
         .padding(.horizontal, Self.sidePadding)
         .padding(.top, Self.topPadding).padding(.bottom, PanelMetrics.bodyBottomPadding)
@@ -123,6 +127,7 @@ struct CpConfirmStepView: View {
                 .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity)).lineLimit(1)
                 .minimumScaleFactor(PanelMetrics.promptMessageShrink)
         }
+        .waitingLook(waitsAboveTitle) { CpWidgetTapCatcher() }
     }
 
     private func question(messageLines: Int) -> some View {
@@ -130,6 +135,11 @@ struct CpConfirmStepView: View {
             Text(title).font(HearthFont.cardHeading.font(scale: textScale).weight(.bold))
                 .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(Self.titleShrink)
                 .accessibilityAddTraits(.isHeader)
+                // While a choice's intent waits for the brain (a fast command, up to 6 s), WidgetKit draws no new
+                // entry; the system's own waiting look shows it is working. On this first line only,
+                // never on what reaches the keys (QA-381).
+                // Never on the keys: a key holding it loses its tap to the catcher under the card (F-103).
+                .waitingLook(!waitsAboveTitle) { CpWidgetTapCatcher() }
             if messageLines > 0 {
                 messageText.font(HearthFont.footnote.font(scale: textScale))
                     .foregroundStyle(ink.opacity(PanelMetrics.secondaryOpacity))

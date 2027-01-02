@@ -50,7 +50,10 @@ public final class CalendarAccess {
                 startDate: ekEvent.startDate,
                 endDate: ekEvent.endDate,
                 location: ekEvent.location,
-                isAllDay: ekEvent.isAllDay
+                isAllDay: ekEvent.isAllDay,
+                isDeclined: ekEvent.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false,
+                isFree: ekEvent.availability == .free,
+                isCancelled: ekEvent.status == .canceled
             )
         }
     }

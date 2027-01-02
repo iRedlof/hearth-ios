@@ -17,7 +17,7 @@ struct TravelDaysPage: View {
     }
 
     var body: some View {
-        HearthPage("Travel days", subtitle: "Asks before a trip on your calendar") {
+        HearthPage("Travel days", subtitle: "Reminds you before a trip on your calendar") {
             // Enable toggle
             HearthGroup {
                 HearthRow(
@@ -25,7 +25,7 @@ struct TravelDaysPage: View {
                     hue: .neutral,
                     title: "Travel days",
                     subtitle: calendarRowSubtitle(enabled: enabled, canRead: canRead,
-                                                  onDetail: nextTripText, offDetail: "asks at 8 PM before a trip")
+                                                  onDetail: nextTripText, offDetail: "reminds you at 8 PM before a trip")
                 ) {
                     // Off until Hearth can read the calendar; turning it on asks first. A trip count
                     // is only said once the calendar can be read.
@@ -38,11 +38,15 @@ struct TravelDaysPage: View {
                                     calendarStatus = CalendarAccess().authorizationStatus()
                                     enabled = granted
                                     HouseFeaturesStore.travelEnabled = granted
-                                    if granted { await loadNextTrip() }
+                                    if granted {
+                                        HouseScheduler.travelSwitched(on: true)
+                                        await loadNextTrip()
+                                    }
                                 }
                             } else {
                                 enabled = newValue
                                 HouseFeaturesStore.travelEnabled = newValue
+                                HouseScheduler.travelSwitched(on: newValue)
                             }
 
                             // Request notification permission when enabling (if not determined)
@@ -50,6 +54,7 @@ struct TravelDaysPage: View {
                                 Task {
                                     let granted = await HouseNotify.requestPermission()
                                     notificationStatus = granted ? .authorized : .denied
+                                    if granted { HouseScheduler.travelSwitched(on: true) }
                                 }
                             }
                         }
@@ -64,10 +69,11 @@ struct TravelDaysPage: View {
                 calendarRestrictedBanner
             }
 
-            // Description sections (3 icon bullets)
+            // Description sections (4 icon bullets)
             tripDefinitionSection
             notificationTimeSection
-            confirmationSection
+            noChangeSection
+            calendarReadSection
 
             // Privacy note
             privacySection
@@ -108,15 +114,19 @@ struct TravelDaysPage: View {
     // MARK: - Description Sections
 
     private var tripDefinitionSection: some View {
-        HearthFootnote("A trip is an all-day event, or one 24 h or longer, in the next 7 days.", icon: "calendar")
+        HearthFootnote(travelTripDefinition, icon: "calendar")
     }
 
     private var notificationTimeSection: some View {
-        HearthFootnote("At 8 PM the night before, Hearth offers: arm Away, thermostat low.", icon: "suitcase.rolling.fill")
+        HearthFootnote("At 8 PM the night before, Hearth reminds you to think of the alarm and the thermostat.", icon: "suitcase.rolling.fill")
     }
 
-    private var confirmationSection: some View {
-        HearthFootnote("Nothing runs until you confirm.", icon: "checkmark.circle.fill")
+    private var calendarReadSection: some View {
+        HearthFootnote("Hearth looks at your calendar each time you open it.", icon: "arrow.clockwise")
+    }
+
+    private var noChangeSection: some View {
+        HearthFootnote("Hearth doesn't change anything itself.", icon: "checkmark.circle.fill")
     }
 
     private var privacySection: some View {

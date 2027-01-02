@@ -50,11 +50,11 @@ enum TileParityInputs {
     /// Lights fixtures: three on (warm), all off (calm), ten on ("+6 more"), long names, not set
     /// up, and unreachable with the ready lights kept as last known.
     static let lightStates = ["ready", "off", "overflow", "long_names", "setup", "failed", "many41", "many112"]
-    /// The memory guard's houses (`ParityBudgetScreen`): as many lights as a real home, with
-    /// names of real lengths, half of them on.
+    /// The memory guard's houses (`ParityBudgetScreen`): a full house of lights, with
+    /// names of usual lengths, half of them on.
     private static func manyLightNames(_ count: Int) -> [String] {
-        let rooms = ["Guest Bathroom", "Hallway", "Kitchen", "Living Area", "Nursery", "Upstair", "Decoration",
-                     "Desk", "Garage Hub LittleCe", "Pantry", "Closet", "Dining Table", "Front Porch", "Primary Bedroom"]
+        let rooms = ["Upper Corridor", "Library", "Veranda", "Winter Room", "Gallery", "Balcony", "Greenhouse",
+                     "Loft", "Garden Shed Storage", "Studio", "Alcove", "Reading Nook", "Back Stairs", "Breakfast Table"]
         return (0..<count).map { "\(rooms[$0 % rooms.count]) Lights \($0 / rooms.count + 1)" }
     }
     private static let unreachable = "Can't reach Home Assistant"
@@ -85,7 +85,10 @@ enum TileParityInputs {
     /// scenario A's six suggested lights hidden: page 1, page 2, and every light off (the three that
     /// stopped reporting stay unavailable). Android draws the same three states. `parity41-pending`
     /// is page 1 with two taps waiting on Home Assistant ("Turning on…", "Turning off…"; iOS only).
-    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff", "parity41-pending"]
+    /// Medium shows rooms (iOS only): `parity41-room` has the Kitchen open, `parity41-down` can't reach Home Assistant, and
+    /// `parity41-room-down` is both.
+    static let pagedLightStates = ["parity41", "parity41-p2", "parity41-alloff", "parity41-pending", "parity41-room", "parity41-down",
+                                   "parity41-room-down"]
     /// `parity41-pending`'s taps: Bedroom Ceiling (off) being turned on, Desk Lamp (on) being turned off.
     static let parityPendingTaps: [String: LightPending] = [
         "light.bedroom_ceiling": LightPending(turnOn: true, at: parityNow),
@@ -104,9 +107,16 @@ enum TileParityInputs {
         precondition(pagedLightStates.contains(state))
         let template = try! LightsParityFixture.templateJSON()
         let json = state == "parity41-alloff" ? allOff(template) : template
-        let snap = mapLightsSnapshot(base, reply: .success(json), now: parityNow)
+        let ready = mapLightsSnapshot(base, reply: .success(json), now: parityNow)
+        let snap = state.hasSuffix("-down") ? mapLightsSnapshot(base, reply: .failure(HaError(unreachable)), previous: ready, now: parityNow) : ready
         let pending = state == "parity41-pending" ? parityPendingTaps : [:]
         return (snap, parityHiddenLights, state == "parity41-p2" ? 1 : 0, pending, parityNow)
+    }
+
+    /// The room `state` has open on medium.
+    static func openRoom(_ state: String) -> LightsPlace? {
+        guard state.hasPrefix("parity41-room") else { return nil }
+        return LightsPlace(view: .room(.area("Kitchen")), page: 0, roomsPage: 0, roomOrder: [], touchedAt: parityNow)
     }
 
     /// The template rows with every light that is on turned off.

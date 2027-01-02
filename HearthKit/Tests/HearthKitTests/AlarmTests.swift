@@ -115,12 +115,51 @@ final class AlarmActionsTests: XCTestCase {
 final class BeaconAlarmTests: XCTestCase {
     func testTonePerState() {
         XCTAssertEqual(beaconAlarmPair("disarmed", stale: false), .blue)
-        XCTAssertEqual(beaconAlarmPair("armed_home", stale: false), .red)
-        XCTAssertEqual(beaconAlarmPair("armed_away", stale: false), .red)
+        for state in ["armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass", "arming", "disarming"] {
+            XCTAssertEqual(beaconAlarmPair(state, stale: false), .violet, state)
+        }
+        XCTAssertEqual(beaconAlarmPair("pending", stale: false), .red, "the entry delay")
         XCTAssertEqual(beaconAlarmPair("triggered", stale: false), .triggered)
-        XCTAssertEqual(beaconAlarmPair("triggered", stale: false).fillARGB, 0xFFF49283)
+        XCTAssertEqual(beaconAlarmPair("triggered", stale: false).fillARGB, 0xFFC4291F)
+        XCTAssertEqual(beaconAlarmPair("triggered", stale: false).inkARGB, 0xFFFFFFFF)
         XCTAssertEqual(beaconAlarmPair("armed_away", stale: true), .offline)   // stale overrides
+        XCTAssertEqual(beaconAlarmPair("triggered", stale: true), .offline)
+        XCTAssertEqual(beaconAlarmPair("unavailable", stale: false), .offline)
         XCTAssertEqual(beaconAlarmPair(nil, stale: false), .offline)
+    }
+
+    /// The panel's small lines against its fill, at its full colour and where it has faded to 88 % over graphite.
+    func testSmallLinesAreReadableOnVioletAndRed() throws {
+        func channels(_ argb: UInt32) -> [Double] { [16, 8, 0].map { Double((argb >> $0) & 0xFF) / 255 } }
+        func over(_ top: [Double], _ under: [Double], _ alpha: Double) -> [Double] {
+            zip(top, under).map { $0 * alpha + $1 * (1 - alpha) }
+        }
+        func luminance(_ c: [Double]) -> Double {
+            let l = c.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+        }
+        for tone in [BeaconTone.violet, .triggered] {
+            let opacity = try XCTUnwrap(beaconAlarmDetailOpacity(tone)), fill = channels(tone.fillARGB)
+            for ground in [fill, over(fill, channels(BeaconSurfaceColors.graphiteARGB), 0.88)] {
+                let pair = [luminance(ground), luminance(over(channels(tone.inkARGB), ground, opacity))].sorted()
+                XCTAssertGreaterThanOrEqual((pair[1] + 0.05) / (pair[0] + 0.05), 4.5, tone.rawValue)
+            }
+        }
+        for tone in [BeaconTone.blue, .red, .offline] { XCTAssertNil(beaconAlarmDetailOpacity(tone), tone.rawValue) }
+    }
+
+    /// The colour is the home's own report: an alarm the home still calls disarmed stays blue, an unread one grey.
+    func testVioletOnlyWhenTheHomeReportsIt() {
+        let now = iso("2026-10-12T20:00:00Z")
+        func tone(_ state: String?, error: String? = nil) -> BeaconTone {
+            alarmSnapshot(alarm: state.map { AlarmState(state: $0, lastChanged: now, supportedFeatures: 3) }, lockState: nil,
+                          lockChanged: nil, name: "Home", error: error, checkedAt: now, now: now).tone
+        }
+        XCTAssertEqual(tone("disarmed"), .blue)
+        XCTAssertEqual(tone("arming"), .violet)
+        XCTAssertEqual(tone("armed_away"), .violet)
+        XCTAssertEqual(tone("armed_away", error: "Can't reach home"), .offline)
+        XCTAssertEqual(tone(nil), .offline)
     }
 
     func testGlyphPerState() {

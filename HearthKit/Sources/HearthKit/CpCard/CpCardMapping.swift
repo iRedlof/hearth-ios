@@ -60,7 +60,7 @@ public extension CpCardModel {
         let elapsed = cpCardElapsed(c, now: now)
         var card = cpCardBase(c, surface: .widget, account: snap.accountName, elapsed: elapsed, now: now)
         card.checked = snap.checkedAt.isEmpty ? nil : snap.checkedAt
-        card.keys = cpCardKeys(cpCardCommands(c, elapsed: elapsed), autoOn: c.autoOn,
+        card.keys = cpCardKeys(widgetCommands(cpCardCommands(c, elapsed: elapsed), snap: snap), autoOn: c.autoOn,
                                snoozeNow: c.autoSnoozeFailed == true) {
             .widgetRoute(widgetRoute($0, snap: snap, origin: keyOrigin, brainMode: brainMode), origin: keyOrigin)
         }
@@ -124,6 +124,12 @@ public extension CpCardModel {
             keys = cpCardStepKeys(buttons, autoOn: autoOn, action: action)
         }
     }
+}
+
+/// QA-543: ChargePoint can say the car charges before it names the session, and Hearth Brain's Stop has to name it
+/// (`brainKeyIsLive`). Until then ChargePoint's own app is offered instead, as on the Live Activity.
+private func widgetCommands(_ commands: [String], snap: CpSnapshot) -> [String] {
+    snap.brainKeyIsLive("stop") ? commands : commands.map { $0 == "stop" ? "open" : $0 }
 }
 
 /// A widget key's route: Sign in to the phone's sign-in (Hearth Brain's page in brain mode), every

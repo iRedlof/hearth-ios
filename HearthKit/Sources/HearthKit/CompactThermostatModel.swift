@@ -4,7 +4,8 @@ import Foundation
 enum CompactGlyph {
     static let heat = "flame.fill"
     static let cool = "snowflake"
-    static let auto = "arrow.triangle.2.circlepath"
+    /// An A in a circle: round arrows would read as "refreshing".
+    static let auto = "a.circle"
     static let off = "power"
 }
 

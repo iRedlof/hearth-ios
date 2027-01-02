@@ -10,7 +10,10 @@ import HearthKit
     static let shared = RefreshSignal()
     private init() {}
     @Published var tick = 0
+    @Published private(set) var alarmTick = 0
     @Published var thermostatRefresh: ThermostatRefreshRequest?
     func bump() { tick &+= 1 }
+    /// Goodnight ended: Home reads the alarm again (the alarm alone).
+    func alarmChanged() { alarmTick &+= 1 }
     func requestThermostatRefresh(_ request: ThermostatRefreshRequest) { thermostatRefresh = request }
 }

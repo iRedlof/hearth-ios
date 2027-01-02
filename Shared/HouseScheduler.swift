@@ -8,16 +8,21 @@ import HearthKit
 /// Only runs when at least one house feature (leave-by or travel) is enabled AND calendar access
 /// is authorized. Cancels stale notifications before rescheduling to avoid duplicates.
 enum HouseScheduler {
+    /// One after the other: a planning that began earlier can't undo a removal, and a removal can't take back what was
+    /// planned after it. Only as long as no step takes over 10 s: then those behind it no longer wait.
+    @MainActor private static let work = InOrder()
+
     /// Scan the calendar and reschedule house notifications if features are enabled and authorized.
     ///
     /// This should be called on app launch and when the app enters the foreground. It captures
     /// the current date once and runs asynchronously without blocking the caller.
-    static func refreshScheduleIfNeeded() {
-        let now = Date()
+    @MainActor static func refreshScheduleIfNeeded() {
+        work.run { await performRefresh(now: Date()) }
+    }
 
-        Task {
-            await performRefresh(now: now)
-        }
+    /// Travel days was switched: off takes its planned reminders back, on plans anew. At once, not at Hearth's next opening.
+    @MainActor static func travelSwitched(on: Bool) {
+        work.run { if on { await performRefresh(now: Date()) } else { await HouseNotify.cancelAll(prefix: "travel-") } }
     }
 
     private static func performRefresh(now: Date) async {
@@ -84,6 +89,8 @@ enum HouseScheduler {
 
         // Schedule the new notifications
         HouseNotify.schedule(planned)
+        // Switched off meanwhile, and the removal didn't wait because this planning hung.
+        if !HouseFeaturesStore.travelEnabled { await HouseNotify.cancelAll(prefix: "travel-") }
     }
 
     /// Cancel all leave-by and travel notifications

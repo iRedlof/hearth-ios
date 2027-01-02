@@ -27,7 +27,7 @@ struct AlarmGarageRowView: View {
             statusLines: alarmGarageStatusLines(garage),
             statusColor: statusColor, ink: ink, fill: Color(argb: look.chipFaint), layout: layout,
             accessibilityText: "\(garage.name), \(garage.stale ? "last known " : "")\(garage.state). \(garage.error ?? "")",
-            stepLine: stepLine, travel: garage.progress?.travel) {
+            stepLine: stepLine) {
             control
         }
     }
@@ -40,7 +40,7 @@ struct AlarmGarageRowView: View {
     }
 
     private var icon: String {
-        if garage.stale { return "clock" }
+        if garage.stale || garage.lastKnown == true { return "clock" }
         guard let open = garage.open else { return "questionmark.circle" }
         return open ? "door.garage.open" : "door.garage.closed"
     }
@@ -69,26 +69,34 @@ struct AlarmGarageRowView: View {
                 label(checkAgainWord)
             }
         } else if let progress = garage.progress, garage.action == nil {
-            // Its own step runs on a garage without Stop: the running word with the ring, inert.
-            label(progress.action.keyWord, ring: progress.ring)
+            // Its own step runs on a garage without Stop: the running word with its ring, no command, in a key that does nothing
+            // (as the front door's in `AlarmBeaconView`). VoiceOver reads it as a word, not as a key to press.
+            Button(intent: WidgetBlankTapIntent()) {
+                label(progress.action.keyWord, ring: progress.ring)
+            }.buttonStyle(.plain)
+                .accessibilityRemoveTraits(.isButton)
         } else if let action = garage.action {
             if hasOrigin, !DoorActionPolicy.requiresAuthentication(action) {
-                // Close secures the house: it runs in place.
+                // Close secures the house: it runs in place. Dimmed while it is held, as Open below.
                 Button(intent: DoorCloseIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID)) {
-                    label(keyWord(action))
+                    label(keyWord(action)).opacity(garage.closeDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
                 }.buttonStyle(.plain)
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
-                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name))
+                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name)
+                                        + (garage.closeDimmed == true ? ", unavailable" : ""))
             } else if hasOrigin {
                 // Open and Stop ask for the iPhone's authentication first.
                 Button(intent: DoorActionIntent(scope: scope, revision: garage.actionRevision, id: garage.entityID,
                     action: action, replacingOperation: action == .stop ? garage.replacingOperation : "")) {
+                    // Dimmed while Open is held, but still the key: the store decides, not the picture.
                     label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
+                        .opacity(garage.openDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
                 }.buttonStyle(.plain)
                     .accessibilityLabel(rowKeyAccessibilityLabel(keyWord(action) == action.label ? action.label
-                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name))
+                                                                 : "\(widgetTryAgain), \(action.label)", on: garage.name)
+                                        + (garage.openDimmed == true ? ", unavailable" : ""))
             } else {
-                label(keyWord(action), ring: action == .stop ? garage.progress?.ring : nil)
+                label(keyWord(action))
             }
         } else if needsSignIn || needsSettings {
             Button(intent: HaSetupIntent(reconnect: needsSignIn, kind: "com.rohit.hearth.alarm")) {

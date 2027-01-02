@@ -20,6 +20,12 @@ struct HomeView: View {
 
     @State private var car: CarSnapshot?
     @State private var alarm: AlarmSnapshot?
+    /// The tile's picture while the alarm is read again: the last state in its old-reading look.
+    @State private var alarmAwaiting: AlarmSnapshot?
+    @State private var alarmReads = HomeAlarmReads()
+    /// The one read that follows a card's running step.
+    @State private var alarmFollowUp: Task<Void, Never>?
+    @State private var homeReturn = HomeReturn()
     @StateObject private var thermostat = ThermostatLiveModel()
     @State private var cp: CpSnapshot?
     @State private var cpSignedIn = (try? CpSessionStore.context().session.isSignedIn) == true
@@ -76,6 +82,9 @@ struct HomeView: View {
                     }
                 }
 
+                GoodnightNotificationsLine(enabled: GoodnightStore.load().enabled, hasAlarm: config.isComplete,
+                                           notificationsAllowed: $notificationsAllowed)
+
                 // Your widgets header + strip
                 YourWidgetsHeader(onAdd: { onRoute(.addWidget) })
                 YourWidgetsStrip(items: builtItems(), previews: previewData(kinds),
@@ -119,8 +128,15 @@ struct HomeView: View {
         .onDisappear { thermostat.close() }
         // Back from the Home Screen (a widget may have just been added): look again.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await loadPlacement() } }
+            if phase == .active {
+                Task { await loadPlacement() }
+                Task { notificationsAllowed = await GoodnightNotificationsLine.areAllowed() }
+            }
+            if homeReturn.phaseChanged(active: phase == .active, hasReading: alarm != nil) {
+                rereadAlarm(.comingBack)
+            }
         }
+        .onChange(of: refreshSignal.alarmTick) { rereadAlarm(.goodnightEnded) }
         .onChange(of: refreshSignal.tick) { Task { await load() } }
         .onChange(of: refreshSignal.thermostatRefresh) {
             if let request = refreshSignal.thermostatRefresh {
@@ -189,7 +205,8 @@ struct HomeView: View {
 
         if let alarm {
             let health = widgetHealth(stale: alarm.stale, error: alarm.error != nil, needsSettings: alarm.needsSettings, needsSignIn: alarm.needsSignIn)
-            let stateLine = alarm.stale ? "Stale data" : alarm.stateWord
+            // Its place in the strip stays while it is read again.
+            let stateLine = alarm.stale || alarmReads.awaiting ? "Stale data" : alarm.stateWord
             readings[.alarm] = WidgetReading(health: health, stateLine: stateLine)
         }
 
@@ -242,7 +259,7 @@ struct HomeView: View {
     private func previewData(_ kinds: [HomeWidgetKind]) -> [HomeWidgetKind: CardStylePreviewData] {
         var data = preview.data
         if let car { data[.car] = .car(car) }
-        if let alarm { data[.alarm] = .alarm(alarm) }
+        if let alarm { data[.alarm] = .alarm(alarmReads.awaiting ? alarmAwaiting ?? alarm : alarm) }
         if cpChecking { data[.chargePoint] = .chargePoint(CpHomeCheck.card) }
         else if let cp { data[.chargePoint] = .chargePoint(cp) }
         return data.filter { kinds.contains($0.key) }
@@ -271,12 +288,40 @@ struct HomeView: View {
         // CP banner would go here if needed
     }
 
+    /// The alarm alone, after Goodnight and on every return to Hearth: a read, never a command.
+    private func rereadAlarm(_ reason: HomeAlarmReads.Reason) {
+        guard config.isComplete else { return }
+        let now = Date()
+        let read = alarmReads.begin(reason, now: now)
+        alarmAwaiting = AlarmLiveSnapshot.awaitingRead()
+        // Its own task, never cancelled, so the old-reading look always ends.
+        Task { takeAlarm(await AlarmLiveSnapshot.fetch(now: now), from: read) }
+    }
+
+    private func takeAlarm(_ snapshot: AlarmSnapshot?, from read: Int) {
+        guard alarmReads.takes(read, checkedAt: AlarmLiveSnapshot.lastCheck(), failed: alarmAnswerFailed(snapshot)) else { return }
+        alarm = snapshot.map { AlarmLiveSnapshot.currentFeedback($0) }
+        guard alarmReads.awaiting else { return }
+        alarmAwaiting = AlarmLiveSnapshot.awaitingRead()
+        readAlarmAfterStep()
+    }
+
+    private func readAlarmAfterStep() {
+        guard alarmFollowUp == nil else { return }
+        alarmFollowUp = Task {
+            let ended = await AlarmLiveSnapshot.stepsEnded()
+            alarmFollowUp = nil
+            if alarmReads.readsAgain(after: ended) { rereadAlarm(.comingBack) }
+        }
+    }
+
     private func load() async {
         thermostat.loadCache()
         let requestID = UUID()
         loadID = requestID
         loading = true
         let now = Date(), selected = config
+        let alarmRead = alarmReads.begin(.refresh, now: now)
         // No verdict yet: ask Hearth Brain first (shared with the app's own probe, at most
         // `CpSettingsLoad.probeLimit`) so the read goes the right way; "Checking" meanwhile.
         let probeFirst = Self.cpCheckNeeded()
@@ -292,7 +337,7 @@ struct HomeView: View {
                 guard !Task.isCancelled, loadID == requestID else { group.cancelAll(); return }
                 switch result {
                 case .car(let snapshot): car = snapshot
-                case .alarm(let snapshot): alarm = snapshot.map { AlarmLiveSnapshot.currentFeedback($0) }
+                case .alarm(let snapshot): takeAlarm(snapshot, from: alarmRead)
                 case .chargePoint(let snapshot):
                     cp = snapshot
                     // After the probe: the verdict with the card it chose, so a brain card is never
@@ -335,7 +380,7 @@ struct HomeView: View {
         }
         homeName = HaContactStore.homeName()
         lastContact = HaContactStore.lastContact()
-        notificationsAllowed = Self.allowsNotifications(await HouseNotify.authorizationStatus())
+        notificationsAllowed = await GoodnightNotificationsLine.areAllowed()
         let kinds = configuredWidgets(config: config, chargePointSignedIn: chargePointSignedIn)
         for kind in kinds where ![.car, .alarm, .chargePoint, .thermostat].contains(kind) {
             await preview.load(kind, config: config)
@@ -350,10 +395,6 @@ struct HomeView: View {
         }
         #endif
         return CpHomeCheck.needed(haConfigured: HaConfigStore.context()?.config != nil, verdict: CpBrainModeCache.current())
-    }
-
-    private static func allowsNotifications(_ status: UNAuthorizationStatus) -> Bool {
-        [.authorized, .provisional, .ephemeral].contains(status)
     }
 
     private func detectSignInTransition(newConfig: HaConfig) {

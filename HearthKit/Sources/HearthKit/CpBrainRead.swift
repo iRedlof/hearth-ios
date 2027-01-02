@@ -74,11 +74,12 @@ public enum CpBrainRead {
         let data: Data
         do { data = try await snapshotJson() } catch {
             let failedAt = clock()
-            do { try store?.markFailed(scope: scope, at: failedAt) } catch {
+            let probe: HaBrainProbe = isNotLinked(error) ? .present : HaClient.brainProbe(for: error)
+            let failure = isNotLinked(error) ? CpBrainFailure.notLinked : reason(probe)
+            do { try store?.markFailed(scope: scope, at: failedAt, failure: failure) } catch {
                 // Not recorded: the Live Activity also stops following the answer by its age.
             }
-            if isNotLinked(error) { return notLinked(checkedAt: failedAt) }
-            return failed(HaClient.brainProbe(for: error), cached: cached, checkedAt: failedAt)
+            return failed(failure, probe: probe, cached: cached, checkedAt: failedAt)
         }
         let receivedAt = clock()
         let last = cached?.display
@@ -117,11 +118,10 @@ public enum CpBrainRead {
             answer = record(now, nil, CpBrainNotice.updateBrain(from: last, checkedAt: receivedAt))
         case .malformed:
             // Unreadable: the stored answer stops driving the Live Activity, as after any failure.
-            do { try store?.markFailed(scope: scope, at: receivedAt) } catch {
+            do { try store?.markFailed(scope: scope, at: receivedAt, failure: CpBrainFailure.unreadable) } catch {
                 // Not recorded: the Live Activity also stops following the answer by its age.
             }
-            return CpBrainReadResult(display: CpBrainNotice.updateHearth(from: last, checkedAt: receivedAt),
-                                     probe: .present, state: nil, failure: CpBrainFailure.unreadable)
+            return failed(CpBrainFailure.unreadable, probe: .present, cached: cached, checkedAt: receivedAt)
         }
         let inForce: CpBrainViewRecord
         do { inForce = try store?.apply(answer, since: since, deviceNow: receivedAt) ?? answer } catch {
@@ -139,25 +139,47 @@ public enum CpBrainRead {
         return ha.code == 409 && ha.message == HaBrainText.notBound
     }
 
-    /// No account for this install yet: the set-up card. Still brain mode; the last card (from the
-    /// legacy route, or another account) is not drawn, and nothing on the notice can act.
-    private static func notLinked(checkedAt: Date) -> CpBrainReadResult {
-        // The last card may be another account's (the legacy route's first-bound one): none of its
-        // names are carried over.
-        CpBrainReadResult(display: CpBrainNotice.notLinked(from: nil, checkedAt: checkedAt),
-                          probe: .present, state: nil, failure: CpBrainFailure.notLinked)
+    /// The result of the failed read noted on `record`, made again without reading: what an empty tap on the
+    /// widget draws, so that it says what the card said. Nil when the last read worked, or how it failed isn't known.
+    public static func keptFailure(_ record: CpBrainViewRecord) -> CpBrainReadResult? {
+        guard let failedAt = record.failedAt, let failure = record.failure else { return nil }
+        let probe: HaBrainProbe = switch failure {
+        case CpBrainFailure.notAllowed: .notAllowed
+        case CpBrainFailure.signedOut: .signedOut
+        case CpBrainFailure.notLinked, CpBrainFailure.unreadable: .present
+        default: .unreachable
+        }
+        return failed(failure, probe: probe, cached: record, checkedAt: failedAt)
+    }
+
+    /// Why a read with no answer failed.
+    private static func reason(_ probe: HaBrainProbe) -> String {
+        switch probe {
+        case .notAllowed: CpBrainFailure.notAllowed
+        case .signedOut: CpBrainFailure.signedOut
+        case .unreachable, .noAnswer, .notInstalled, .present: CpBrainFailure.unreachable
+        }
     }
 
     /// A failed read never falls back to the phone: whatever the answer, the card says so. Leaving
     /// brain mode is the verdict's decision alone. Unreachable or refused, the last card of this
     /// stint stays with Android's failed-check look and its keys (the brain refuses anything stale).
-    private static func failed(_ probe: HaBrainProbe, cached: CpBrainViewRecord?, checkedAt: Date) -> CpBrainReadResult {
+    private static func failed(_ failure: String, probe: HaBrainProbe, cached: CpBrainViewRecord?,
+                               checkedAt: Date) -> CpBrainReadResult {
         let last = cached?.display
-        let (display, failure): (CpSnapshot, String) = switch probe {
-        case .notAllowed: (CpBrainNotice.notAllowed(from: last, checkedAt: checkedAt), CpBrainFailure.notAllowed)
-        case .signedOut: (CpBrainNotice.haSignIn(from: last, checkedAt: checkedAt), CpBrainFailure.signedOut)
-        case .unreachable, .noAnswer, .notInstalled, .present:
-            (CpBrainNotice.unreachable(from: last, checkedAt: checkedAt), CpBrainFailure.unreachable)
+        let display: CpSnapshot
+        switch failure {
+        case CpBrainFailure.notLinked:
+            // No account for this install yet: the set-up card. Still brain mode; nothing on it can act. The last
+            // card may be another account's (the legacy route's first-bound one): none of its names are carried over.
+            return CpBrainReadResult(display: CpBrainNotice.notLinked(from: nil, checkedAt: checkedAt),
+                                     probe: probe, state: nil, failure: failure)
+        case CpBrainFailure.unreadable:
+            return CpBrainReadResult(display: CpBrainNotice.updateHearth(from: last, checkedAt: checkedAt),
+                                     probe: probe, state: nil, failure: failure)
+        case CpBrainFailure.notAllowed: display = CpBrainNotice.notAllowed(from: last, checkedAt: checkedAt)
+        case CpBrainFailure.signedOut: display = CpBrainNotice.haSignIn(from: last, checkedAt: checkedAt)
+        default: display = CpBrainNotice.unreachable(from: last, checkedAt: checkedAt)
         }
         return CpBrainReadResult(display: display, probe: probe, state: cached?.state, failure: failure,
                                  target: cached?.target, canStop: cached?.canStop == true, stopTarget: cached?.stopTarget,
@@ -174,6 +196,10 @@ public enum CpBrainNotice {
     static let openChargePoint = CpPrimaryAction.open.label
     /// A plain label: the card's tap opens Hearth, where Home Assistant's sign-in lives.
     static let openHearth = CpPrimaryAction.openHearth.label
+    /// The key that updates this Hearth: its words and its kind (QA-105, F-105 Q10). Only the phone
+    /// draws it and the brain never sends it, so it isn't one of HearthCore's `CpPrimaryAction`s.
+    static let updateHearthLabel = "Update Hearth"
+    static let updateHearthKind = "updateHearth"
 
     /// The brain's view, as Android draws it: signed out and with no location too keep their
     /// own cards ("Sign in", "Set up"); in brain mode those keys open the Hearth Brain page
@@ -209,10 +235,16 @@ public enum CpBrainNotice {
         return card
     }
     public static func updateHearth(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        // Its key updates Hearth (TestFlight), never the ChargePoint app (QA-105).
+        var card = notice(CpBrainText.updateHearth, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        card.actionLabel = updateHearthLabel
+        card.primaryAction = updateHearthKind
+        return card
     }
+    /// The brain is too old for this Hearth: its key opens the Hearth Brain page, where the brain
+    /// is updated, never the ChargePoint app (F-105 Q10, QA-105).
     public static func updateBrain(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
-        notice(CpBrainText.updateBrain, hero: "Update", action: .open, from: last, checkedAt: checkedAt)
+        notice(CpBrainText.updateBrain, hero: "Update", action: .brainPage, from: last, checkedAt: checkedAt)
     }
     public static func notReadYet(from last: CpSnapshot?, checkedAt: Date) -> CpSnapshot {
         notice(CpBrainText.notReadYet, hero: "Waiting", action: .open, from: last, checkedAt: checkedAt)

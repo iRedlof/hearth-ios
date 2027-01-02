@@ -11,6 +11,33 @@ struct HaCommandState {
     var alarmOperation: AlarmOperation?
     var alarmRevision: String
     var collectionReads: [String: String]
+    var armNotices: [ArmNotice]
+    var alarmEndedAt: Date?
+    var lockEndedAt: Date?
+    var armHold: KeyHold?
+    var disarmHold: KeyHold?
+    var lockHold: KeyHold?
+    var garageHold: KeyHold?
+    var closeHold: KeyHold?
+    var relockHold: KeyHold?
+    var disarmRevisions: DisarmRevisions?
+    var lateArm: LateArm?
+    var disarmUnanswered: Bool?
+    var goodnightStopped: GoodnightStopMark?
+
+    /// A new card number; from the one before it a Disarm still counts.
+    mutating func renumberKeepingDisarm() {
+        let old = alarmRevision
+        alarmRevision = UUID().uuidString
+        disarmRevisions = DisarmRevisions(newest: alarmRevision, before: old)
+    }
+
+    /// The same in the course of the card's Lock or Unlock (`DisarmRevisions.inDoorStep`).
+    mutating func renumberInDoorStep() {
+        let old = alarmRevision
+        alarmRevision = UUID().uuidString
+        disarmRevisions = .inDoorStep(newest: alarmRevision, before: old, disarmRevisions)
+    }
 
     /// Keeps a validated reply as the entity's reading, unless a newer one is already kept.
     mutating func keep(_ reading: HaStateReading) {
@@ -138,7 +165,7 @@ extension HaStateStore {
     }
 
     /// Check again on a held garage line: the next reading after `now` ends the hold. A step
-    /// still pending past its deadline is ended as no answer first. Never a send.
+    /// still pending past its deadline is ended as no answer first. Never a send. An Open or Close that takes this key's place is held.
     public func recheckDoorOperation(expectedScope: String, operationID: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.doorOperation, operation.id == operationID,
@@ -150,6 +177,8 @@ extension HaStateStore {
                 operation.error = widgetHeldLine(step, .noAnswer).forms[0]
             }
             operation.recheckAt = now
+            state.garageHold = (state.garageHold ?? KeyHold()).oldTapped()
+            state.closeHold = (state.closeHold ?? KeyHold()).oldTapped()
             state.doorOperation = operation
             state.collectionReads.removeValue(forKey: "doors")
             return (true, true)
@@ -199,13 +228,15 @@ extension HaStateStore {
             } else {
                 state.alarmOperation = nil
             }
-            state.alarmRevision = UUID().uuidString
+            state.lockEndedAt = now
+            state.renumberInDoorStep()
             return (true, true)
         })
     }
 
     /// Check again on a held lock line: the next reading after `now` decides it
-    /// (`lockHeldDecision`). A step still pending past its deadline is ended as no answer first.
+    /// (`lockHeldDecision`). A step still pending past its deadline is ended as no answer first. An Unlock that takes
+    /// this key's place is held.
     public func recheckLockOperation(expectedScope: String, operationID: String, now: Date = .now) throws -> HaStoreSnapshot? {
         try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
@@ -215,10 +246,13 @@ extension HaStateStore {
                 operation.outcome = .noAnswer
                 operation.endedAt = now
                 operation.error = widgetHeldLine(step, .noAnswer).forms[0]
+                state.lockEndedAt = now
             }
             operation.recheckAt = now
+            state.lockHold = (state.lockHold ?? KeyHold()).oldTapped()
+            state.relockHold = state.relockHold?.forgettingOld()
             state.alarmOperation = operation
-            state.alarmRevision = UUID().uuidString
+            state.renumberInDoorStep()
             return (true, true)
         })
     }
@@ -238,6 +272,8 @@ extension HaStateStore {
             else { return (false, .late(nil)) }
             operation.dispatchedAt = now
             state.alarmOperation = operation
+            let before = state.readings[operation.entityID]
+            state.armNotices = state.armNotices.map { $0.operationID == operationID ? $0.sent(at: now, reading: before) : $0 }
             return (true, .claimed)
         }.value
     }
@@ -257,7 +293,7 @@ extension HaStateStore {
 
     /// Safety alerts' Lock retry (F-59) begins on this held step: only a Lock held after a definite
     /// failure of a send whose delivery was known, with no newer command. While it runs the card
-    /// reads "Still locking" and the store refuses taps.
+    /// reads "Still locking" and the store refuses every tap but a Disarm, also one from the card before.
     public func beginLockSafetyRetry(expectedScope: String, operationID: String, now: Date = .now) throws -> Bool {
         try transactCommands { state -> (changed: Bool, value: Bool) in
             guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
@@ -267,7 +303,7 @@ extension HaStateStore {
             operation.retrying = true
             operation.retryAliveAt = now
             state.alarmOperation = operation
-            state.alarmRevision = UUID().uuidString
+            state.renumberInDoorStep()
             return (true, true)
         }.value
     }
@@ -294,20 +330,6 @@ extension HaStateStore {
         }
     }
 
-    /// An Alarm action its dispatch deadline stopped before it was sent (F-62): held as "Arm
-    /// wasn't sent · Check again", whose key re-reads only.
-    public func finishAlarmNotSent(expectedScope: String, operationID: String) throws -> HaStoreSnapshot? {
-        try progressResult(transactCommands { state -> (changed: Bool, value: Bool) in
-            guard state.scope == expectedScope, var operation = state.alarmOperation, operation.id == operationID,
-                  operation.pending else { return (false, false) }
-            operation.notSent = true
-            operation.error = alarmNotSentTitle(operation.action) + " · " + widgetCheckAgain
-            state.alarmOperation = operation
-            state.alarmRevision = UUID().uuidString
-            return (true, true)
-        })
-    }
-
     /// The retry ended: locked (the held line goes) or not (the held line stays, taps allowed again).
     public func endLockSafetyRetry(expectedScope: String, operationID: String, locked: Bool) throws {
         _ = try transactCommands { state -> (changed: Bool, value: Bool) in
@@ -317,7 +339,7 @@ extension HaStateStore {
                 operation.retrying = false
                 state.alarmOperation = operation
             }
-            state.alarmRevision = UUID().uuidString
+            state.renumberInDoorStep()          // a Disarm tapped at this moment is still meant
             return (true, true)
         }
     }
@@ -347,7 +369,8 @@ extension HaStateStore {
             state.keep(reading)
             if observed.state == (step == .lock ? "locked" : "unlocked") {
                 state.alarmOperation = nil
-                state.alarmRevision = UUID().uuidString
+                state.lockEndedAt = now
+                state.renumberInDoorStep()
             } else if now >= operation.startedAt.addingTimeInterval(step.timing.deadline) {
                 let outcome = lockWindowOutcome(step, reading: reading, entityID: operation.entityID,
                                                 dispatchedAt: operation.dispatchedAt)
@@ -355,8 +378,9 @@ extension HaStateStore {
                 operation.endedAt = now
                 operation.heldSince = observed.lastChanged
                 operation.error = widgetHeldLine(step, outcome).forms[0]
+                state.lockEndedAt = now
                 state.alarmOperation = operation
-                state.alarmRevision = UUID().uuidString
+                state.renumberInDoorStep()
             }
             return (true, true)
         })

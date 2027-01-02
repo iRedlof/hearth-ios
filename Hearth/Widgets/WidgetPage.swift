@@ -504,7 +504,7 @@ struct WidgetPage: View {
                     .frame(minHeight: HearthMetrics.rowMinHeight)
                 }
 
-                HearthFootnote("Shown on Hearth home and in Card style. Starts as the widget's type.")
+                HearthFootnote("Shown on this widget's page and in Card style. Starts as the widget's type.")
             }
             .hearthCloseButton("Cancel") {
                 customName = WidgetNameStore.name(for: kind)

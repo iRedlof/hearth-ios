@@ -14,27 +14,27 @@ struct PanelTextPlanTests {
 
     @Test("A name that fits one line stays one line")
     func oneLine() {
-        #expect(panelFittedText("Kitchen", width: 60, lines: 2, measure: width) == "Kitchen")
+        #expect(panelFittedText("Library", width: 60, lines: 2, measure: width) == "Library")
     }
 
     @Test("A longer name wraps between words into its two lines")
     func wraps() {
-        #expect(panelFittedText("Guest Bathroom Lights", width: 90, lines: 2, measure: width) == "Guest Bathroom\nLights")
+        #expect(panelFittedText("Upper Corridor Lights", width: 90, lines: 2, measure: width) == "Upper Corridor\nLights")
     }
 
     @Test("A name too long for two lines ends in a tight cut that fits")
     func cut() {
-        let fitted = panelFittedText("Upstairs primary bedroom reading lamp", width: 60, lines: 2, measure: width)
+        let fitted = panelFittedText("Skylight veranda gallery reading lamp", width: 60, lines: 2, measure: width)
         let lines = fitted.split(separator: "\n").map(String.init)
         #expect(lines.count == 2)
         #expect(lines.allSatisfy { width($0) <= 60 })
         #expect(fitted.hasSuffix("…"))
-        #expect(fitted.hasPrefix("Upstairs"))
+        #expect(fitted.hasPrefix("Skylight"))
     }
 
     @Test("Wrapping keeps whole words and refuses a word wider than the line")
     func wrapping() {
-        #expect(panelWrappedLines("Front Porch Lights", width: 66, lines: 2, measure: width) == ["Front Porch", "Lights"])
+        #expect(panelWrappedLines("Small Attic Lights", width: 66, lines: 2, measure: width) == ["Small Attic", "Lights"])
         // A word longer than a line breaks mid-word into the lines left free (as text wraps).
         #expect(panelWrappedLines("Supercalifragilistic", width: 60, lines: 2, measure: width) == ["Supercalif", "ragilistic"])
         #expect(panelWrappedLines("Supercalifragilisticexpialidocious", width: 60, lines: 2, measure: width) == nil)

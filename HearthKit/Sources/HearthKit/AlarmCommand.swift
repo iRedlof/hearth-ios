@@ -32,11 +32,17 @@ public func alarmCommand(_ reading: HaStateReading, entityID: String, action: St
     guard let command = alarmTarget(entityID: entityID, action: action),
           let state = alarmObservation(reading, entityID: entityID) else { return nil }
     if command.domain == "alarm_control_panel" {
-        guard let action = AlarmAction(rawValue: action), alarmAvailableActions(state).contains(action) else { return nil }
+        guard let action = AlarmAction(rawValue: action),
+              alarmAvailableActions(state).contains(action) || (action == .armNight && canArmNight(state)) else { return nil }
     } else {
         guard lockActionFor(state.state)?.rawValue == action else { return nil }
     }
     return command
+}
+
+/// Night has no key on the alarm card, so `alarmAvailableActions` never lists it; Goodnight sends it.
+private func canArmNight(_ state: AlarmState) -> Bool {
+    state.state == "disarmed" && state.supportedFeatures.map { $0 & 4 != 0 } ?? false
 }
 
 public enum AlarmActionResult: Sendable, Equatable { case confirmed, obsolete, rejected, unconfirmed }
@@ -50,7 +56,8 @@ public func executeAlarmAction(entityID: String, action: String,
                               send: @Sendable (AlarmCommand) async throws -> Void,
                               observe: @Sendable (HaStateReading) async throws -> Void = { _ in },
                               wait: @Sendable () async throws -> Void,
-                              confirmationAttempts: Int = 10) async throws -> AlarmActionResult {
+                              confirmationAttempts: Int = 10,
+                              passesFailedLook: @Sendable () -> Bool = { false }) async throws -> AlarmActionResult {
     guard let target = alarmTarget(entityID: entityID, action: action) else { return .rejected }
     guard isCurrent() else { return .obsolete }
     try Task.checkCancellation()
@@ -63,13 +70,18 @@ public func executeAlarmAction(entityID: String, action: String,
     if state.state == target.target { return .confirmed }
     guard let command = alarmCommand(initial, entityID: entityID, action: action) else { return .rejected }
     try await send(command)
-    for _ in 0..<max(0, confirmationAttempts) {
+    for look in 1...max(1, confirmationAttempts) where confirmationAttempts > 0 {
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
         try await wait()
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
-        let reading = try await read()
+        let reading: HaStateReading
+        do { reading = try await read() } catch {
+            // A look without an answer says nothing about the command, as long as `passesFailedLook` and others are planned.
+            guard look < confirmationAttempts, !Task.isCancelled, !(error is CancellationError), passesFailedLook() else { throw error }
+            continue
+        }
         guard isCurrent() else { return .obsolete }
         guard let observed = alarmObservation(reading, entityID: entityID) else { throw HaError("Couldn't read the selected device") }
         try await observe(reading)

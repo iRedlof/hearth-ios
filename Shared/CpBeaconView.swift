@@ -294,9 +294,9 @@ public struct CpBeaconView: View {
         }
     }
 
-    /// One key, wired as Android's widget wires it (`cpKeyRoute`): a key Android confirms opens its
-    /// confirm or choice step in the widget itself (`CpConfirmOpenIntent`, never the app); Keep
-    /// charging and I'm done act at once; a key that is off is only drawn.
+    /// One key, wired by `cpKeyRoute`: a key that asks first, I'm done included (F-85, QA-110), opens
+    /// its confirm or choice step in the widget itself (`CpConfirmOpenIntent`, never the app); Keep
+    /// charging acts at once (F-105 Q6); a key that is off is only drawn.
     @ViewBuilder private func routed(_ route: CpKeyRoute, @ViewBuilder label: () -> some View) -> some View {
         switch route {
         case .confirm(let request): Button(intent: CpConfirmOpenIntent(request)) { label() }.buttonStyle(.plain)
@@ -310,6 +310,7 @@ public struct CpBeaconView: View {
         // The Hearth Brain page in Home Assistant, by way of the app (`hearth://brain-page`).
         case .brainPage: Link(destination: cpBrainPageLink) { label() }
         case .openHearth: Link(destination: cpHearthHomeLink) { label() }
+        case .updateHearth: Link(destination: cpUpdateHearthLink) { label() }
         // Every charger excluded: Settings › ChargePoint › Excluded chargers, by way of the app.
         case .excludedChargers: Link(destination: cpExcludedChargersLink) { label() }
         case .off: label()

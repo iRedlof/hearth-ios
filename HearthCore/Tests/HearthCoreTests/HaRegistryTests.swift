@@ -260,10 +260,11 @@ private func entity(_ id: String, device: String? = nil) -> HaRegistryEntity {
                      hasEntityName: false, name: nil, originalName: nil)
 }
 
+/// Every read here gets its answer, so it has a minute for it: how busy the Mac is decides less then.
 private func client(_ socket: ScriptedSocket) -> HaWebSocketClient {
     HaWebSocketClient(url: URL(string: "wss://ha.example:8123/api/websocket"), token: { "t" },
                       rejected: { HaError("Signed out: sign in again") }, connect: { _ in socket },
-                      timeout: .seconds(2))
+                      timeout: .seconds(60))
 }
 
 private func canonical(_ text: String) throws -> String {

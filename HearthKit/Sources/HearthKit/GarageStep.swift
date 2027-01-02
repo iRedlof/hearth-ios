@@ -26,12 +26,12 @@ public enum GarageStepResult: Equatable, Sendable {
 /// The garage's step from a widget key (roadmap "Garage failure copy", Android `GarageProgress`):
 /// a live pre-send read, exactly one send, `sent` right after it (the intent returns there, so
 /// WidgetKit draws the ring at once), then a read every 2 s across the 60 s window from the tap
-/// (`startedAt`) and one last read at its end. Only HA's target state confirms, read after the
+/// (`startedAt`) and one last read at its end; `pauses`: the first ones come sooner. Only HA's target state confirms, read after the
 /// send; a failed or unreadable poll is skipped, never a reason to stop or to send again.
 ///
 /// It never sends twice: a re-send is only ever a new step from a deliberate Try again.
 public func runGarageStep(entityID: String, action: String, startedAt: Date,
-                          ownedStopTakeover: Bool = false,
+                          ownedStopTakeover: Bool = false, pauses: [TimeInterval] = [],
                           isCurrent: @Sendable () -> Bool,
                           claimDispatch: @Sendable (_ preflightEnded: Date) throws -> WidgetDispatchClaim,
                           read: @Sendable () async throws -> HaStateReading,
@@ -91,6 +91,7 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
     let poll = WidgetProgressAction.garageOpen.pollInterval
     // The last poll's state (nil: it got no answer): a Close's final read decides its ending.
     var finalState: String?
+    var first = pauses[...]
     while true {
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
@@ -104,7 +105,7 @@ public func runGarageStep(entityID: String, action: String, startedAt: Date,
             return command.action == .close && notClosed && !uncertain ? .didntClose : .noAnswer
         }
         // The last poll lands on the window's end, so a door that gets there late still counts.
-        try await sleep(min(poll, left))
+        try await sleep(min(first.popFirst() ?? poll, left))
         try Task.checkCancellation()
         guard isCurrent() else { return .obsolete }
         finalState = nil

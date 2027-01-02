@@ -14,17 +14,18 @@ struct AlarmHouseTests {
     private static let lockID = "lock.front"
     private static let garageID = "cover.garage"
 
-    private static func sensorJSON(_ id: String, _ name: String, _ state: String, minutesAgo: Int = 70) -> String {
+    private static func sensorJSON(_ id: String, _ name: String, _ state: String, minutesAgo: Int = 70,
+                                   deviceClass: String = "door") -> String {
         let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(Double(-minutesAgo * 60)))
         return #"{"entity_id":"\#(id)","state":"\#(state)","last_changed":"\#(changed)","#
-            + #""attributes":{"friendly_name":"\#(name)","device_class":"door"}}"#
+            + #""attributes":{"friendly_name":"\#(name)","device_class":"\#(deviceClass)"}}"#
     }
     private static let panelJSON = #"{"entity_id":"alarm_control_panel.home","state":"disarmed","attributes":{"friendly_name":"Home Alarm","supported_features":3}}"#
     private static let lockJSON = #"{"entity_id":"lock.front","state":"locked","attributes":{"friendly_name":"Front Door"}}"#
     private static let garageJSON = #"{"entity_id":"cover.garage","state":"closed","attributes":{"friendly_name":"Garage","device_class":"garage","supported_features":11}}"#
 
-    private static func reading(_ id: String, _ json: String) -> HaStateReading {
-        HaStateReading(entityID: id, json: json, checkedAt: checked)
+    private static func reading(_ id: String, _ json: String, at: Date = checked) -> HaStateReading {
+        HaStateReading(entityID: id, json: json, checkedAt: at)
     }
     private static func config(doors: [String], garage: String? = garageID) -> HaConfig {
         let json = String(data: try! JSONEncoder().encode(doors), encoding: .utf8)!
@@ -51,7 +52,7 @@ struct AlarmHouseTests {
         let doors = [Self.lockID, Self.garageID, Self.garageSensor, Self.main, Self.deck, Self.pantry, "lock.back"]
         #expect(alarmHouseDoorIDs(Self.config(doors: doors)) == [Self.garageSensor, Self.main, Self.deck, Self.pantry])
         let snapshot = Self.snapshot(doors: doors, sensors: [
-            Self.garageSensor: Self.sensorJSON(Self.garageSensor, "Garage Door Sensor", "off"),
+            Self.garageSensor: Self.sensorJSON(Self.garageSensor, "Garage Door Sensor", "off", deviceClass: "garage_door"),
             Self.main: Self.sensorJSON(Self.main, "Main Door", "off"),
             Self.deck: Self.sensorJSON(Self.deck, "Deck Door", "off"),
             Self.pantry: Self.sensorJSON(Self.pantry, "Pantry Door", "off")])
@@ -59,7 +60,7 @@ struct AlarmHouseTests {
         // The garage's own contact sensor is the garage: it has its row in the body.
         #expect(house.rows.map(\.name) == ["Main", "Deck", "Pantry"])
         #expect(house.rows.map(\.value) == ["Shut", "Shut", "Shut"])
-        #expect(!house.stale)
+        #expect(house.rows.allSatisfy { !$0.old })
         #expect(house.openLine == nil)
         #expect(snapshot.garage != nil)
     }
@@ -138,13 +139,108 @@ struct AlarmHouseTests {
         #expect(house.openLine == "Garage open")
     }
 
-    @Test("A failed read keeps the last known value and dims the table")
+    private static let side = "binary_sensor.side_door", attic = "binary_sensor.attic_door"
+    private static let cellar = "binary_sensor.cellar_door"
+
+    @Test("A failed read says what that door was; the doors read just now keep their words")
     func failedReadIsLastKnown() throws {
-        let snapshot = Self.snapshot(doors: [Self.main], sensors: [Self.main: Self.sensorJSON(Self.main, "Main Door", "off")],
-            failures: [Self.main: HaStateFailure(message: "Can't reach Home Assistant", checkedAt: Self.now)])
+        let failure = HaStateFailure(message: "Can't reach Home Assistant", checkedAt: Self.now)
+        let snapshot = Self.snapshot(doors: [Self.side, Self.attic, Self.cellar], sensors: [
+            Self.side: Self.sensorJSON(Self.side, "Side Door", "off"),
+            Self.attic: Self.sensorJSON(Self.attic, "Attic Door", "on"),
+            Self.cellar: Self.sensorJSON(Self.cellar, "Cellar Door", "off")],
+            failures: [Self.side: failure, Self.attic: failure])
         let house = try #require(snapshot.house)
-        #expect(house.rows == [AlarmHouseRow(name: "Main", value: "Shut")])
-        #expect(house.stale)
+        #expect(house.rows == [
+            AlarmHouseRow(name: "Side", value: "Was shut", old: true, spoken: "Side, was shut"),
+            // No minutes: the door may have changed since. It still counts as open.
+            AlarmHouseRow(name: "Attic", value: "Was open", open: true, old: true, spoken: "Attic, was open"),
+            AlarmHouseRow(name: "Cellar", value: "Shut", spoken: "Cellar, shut")])
+        #expect(house.openLine == "Attic was open")
+        #expect(house.openDoorsLine == "Attic was open")
+    }
+
+    @Test("An old panel makes every door last known, but a door with no signal says only that")
+    func oldPanelIsLastKnown() throws {
+        let readings = [Self.door(Self.side, "Side Door", "off"), Self.door(Self.attic, "Attic Door", "unavailable")]
+        let table = try #require(alarmHouseTable(readings, garageTitle: nil, limit: 4, panelStale: true, now: Self.now))
+        #expect(table.rows.map(\.value) == ["Was shut", "No signal"])
+        #expect(table.rows.map(\.old) == [true, false])
+    }
+
+    @Test("Others and the open lines never add a door that was open to one that is")
+    func othersLastKnown() throws {
+        func old(_ id: String, _ name: String, _ state: String) -> AlarmHouseReading {
+            AlarmHouseReading(id: id, door: Self.door(id, name, state).door, failed: true)
+        }
+        func table(_ readings: [AlarmHouseReading]) throws -> AlarmHouseTable {
+            try #require(alarmHouseTable(readings, garageTitle: nil, limit: 2, panelStale: false, now: Self.now))
+        }
+        let shut = try table([Self.door(Self.side, "Side Door", "off"), Self.door(Self.attic, "Attic Door", "off"),
+                              old(Self.cellar, "Cellar Door", "off")])
+        #expect(shut.rows == [AlarmHouseRow(name: "Side", value: "Shut"),
+                              AlarmHouseRow(name: "Others", value: "Were shut", old: true)])
+        let open = try table([Self.door(Self.side, "Side Door", "on", minutesAgo: 90), Self.door(Self.attic, "Attic Door", "off"),
+                              old(Self.cellar, "Cellar Door", "on")])
+        #expect(open.rows.map(\.value) == ["Open 1h", "1 was open"])
+        #expect(open.rows.map(\.open) == [true, true])
+        #expect(plain(open.openLine) == "1 open, 1 was open")
+        #expect(open.openLine?.contains(", ") == true, "the line can break between the two facts, nowhere else")
+        #expect(open.openLine?.filter { $0 == " " }.count == 1)
+        #expect(plain(open.openDoorsLine) == "1 open, 1 was open")
+        #expect(open.openSpoken == "1 door open, 1 was open when last checked")
+        let bothOld = try table([old(Self.side, "Side Door", "on"), old(Self.cellar, "Cellar Door", "on")])
+        #expect(bothOld.openLine == "2 were open" && bothOld.openDoorsLine == "2 doors were open" && bothOld.openSpoken == nil)
+        // A shut door that is last known doesn't make the open ones uncertain.
+        let certain = try table([Self.door(Self.side, "Side Door", "on"), Self.door(Self.attic, "Attic Door", "on"),
+                                 old(Self.cellar, "Cellar Door", "off")])
+        #expect(certain.rows.last == AlarmHouseRow(name: "Others", value: "1 open", open: true))
+        #expect(certain.openLine == "2 open" && certain.openSpoken == nil)
+    }
+
+    @Test("Others with a door open now and one that was: a row each, the sure one first, never more rows than fit", arguments: [2, 3, 4])
+    func othersMixed(limit: Int) throws {
+        let ids = (1...6).map { "binary_sensor.shed_\($0)" }
+        let readings = ids.enumerated().map { index, id in
+            AlarmHouseReading(id: id, door: Self.door(id, "Shed \(index + 1)", "on", minutesAgo: 60 - index).door, failed: index % 2 == 1)
+        }
+        let table = try #require(alarmHouseTable(readings, garageTitle: nil, limit: limit, panelStale: false, now: Self.now))
+        #expect(table.rows.count == limit)
+        let others = Array(table.rows.suffix(2))
+        #expect(others.map(\.name) == ["Others", ""] && others.map(\.old) == [false, true] && others.allSatisfy(\.open))
+        #expect(others[0].value.hasSuffix(" open") && !others[0].value.contains("w"))
+        #expect(others[1].value.contains("w") && others[1].spoken.hasSuffix("when last checked"))
+        let counted = others.compactMap { Int($0.value.prefix { $0.isNumber }) }.reduce(0, +)
+        #expect(counted + limit - 2 == 6, "every open door is named or counted once")
+    }
+
+    @Test("The spoken line is saved with the table; a table saved without it still reads")
+    func mixedSurvivesSaving() throws {
+        let table = AlarmHouseTable(rows: [], openLine: "a", openDoorsLine: "b", openSpoken: "c")
+        #expect(try JSONDecoder().decode(AlarmHouseTable.self, from: JSONEncoder().encode(table)) == table)
+        // Saved before `openSpoken` existed.
+        let before = Data(#"{"rows":[],"openLine":"2 open","openDoorsLine":"2 doors open"}"#.utf8)
+        #expect(try JSONDecoder().decode(AlarmHouseTable.self, from: before).openSpoken == nil)
+    }
+
+    private func plain(_ line: String?) -> String? { line?.replacingOccurrences(of: "\u{00A0}", with: " ") }
+
+    @Test("Of two doors sharing a label, one read open just now beats a last known one")
+    func mergesLastKnown() throws {
+        let fresh = Self.door("binary_sensor.attic", "Attic", "on", minutesAgo: 3)
+        let old = AlarmHouseReading(id: Self.attic, door: Self.door(Self.attic, "Attic Door", "on").door, failed: true)
+        let open = try #require(alarmHouseTable([old, fresh], garageTitle: nil, limit: 4, panelStale: false, now: Self.now))
+        #expect(open.rows.map(\.value) == ["Open 3m"])
+        let shut = [Self.door("binary_sensor.attic", "Attic", "off"),
+                    AlarmHouseReading(id: Self.attic, door: Self.door(Self.attic, "Attic Door", "off").door, failed: true)]
+        let table = try #require(alarmHouseTable(shut, garageTitle: nil, limit: 4, panelStale: false, now: Self.now))
+        #expect(table.rows.map(\.value) == ["Was shut"])
+    }
+
+    @Test("A row saved before it could be last known still decodes")
+    func rowWithoutOldDecodes() throws {
+        let saved = Data(#"{"name":"Side","value":"Shut","open":false,"spoken":"Side, shut"}"#.utf8)
+        #expect(try JSONDecoder().decode(AlarmHouseRow.self, from: saved) == AlarmHouseRow(name: "Side", value: "Shut"))
     }
 
     @Test("Doors sharing a label are one row, open if either is")
@@ -180,12 +276,13 @@ struct AlarmHouseTests {
 
     /// The panel in `state`, changed 70 minutes ago (8:36 AM), with Main shut and the deck
     /// opened `deckMinutesAgo` minutes ago (nil: shut).
+    /// `fresh`: the panel changed 10 seconds ago and was read just now.
     private static func causeSnapshot(_ state: String, deckMinutesAgo: Int?, pantryOpen: Bool = false,
-                                      operation: AlarmOperation? = nil) -> AlarmSnapshot {
-        let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(-70 * 60))
+                                      operation: AlarmOperation? = nil, fresh: Bool = false) -> AlarmSnapshot {
+        let changed = ISO8601DateFormatter().string(from: now.addingTimeInterval(fresh ? -10 : -70 * 60))
         let panel = #"{"entity_id":"alarm_control_panel.home","state":"\#(state)","last_changed":"\#(changed)","#
             + #""attributes":{"friendly_name":"Home Alarm","supported_features":3}}"#
-        var readings = [panelID: reading(panelID, panel), lockID: reading(lockID, lockJSON), garageID: reading(garageID, garageJSON),
+        var readings = [panelID: reading(panelID, panel, at: fresh ? now : checked), lockID: reading(lockID, lockJSON), garageID: reading(garageID, garageJSON),
                         main: reading(main, sensorJSON(main, "Main Door", "off")),
                         deck: reading(deck, sensorJSON(deck, "Deck Door", deckMinutesAgo == nil ? "off" : "on",
                                                        minutesAgo: deckMinutesAgo ?? 70))]
@@ -255,10 +352,15 @@ struct AlarmHouseTests {
         #expect(pending.stateWord == "Entry delay")
         #expect(pending.railDetail == "")
         #expect(pending.railDetailSpoken == "Entry delay")
-        var arming = Self.causeSnapshot("arming", deckMinutesAgo: nil)
+        var arming = Self.causeSnapshot("arming", deckMinutesAgo: nil, fresh: true)
         arming.house = nil
         #expect(arming.stateWord == "Arming…")
         #expect(arming.railDetail == "Exit delay")
+        // Changed 70 minutes ago and read 5 minutes ago, it says so instead.
+        var old = Self.causeSnapshot("arming", deckMinutesAgo: nil)
+        old.house = nil
+        #expect(old.stateWord == "Was arming")
+        #expect(old.railDetail == "Not checked recently")
         #expect(alarmRailDroppingAnswer("Arming", answer: "arming…") == "")
         #expect(alarmRailDroppingAnswer("Can't reach home\nArmed home", answer: "Armed home") == "Can't reach home")
     }

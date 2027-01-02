@@ -35,31 +35,22 @@ struct RunGoodnightIntent: AppIntent {
         }
 
         // Execute Goodnight automation
-        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now)
+        let notices = HaConfigStore.store.map { (keeper: ArmNotices.keeper, store: $0) }      // also with Safety alerts off
+        GoodnightStore.saveLastRun(haConfig.entityId.hasPrefix("alarm_control_panel.") ? GoodnightLastRun(startedAt: now) : nil)
+        let result = await GoodnightRuntime.run(config: config, haConfig: haConfig, now: now, notices: notices,
+                                               store: HaConfigStore.store, commandsDone: {
+            // The garages are read again now; the cards needn't wait for that.
+            WidgetReloads.all(.intent)
+            await MainActor.run { RefreshSignal.shared.alarmChanged() }
+        })
+
+        GoodnightStore.saveLastRun(result.lastRun(startedAt: now, home: haConfig))
 
         // Reload widgets to reflect the new state
         WidgetReloads.all(.intent)
+        await MainActor.run { RefreshSignal.shared.alarmChanged() }
 
-        // Build a summary of what happened
-        var summary: [String] = []
-        if !result.garagesClosed {
-            summary.append("garages")
-        }
-        if !result.lightsOff {
-            summary.append("lights")
-        }
-        if !result.locked {
-            summary.append("lock")
-        }
-        if !result.armed {
-            summary.append("alarm")
-        }
-
-        if summary.isEmpty {
-            return .result(dialog: "Goodnight completed successfully.")
-        } else {
-            return .result(dialog: "Goodnight completed with errors: \(summary.joined(separator: ", ")).")
-        }
+        return .result(dialog: "\(result.closing)")
     }
 
     /// Formats an hour (0–23) as a short, locale-aware time (e.g., "9:00 PM").

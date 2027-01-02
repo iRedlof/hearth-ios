@@ -75,12 +75,12 @@ public func panelReadingPlan(_ readingLines: [[String]], slotWidth: CGFloat, sca
 public enum PanelTextBudget {
     /// A tile: its fitted name and its state line.
     public static let textsPerTile = 2
-    /// An Activity row: time, name (fitted line + its height), who did it (the same), the verb.
-    public static let textsPerRow = 6
+    /// A row: a battery's small prefix, name and level; Activity's name and event.
+    public static let textsPerRow = 3
     /// "+N more".
     public static let moreLine = 1
-    /// Activity offers each row count with and without who did it.
-    public static let rowVariants = 2
+    /// Activity also offers one row and its count, whole and at its barest.
+    public static let rowFallbacks = 2
     /// The paged Lights header: its title, the "3 on" pill, "of 35" (or "All off · 35"), and the
     /// "No lights to show" line.
     public static let pagedHeader = 4
@@ -102,9 +102,9 @@ public func panelTileTextCount(items: Int, size: PanelSize) -> Int {
 
 /// Text views a row list of `items` builds at `size`.
 public func panelRowTextCount(items: Int, size: PanelSize) -> Int {
-    size.rowChoices.reduce(0) { total, limit in
+    let limits = size.rowChoices + Array(repeating: 1, count: PanelTextBudget.rowFallbacks)
+    return limits.reduce(0) { total, limit in
         let shown = min(items, limit)
-        return total + PanelTextBudget.rowVariants
-            * (shown * PanelTextBudget.textsPerRow + (items > shown ? PanelTextBudget.moreLine : 0))
+        return total + shown * PanelTextBudget.textsPerRow + (items > shown ? PanelTextBudget.moreLine : 0)
     }
 }

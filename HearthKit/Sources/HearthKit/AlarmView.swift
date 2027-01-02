@@ -45,7 +45,7 @@ public func beaconRailDetail(_ detail: String) -> String {
 private let railCheckedPrefix = "last checked "
 /// The error a reading older than its freshness window carries (`AlarmFetchResult.snapshot`).
 let alarmOldDataError = "Last known · Refresh to check"
-private let railOldDataLine = "Not checked recently"
+let railOldDataLine = "Not checked recently"
 
 /// The status row, honestly: live state + when it changed; on error the last known state greyed with
 /// when it was last checked; never a made-up state.
@@ -135,8 +135,19 @@ public func beaconAlarmPair(_ state: String?, stale: Bool) -> BeaconTone {
     case "disarmed": return .blue
     case "triggered": return .triggered
     case "armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass",
-         "arming", "disarming", "pending": return .red
+         "arming", "disarming": return .violet
+    case "pending": return .red   // the entry delay
     default: return .offline
+    }
+}
+
+/// How strong the Alarm panel's small lines and door names are on `tone`, so they stay readable on it
+/// (at least 4.5:1); nil: as on every other card's panel.
+public func beaconAlarmDetailOpacity(_ tone: BeaconTone) -> Double? {
+    switch tone {
+    case .violet: 0.87
+    case .triggered: 1
+    default: nil
     }
 }
 

@@ -98,6 +98,14 @@ enum CollectionLiveSnapshots {
         }
     }
 
+    /// What the last read left, without asking Home Assistant: for opening a room, going back and paging. Nil when nothing
+    /// was read yet.
+    static func lastLights(now: Date = .now) -> LightsSnapshot? {
+        guard let context = HaConfigStore.context(), context.config?.carReady == true,
+              context.collectionCaches[lightsCacheKind]?.payload != nil else { return nil }
+        return storedLights(context, now: now)
+    }
+
     private static let lightsCacheKind = "lights"
 
     private static func storedLights(_ context: HaStoreSnapshot? = HaConfigStore.context(), now: Date) -> LightsSnapshot {

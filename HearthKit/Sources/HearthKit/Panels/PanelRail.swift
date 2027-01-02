@@ -22,6 +22,8 @@ public enum PanelCopy {
     public static let setupDetail = "Tap to connect"
     /// Home Assistant is connected; only the device is still to choose (Alarm, Thermostat).
     public static let setupChooseDetail = "Tap to choose"
+    /// The same two on a card that lies on the tap catcher (`liesOnTapCatcher`): there only its key opens Hearth (QA-94).
+    public static let setupNotConnected = "Not connected", setupNoneChosen = "None chosen"
     /// The two-panel widgets' setup rail: what is missing, said once; the body shows only the key.
     public static let setupConnectDetail = "Connect Home Assistant"
     public static let connectHome = "Connect Home Assistant"
@@ -58,10 +60,13 @@ public struct PanelRail: Sendable, Equatable {
     public var wordLines: Int { word.count > Self.longestOneLineWord ? 2 : 1 }
 }
 
-/// Not set up: the same words on every card's rail, apart from its glyph.
-public func panelSetupRail(icon: String, haConnected: Bool = false) -> PanelRail {
-    PanelRail(icon: icon, word: PanelCopy.setupWord,
-              detail: haConnected ? PanelCopy.setupChooseDetail : PanelCopy.setupDetail, tone: PanelTone.neutral)
+/// Not set up: the same words on every card's rail, apart from its glyph. `kind`: a card where only the key opens Hearth
+/// doesn't say "Tap to …".
+public func panelSetupRail(icon: String, haConnected: Bool = false, kind: HomeWidgetKind? = nil) -> PanelRail {
+    let detail = kind?.liesOnTapCatcher == true
+        ? (haConnected ? PanelCopy.setupNoneChosen : PanelCopy.setupNotConnected)
+        : (haConnected ? PanelCopy.setupChooseDetail : PanelCopy.setupDetail)
+    return PanelRail(icon: icon, word: PanelCopy.setupWord, detail: detail, tone: PanelTone.neutral)
 }
 
 /// Not set up, on a two-panel widget (Lights, Quick actions, Favourites, Activity, Batteries): the

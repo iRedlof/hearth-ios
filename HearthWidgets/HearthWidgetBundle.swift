@@ -120,11 +120,15 @@ struct ActivityWidget: Widget {
 
 // MARK: - Lights
 
-struct LightsEntry: TimelineEntry { let date: Date; let panel: LightsPagedPanel }
+struct LightsEntry: TimelineEntry {
+    enum Content { case rooms(LightsRoomInput), page(LightsPagedPanel) }
+    let date: Date
+    let content: Content
+}
 
-/// One page of lights for the widget's family: the lights Home Assistant reported, less the hidden
-/// ones, with the taps still pending and the page stored for this family (`LightsPageStore`). A
-/// timeline stores the page it resolved and drops the pending taps it found confirmed or expired.
+/// The lights Home Assistant reported, less the hidden ones, with the taps still pending. Medium shows its rooms, or the one
+/// that is open (`LightsRecords`); large one page of lights (`LightsPageStore`). A timeline stores the page it resolved and
+/// drops the pending taps it found confirmed or expired.
 struct LightsProvider: TimelineProvider {
     /// How often the widget re-reads Home Assistant when no tap is pending.
     private static let reloadInterval: TimeInterval = 15 * 60
@@ -134,41 +138,63 @@ struct LightsProvider: TimelineProvider {
         let size = Self.size(context.family)
         if context.isPreview { completion(Self.sample(size)); return }
         nonisolated(unsafe) let completion = completion
-        Task { completion(await Self.render(size: size, now: .now, persists: false).entry) }
+        Task {
+            completion(size == .medium ? await Self.rooms(persists: false).entries[0] : await Self.render(size: size, persists: false).entries[0])
+        }
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LightsEntry>) -> Void) {
         let size = Self.size(context.family)
         nonisolated(unsafe) let completion = completion
         Task {
-            let now = Date.now
-            let (entry, remaining) = await Self.render(size: size, now: now, persists: true)
+            if size == .medium {
+                let (entries, next) = await Self.rooms(persists: true)
+                completion(Timeline(entries: entries, policy: .after(next)))
+                return
+            }
+            let (entries, remaining) = await Self.render(size: size, persists: true)
+            let now = entries[0].date
             let next = lightsNextReload(remaining: remaining, now: now) ?? now.addingTimeInterval(Self.reloadInterval)
-            completion(Timeline(entries: [entry], policy: .after(next)))
+            completion(Timeline(entries: entries, policy: .after(next)))
         }
     }
 
     private static func size(_ family: WidgetFamily) -> PanelSize { family == .systemLarge ? .large : .medium }
 
     private static func sample(_ size: PanelSize) -> LightsEntry {
+        if size == .medium { return LightsEntry(date: .now, content: .rooms(LightsRoomInput(snapshot: .sample))) }
         let panel = lightsPagedPanel(.sample, hidden: [], pending: [:], stored: nil, size: size, now: .now).panel
-        return LightsEntry(date: .now, panel: panel)
+        return LightsEntry(date: .now, content: .page(panel))
     }
 
-    private static func render(size: PanelSize, now: Date, persists: Bool)
-        async -> (entry: LightsEntry, remaining: [String: LightPending]) {
+    /// The rooms now, and again at each later moment that changes them (`lightsEntryDates`). Right after a tap that only moved
+    /// around they come from the stored reading, so a slow Home Assistant doesn't hold them up.
+    private static func rooms(persists: Bool) async -> (entries: [LightsEntry], next: Date) {
+        let stored = persists ? CollectionLiveSnapshots.lastLights() : nil
+        let isStored = persists && LightsRecords.takesStoredReading(askedAt: stored?.lastReading?.askedAt, now: .now)
+        let snap: LightsSnapshot
+        if isStored, let stored { snap = stored } else { snap = await fetch() }
+        let shown = lightsRoomTimeline(snap, isFresh: !isStored, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], pending: LightsPendingStore.load,
+                                       record: snap.state == .loading ? nil : LightsRecords.place)
+        // Only what Home Assistant just said ends a tap's wait.
+        if persists, !isStored, snap.state == .ready || snap.state == .empty {
+            LightsPendingStore.drop(Set(shown.input.pending.keys).subtracting(shown.waiting.keys), evaluated: shown.input.pending)
+        }
+        return (shown.dates.map { LightsEntry(date: $0, content: .rooms(shown.input)) }, shown.nextReload)
+    }
+
+    /// Large: the page now, and again when a held order ends (`lightsDrawings`).
+    private static func render(size: PanelSize, persists: Bool)
+        async -> (entries: [LightsEntry], remaining: [String: LightPending]) {
         let snap = await fetch()
-        let pending = LightsPendingStore.load()
-        let stored = LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size)
-        let result = lightsPagedPanel(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], pending: pending,
-                                      stored: stored, size: size, now: now)
+        let result = lightsDrawings(snap, hidden: HaConfigStore.load()?.hiddenLightIds ?? [], size: size, load: {
+            (LightsPageStore.load(kind: LightsPageStore.widgetKind, size: size), LightsPendingStore.load())
+        })
         // Nothing read yet (a fixture capture's stand-in): the stored page and taps stay as they are.
         if persists && snap.state != .loading {
-            if result.page != stored {
-                LightsPageStore.save(result.page, kind: LightsPageStore.widgetKind, size: size)
-            }
-            LightsPendingStore.drop(Set(pending.keys).subtracting(result.remaining.keys), evaluated: pending)
+            LightsPageStore.save(result.page, ifStill: result.stored, kind: LightsPageStore.widgetKind, size: size)
+            LightsPendingStore.drop(Set(result.pending.keys).subtracting(result.remaining.keys), evaluated: result.pending)
         }
-        return (LightsEntry(date: now, panel: result.panel), result.remaining)
+        return (result.drawings.map { LightsEntry(date: $0.date, content: .page($0.panel)) }, result.remaining)
     }
 
     private static func fetch() async -> LightsSnapshot {
@@ -183,11 +209,16 @@ struct LightsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: LightsPageStore.widgetKind, provider: LightsProvider()) { entry in
             CardStyledContent(beacon: .lights) {
-                ParityWidgetContent(prefix: "lights") { LightsPanelView(entry.panel) }
+                ParityWidgetContent(prefix: "lights") {
+                    switch entry.content {
+                    case .rooms(let input): LightsPanelView(input, date: entry.date)
+                    case .page(let panel): LightsPanelView(panel)
+                    }
+                }
             }
         }
         .configurationDisplayName("Lights")
-        .description("Your lights, on first. Tap to switch, page with the arrows.")
+        .description("Medium: your rooms. Tap one to see and switch its lights. Large: your lights, the ones that are on first.")
         .supportedFamilies(WidgetPreviewKind.lights.widgetKitFamilies)
         .contentMarginsDisabled()
     }
@@ -679,12 +710,31 @@ struct CpProvider: TimelineProvider {
         #if DEBUG
         if let seeded = CpWidgetStageSeam.timeline(now: askedAt) { completion(seeded); return }   // QA-73's harness
         #endif
+        // F-103: WidgetKit reloads after a blank tap's intent too; that reload reads nothing.
+        let afterBlankTap = CpWidgetBlankTapStore.spend(now: askedAt)
         Task {
             let confirm = await CpProvider.confirmTimeline()
             if let drawn = confirm.drawn {
+                CpWidgetBlankTapStore.nextReadAt = drawn.reload
                 completion(drawn.timeline)
                 CpPhoneLog.drawn(askedAt: askedAt, state: CpPhoneDiagnosticWords.stateKind(nil, confirm: true),
                                  nextReload: drawn.reload, closing: confirm.closing)
+                return
+            }
+            if afterBlankTap, let kept = CpCardSource.entryAfterBlankTap(now: .now),
+               let next = CpWidgetBlankTap.nextRead(after: .now, due: CpWidgetBlankTapStore.nextReadAt) {
+                // The kept card again, a failed read's with its note, with no ChargePoint or brain read. The next reload comes soon
+                // (`CpWidgetBlankTap.nextRead`): a brain push WidgetKit folded into this reload is
+                // read then, never lost to the stray tap (#284 review).
+                let reload = min(CpProvider.nextReload(), next)
+                CpWidgetBlankTapStore.nextReadAt = reload
+                let entries = [CpEntry(date: .now, snap: kept.snap, elapsed: CpProvider.elapsedKind(at: .now),
+                                       running: CpProvider.runningCommand(at: .now), stage: kept.stage)]
+                    + CpProvider.laterEntries()
+                completion(Timeline(entries: entries, policy: .after(reload)))
+                cpTimelineLog.notice("timeline: after a blank tap, the kept card")
+                CpPhoneLog.drawn(askedAt: askedAt, state: CpPhoneDiagnosticWords.stateKind(kept.stage?.state, unread: false),
+                                 nextReload: reload, closing: confirm.closing)
                 return
             }
             let (snap, unread, stage) = await CpProvider.fetchReporting()   // one read, never while it draws
@@ -696,6 +746,7 @@ struct CpProvider: TimelineProvider {
                                                         backoff: CpBrainModeCache.currentProbeBackoff,
                                                         nextReload: CpProvider.nextReload())
                 : CpProvider.nextReload()
+            CpWidgetBlankTapStore.nextReadAt = reload
             completion(Timeline(entries: entries, policy: .after(reload)))
             // After the timeline is handed over, never before: the draw's diagnostics. The app
             // uploads them (foreground, background refresh); the extension, killed at about
@@ -767,6 +818,8 @@ struct CpProvider: TimelineProvider {
                                                 running: runningCommand(at: step.expiresAt), stage: stage)],
                               policy: .after(step.expiresAt)), step.expiresAt), closing)
         }
+        // Nothing waits on its result any more: its row is read on beside this draw (QA-699).
+        await CpConfirmFollowUp.start(step, phase: phase)
         // Loading, then (if nothing settles it) the timeout on the step, then the card.
         let later = cpConfirmSendRedrawDates(step, phase: phase, now: now).map { date in
             date >= step.expiresAt ? CpEntry(date: date, snap: card, elapsed: elapsedKind(at: date),
@@ -886,19 +939,24 @@ struct ChargePointWidget: Widget {
     var body: some WidgetConfiguration {
         let configuration = StaticConfiguration(kind: HearthAppGroup.chargePointWidgetKind, provider: CpProvider()) { entry in
             CardStyledContent(beacon: .chargePoint) {
-                ParityWidgetContent(prefix: "chargepoint") {
-                    if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
-                    // QA-73 PR 5: the one card for every run state (an open step asking in its key
-                    // row), from the stage the entry carries; the Beacon card for the rest.
-                    else {
-                        CpWidgetEntryBody(snap: entry.snap, stage: entry.stage, confirm: entry.confirm,
-                                          confirmPhase: entry.confirmPhase, elapsed: entry.elapsed,
-                                          running: entry.running, date: entry.date)
+                // F-103: a tap never opens Hearth. The keys and ↻ act in place; a tap anywhere else
+                // lands on the catcher under the card and does nothing (iOS would open the app on
+                // any tap outside a control, so there is no widgetURL either). Opening an app is a
+                // key's own, by its words: Open app, a sign-in or setup step.
+                ZStack {
+                    CpWidgetTapCatcher()
+                    ParityWidgetContent(prefix: "chargepoint") {
+                        if entry.isPlaceholder { BeaconPlaceholderSkeleton(tone: entry.snap.tone) }
+                        // QA-73 PR 5: the one card for every run state (an open step asking in its
+                        // key row), from the stage the entry carries; the Beacon card for the rest.
+                        else {
+                            CpWidgetEntryBody(snap: entry.snap, stage: entry.stage, confirm: entry.confirm,
+                                              confirmPhase: entry.confirmPhase, elapsed: entry.elapsed,
+                                              running: entry.running, date: entry.date)
+                        }
                     }
                 }
             }
-            // The site, the account and the rail open the ChargePoint details sheet (Android).
-            .widgetURL(cpDetailsLink)
         }
         .configurationDisplayName("ChargePoint")
         .description("Your ChargePoint site, waitlist, and charging at a glance.")

@@ -8,6 +8,9 @@ import FoundationNetworking
 private let entities = "config/entity_registry/list_for_display"
 private let devices = "config/device_registry/list"
 private let wsURL = URL(string: "wss://ha.example:8123/api/websocket")!
+/// For a read that gets its answer: how busy the Mac is decides less then.
+private let patientTimeout = Duration.seconds(60)
+/// For a read that gets none, and must end by itself.
 private let fastTimeout = Duration.milliseconds(200)
 
 @Suite struct HaWebSocketTests {
@@ -67,7 +70,7 @@ private let fastTimeout = Duration.milliseconds(200)
         let rejecting = HaWebSocketClient(url: wsURL, token: { "t" }, rejected: {
             await hook.increment()
             return HaError("rejected by hook")
-        }, connect: { _ in socket }, timeout: fastTimeout)
+        }, connect: { _ in socket }, timeout: patientTimeout)
         await #expect(throws: HaError("rejected by hook")) { _ = try await rejecting.results([entities, devices]) }
         #expect(await hook.value == 1)
         #expect(socket.isClosed)
@@ -82,7 +85,7 @@ private let fastTimeout = Duration.milliseconds(200)
         let config = HaConfig(baseUrl: "https://fixture.invalid", token: "", entityId: "", refreshToken: "inert")
         let rest = HaClient(config, auth: auth, transport: { _ in throw URLError(.notConnectedToInternet) })
         let socket = ScriptedSocket([#"{"type":"auth_required"}"#, #"{"type":"auth_invalid"}"#])
-        let wired = HaWebSocketClient(config, rest: rest, connect: { _ in socket }, timeout: fastTimeout)
+        let wired = HaWebSocketClient(config, rest: rest, connect: { _ in socket }, timeout: patientTimeout)
         await #expect(throws: HaError("Signed out: sign in again", code: 401)) {
             _ = try await wired.results([entities, devices])
         }
@@ -95,7 +98,7 @@ private let fastTimeout = Duration.milliseconds(200)
         let config = HaConfig(baseUrl: "https://fixture.invalid", token: "long-lived", entityId: "")
         let rest = HaClient(config, auth: HaAuth(), transport: { _ in throw URLError(.notConnectedToInternet) })
         let socket = ScriptedSocket([#"{"type":"auth_required"}"#, #"{"type":"auth_invalid"}"#])
-        let wired = HaWebSocketClient(config, rest: rest, connect: { _ in socket }, timeout: fastTimeout)
+        let wired = HaWebSocketClient(config, rest: rest, connect: { _ in socket }, timeout: patientTimeout)
         await #expect(throws: HaError("Sign-in rejected: check the token", code: 401)) {
             _ = try await wired.results([entities])
         }
@@ -118,7 +121,7 @@ private let fastTimeout = Duration.milliseconds(200)
         let socket = ScriptedSocket([#"{"type":"auth_required"}"#, #"{"type":"auth_ok"}"#])
         let started = ContinuousClock.now
         let error = await #expect(throws: URLError.self) {
-            _ = try await client(socket).results([entities, devices])
+            _ = try await client(socket, timeout: fastTimeout).results([entities, devices])
         }
         #expect(error?.code == .timedOut)
         #expect(ContinuousClock.now - started < .seconds(5))
@@ -140,7 +143,7 @@ private let fastTimeout = Duration.milliseconds(200)
 
     @Test func cancellationClosesTheSocket() async {
         let socket = ScriptedSocket([#"{"type":"auth_required"}"#])
-        let read = Task { try await client(socket, timeout: .seconds(60)).results([entities]) }
+        let read = Task { try await client(socket).results([entities]) }
         await socket.waitUntilReceiving()
         read.cancel()
         _ = await read.result
@@ -151,7 +154,7 @@ private let fastTimeout = Duration.milliseconds(200)
         let opened = ScriptedSocket([])
         let failing = HaWebSocketClient(url: wsURL, token: { throw HaError("Signed out: sign in again") },
                                         rejected: { HaError("unused") },
-                                        connect: { _ in opened.markOpened() }, timeout: fastTimeout)
+                                        connect: { _ in opened.markOpened() }, timeout: patientTimeout)
         await #expect(throws: HaError("Signed out: sign in again")) { _ = try await failing.results([entities]) }
         #expect(!opened.wasOpened)
     }
@@ -173,7 +176,7 @@ private let fastTimeout = Duration.milliseconds(200)
     #endif
 }
 
-private func client(_ socket: ScriptedSocket, timeout: Duration = fastTimeout) -> HaWebSocketClient {
+private func client(_ socket: ScriptedSocket, timeout: Duration = patientTimeout) -> HaWebSocketClient {
     HaWebSocketClient(url: wsURL, token: { "t" }, rejected: { HaError("Signed out: sign in again") },
                       connect: { _ in socket }, timeout: timeout)
 }

@@ -22,8 +22,8 @@ public struct PlannedNotification: Sendable, Equatable {
 /// only the first is included.
 ///
 /// - Parameters:
-///   - leaveBy: Leave-by checks (pre-departure house checks)
-///   - travel: Travel trips (vacation-mode offers)
+///   - leaveBy: Leave-by checks (pre-departure reminders)
+///   - travel: Travel trips (reminders)
 /// - Returns: Planned notifications sorted by fireAt ascending, deduplicated by id
 public func plannedNotifications(
     leaveBy: [LeaveByCheck],
@@ -68,7 +68,7 @@ public func plannedNotifications(
         seen.insert(id)
 
         let title = "Trip tomorrow: \(trip.title)"
-        let body = "Enable vacation mode?"
+        let body = "Check the alarm and the thermostat before you go."
 
         notifications.append(PlannedNotification(
             id: id,

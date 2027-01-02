@@ -39,16 +39,16 @@ struct RoutinesRecordingTests {
         }
 
         // Execute: all steps succeed
+        let house = GoodnightTestHouse()
         let result = await GoodnightRuntime.run(
             config: config,
             haConfig: haConfig,
             now: now,
             injectedFetchState: { _ in (["light.kitchen", "light.den"], true) },
-            injectedCloseCover: { _ in },
             injectedTurnOffLights: { _ in },
-            injectedLock: { true },
-            injectedArm: { _ in true },
-            injectedRecord: recordSpy
+            injectedRecord: recordSpy,
+            client: house.client(haConfig),
+            store: house.store, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // Verify: all steps succeeded
@@ -88,16 +88,16 @@ struct RoutinesRecordingTests {
         }
 
         // Execute: arm step FAILS
+        let house = GoodnightTestHouse(refused: ["alarm_control_panel/alarm_arm_night"])
         let result = await GoodnightRuntime.run(
             config: config,
             haConfig: haConfig,
             now: now,
             injectedFetchState: { _ in (["light.kitchen"], true) },
-            injectedCloseCover: { _ in },
             injectedTurnOffLights: { _ in },
-            injectedLock: { true },
-            injectedArm: { _ in false },  // Arm FAILS
-            injectedRecord: recordSpy
+            injectedRecord: recordSpy,
+            client: house.client(haConfig),
+            store: house.store, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // Verify: arm failed
@@ -128,16 +128,16 @@ struct RoutinesRecordingTests {
         }
 
         // Execute: lock step FAILS
+        let house = GoodnightTestHouse(refused: ["lock/lock"])
         let result = await GoodnightRuntime.run(
             config: config,
             haConfig: haConfig,
             now: now,
             injectedFetchState: { _ in (["light.kitchen"], true) },
-            injectedCloseCover: { _ in },
             injectedTurnOffLights: { _ in },
-            injectedLock: { false },  // Lock FAILS
-            injectedArm: { _ in true },
-            injectedRecord: recordSpy
+            injectedRecord: recordSpy,
+            client: house.client(haConfig),
+            store: house.store, wait: {}, clock: GoodnightTestHouse.stoppedClock
         )
 
         // Verify: lock failed

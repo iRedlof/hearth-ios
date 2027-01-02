@@ -5,7 +5,8 @@ import os
 // pattern brought to the Home Assistant widget keys:
 // - the tapped key shows a moving ring at once (a timer-driven ring: WidgetKit animates nothing else);
 // - the step is named ("Opening garage…"); from 3 s the line says what it waits for ("Waiting for
-//   the door sensor…"); from 10 s it also counts up from the tap;
+//   the door sensor…"), and from 10 s how long at least ("… 10 s+"), redrawn every 10 s. The number is plain text, no
+//   running seconds: iOS gives a tap on those to a key close by (QA-370);
 // - it closes only onto the state Home Assistant reports, never before;
 // - a failure, or no answer by the action's deadline, is held in place with the key that fixes it:
 //   Check again re-reads only; Try again re-sends exactly one command.
@@ -18,7 +19,7 @@ public enum WidgetProgressAction: String, Sendable, CaseIterable, Codable {
 
 /// How long an action usually takes, and when it is given up as no answer.
 public struct WidgetProgressTiming: Sendable, Equatable {
-    /// The usual time (the garage's travel bar fills over it).
+    /// The usual time.
     public let expected: TimeInterval
     /// Nothing confirmed by then: no answer.
     public let deadline: TimeInterval
@@ -30,8 +31,12 @@ public struct WidgetProgressTiming: Sendable, Equatable {
 
 /// From this long after the tap the line says what it waits for.
 public let widgetProgressWaitingAfter: TimeInterval = 3
-/// From this long after the tap it also shows how long it has been.
-public let widgetProgressElapsedAfter: TimeInterval = 10
+/// Every so often after the tap it also says how long it has waited at least.
+public let widgetProgressCountsEvery: TimeInterval = 10
+/// So long after its tap a Lock or Unlock that isn't confirmed sends people to the door, where they see it.
+public let lockUnconfirmedAfter: TimeInterval = 20
+/// The same for the garage's Open and Close: an ordinary one is confirmed after 25 to 35 s. One of the step's planned pictures.
+let garageUnconfirmedAfter: TimeInterval = 40
 /// A failed Unlock's Try again is offered this long after the failure (security review of Android #61).
 public let unlockRetryWindow: TimeInterval = 30
 
@@ -66,6 +71,23 @@ extension WidgetProgressAction {
 
     /// The short form's waiting word, where the full line does not fit.
     public static let shortWaitingLine = "Confirming…"
+
+    /// A Lock or Unlock from `lockUnconfirmedAfter` on. Also true when the lock is done and the card couldn't be drawn since. The short
+    /// form keeps what to do; the key beside it still says that the door locks or unlocks.
+    public static let unconfirmedLine = "Not confirmed. Look at the door."
+    public static let shortUnconfirmedLine = "Look at the door."
+    /// The same for an Open or Close of the garage, from `garageUnconfirmedAfter` on. Its row draws only the short form, on every card; VoiceOver
+    /// reads the long one.
+    public static let garageUnconfirmedLine = "Not confirmed. Look at the garage."
+    public static let shortGarageUnconfirmedLine = "Look at the garage."
+
+    /// So long after its tap a step that isn't confirmed sends people to look, and what it says then.
+    var unconfirmed: (after: TimeInterval, line: String, short: String) {
+        switch self {
+        case .lock, .unlock: (lockUnconfirmedAfter, Self.unconfirmedLine, Self.shortUnconfirmedLine)
+        case .garageOpen, .garageClose: (garageUnconfirmedAfter, Self.garageUnconfirmedLine, Self.shortGarageUnconfirmedLine)
+        }
+    }
 
     /// HA refused, errored, or it settled on the wrong end.
     public var failedTitle: String {
@@ -145,7 +167,7 @@ extension WidgetProgressAction {
 
 /// What a step draws now.
 public enum WidgetProgressPhase: Equatable, Sendable {
-    /// The command runs: the ring, the named step, the waiting line, the elapsed hint.
+    /// The command runs: the ring, the named step, the waiting line.
     case working
     /// Nothing confirmed by the deadline: no answer, with Check again.
     case noAnswer
@@ -157,28 +179,25 @@ public enum WidgetProgressLine: Equatable, Sendable {
     case named(String)
     /// From 3 s: what it waits for ("Waiting for the door sensor…").
     case waiting(String)
-    /// From 10 s: the same, with the time since the tap counting up from the date.
-    case waitingSince(String, Date)
+    /// From 10 s: the same, and for how many seconds at least ("Waiting for the lock… 10 s+"). It stays true when the next
+    /// redraw comes late.
+    case waitingOver(String, seconds: Int)
 
-    /// The words before any time.
+    /// As drawn. The number and its "s+" never break over two lines.
     public var words: String {
         switch self {
-        case .named(let words), .waiting(let words), .waitingSince(let words, _): words
+        case .named(let words), .waiting(let words): words
+        case .waitingOver(let words, let seconds): "\(words) \(seconds)\u{00A0}s+"
         }
     }
 
-    /// The line with its time as it reads at `now` ("Waiting for the lock… 0:12"), for measuring
-    /// and for VoiceOver; the widget draws the time as a ticking timer instead.
-    public func text(now: Date) -> String {
-        guard case .waitingSince(let words, let since) = self else { return words }
-        return words + " " + widgetElapsed(now.timeIntervalSince(since))
+    /// As VoiceOver says it.
+    public var spoken: String {
+        switch self {
+        case .named(let words), .waiting(let words): words
+        case .waitingOver(let words, let seconds): "\(words) more than \(seconds) seconds"
+        }
     }
-}
-
-/// "0:12", "1:05": minutes and two-digit seconds, rounded down, never negative.
-public func widgetElapsed(_ interval: TimeInterval) -> String {
-    let seconds = max(0, Int(interval.isFinite ? interval : 0))
-    return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
 }
 
 /// One running command's progress, drawn from the store's pending operation.
@@ -201,45 +220,50 @@ public struct WidgetProgress: Codable, Equatable, Sendable {
     public func drawnTime(now: Date) -> Date { min(now, deadline.addingTimeInterval(-1)) }
 
     public func line(now: Date) -> WidgetProgressLine {
-        let age = now.timeIntervalSince(startedAt)
-        if age >= widgetProgressElapsedAfter { return .waitingSince(action.waitingLine, startedAt) }
-        return age >= widgetProgressWaitingAfter ? .waiting(action.waitingLine) : .named(action.word(name: name))
+        line(now: now, waiting: action.waitingLine, named: action.word(name: name), unconfirmed: action.unconfirmed.line)
     }
 
     /// The same step in short words, where the full line does not fit.
     public func shortLine(now: Date) -> WidgetProgressLine {
-        let age = now.timeIntervalSince(startedAt)
-        let short = WidgetProgressAction.shortWaitingLine
-        if age >= widgetProgressElapsedAfter { return .waitingSince(short, startedAt) }
-        return age >= widgetProgressWaitingAfter ? .waiting(short) : .named(action.keyWord)
+        line(now: now, waiting: WidgetProgressAction.shortWaitingLine, named: action.keyWord, unconfirmed: action.unconfirmed.short)
+    }
+
+    private func line(now: Date, waiting: String, named: String, unconfirmed: String) -> WidgetProgressLine {
+        let age = drawnTime(now: now).timeIntervalSince(startedAt)
+        guard age >= widgetProgressWaitingAfter else { return .named(named) }
+        if age >= action.unconfirmed.after { return .named(unconfirmed) }
+        let steps = Int(age / widgetProgressCountsEvery)
+        return steps > 0 ? .waitingOver(waiting, seconds: steps * Int(widgetProgressCountsEvery)) : .waiting(waiting)
     }
 
     /// The pressed key's ring fills from the tap to the deadline (`ProgressView(timerInterval:)`).
     public var ring: ClosedRange<Date> { startedAt...deadline }
-    /// The garage's travel bar fills over the usual time.
-    public var travel: ClosedRange<Date> { startedAt...startedAt.addingTimeInterval(action.timing.expected) }
 
-    /// The widget entries a working step needs after `now`: its line changes at 3 s and 10 s, and
-    /// no answer at the deadline. Timer texts tick by themselves between them; these are entries
-    /// of one timeline, not reloads.
+    /// The widget entries a working step needs after `now`: its line changes at 3 s and every 10 s, and
+    /// no answer at the deadline. These are entries of one timeline, not reloads.
     public func redrawDates(now: Date) -> [Date] {
-        [widgetProgressWaitingAfter, widgetProgressElapsedAfter, action.timing.deadline]
+        let deadline = action.timing.deadline
+        let counts = Array(stride(from: widgetProgressCountsEvery, to: deadline, by: widgetProgressCountsEvery))
+        return ([widgetProgressWaitingAfter] + counts + [deadline])
             .map { startedAt.addingTimeInterval($0) }
             .filter { $0 > now }
     }
 }
 
 /// A working step's line forms, longest first: the full line, its short form, then the short
-/// form's first word ("Waiting for the lock… 0:12", "Confirming… 0:12", "Confirming…").
+/// form's first word ("Unlocking front door…", "Unlocking…"; "Waiting for the lock…", "Confirming…"). From 10 s no form
+/// goes without its number, or the card would stand still where only that one fits: the words get smaller instead.
 public func widgetProgressForms(_ progress: WidgetProgress, now: Date) -> [WidgetProgressLine] {
     let full = progress.line(now: now), short = progress.shortLine(now: now)
     let firstWord = short.words.split(separator: " ").first.map(String.init) ?? short.words
     var forms = [full]
     if short != full { forms.append(short) }
-    // The first word alone, unless it is already the whole short form (a timed one never is).
-    var timed = false
-    if case .waitingSince = short { timed = true }
-    if timed || firstWord != short.words { forms.append(.named(firstWord)) }
+    if case .waitingOver = full { return forms }
+    if full == .named(progress.action.unconfirmed.line) {
+        return [.garageOpen, .garageClose].contains(progress.action) ? [short] : forms
+    }
+    // The first word alone, unless it is already the whole short form.
+    if firstWord != short.words { forms.append(.named(firstWord)) }
     return forms
 }
 
@@ -486,15 +510,6 @@ public func widgetSendClassifying(_ send: () async throws -> Void, unknown: () a
         case .deliveryUnknown: await unknown()
         }
     }
-}
-
-/// Whether Safety alerts' existing background retry for an Alarm action may run: only for an Arm
-/// (the safe direction), never for Disarm (ruling F-63: a disarm only ever comes from the user's
-/// own authenticated tap, as Unlock), and never after a send of unknown delivery.
-public func alarmSafetyRetryApplies(_ result: AlarmActionResult, action: String, sendUncertain: Bool,
-                                    enabled: Bool) -> Bool {
-    guard AlarmAction(rawValue: action)?.isArm == true else { return false }
-    return enabled && !sendUncertain && (result == .rejected || result == .unconfirmed)
 }
 
 /// The rail's words for an Alarm action whose send's delivery is unknown and that HA never

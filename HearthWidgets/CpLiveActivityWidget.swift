@@ -5,13 +5,14 @@ import HearthKit
 
 /// The ChargePoint Live Activity. The app starts, updates and ends it; this only draws it, from
 /// `CpLiveContent`: on the Lock Screen the one ChargePoint card (`CpCardView`, QA-73 / F-97, the same
-/// card as the medium widget), in the island its own regions.
-/// A tap anywhere outside its buttons opens the ChargePoint card's details sheet, the same
+/// card as the medium widget) without keys (`CpCardModel.lockScreen`), in the island its own regions
+/// with theirs.
+/// A tap on the card, or in the island outside its keys, opens the ChargePoint card's details sheet, the same
 /// `cpDetailsLink` the home-screen card uses, never just the app's last screen.
 struct CpLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CpLiveActivityAttributes.self) { context in
-            CpCardView(card: CpCardModel.live(Self.drawn(context), account: context.attributes.accountName, now: Date()))
+            CpCardView(card: CpCardModel.lockScreen(Self.drawn(context), account: context.attributes.accountName, now: Date()))
                 .frame(height: CpLiveLockScreenView.height)
                 .activityBackgroundTint(Color(argb: BeaconSurfaceColors.graphiteARGB))
                 .activitySystemActionForegroundColor(CpLiveIsland.orange)

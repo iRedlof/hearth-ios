@@ -3,13 +3,14 @@ import HearthKit
 
 /// The Alarm card's garage and front-door steps (progress transparency), for renders: each id is
 /// a real card (`AlarmParityInputs`) with a step applied through the same rules the live card
-/// uses, timed from the moment it is drawn so the ring and the elapsed time read true. Inert:
+/// uses, timed from the moment it is drawn so the ring and the time so far read true. Inert:
 /// no scope, so no key is a control.
 enum ProgressParityInputs {
     /// `progress-<id>`: garage steps on the two-row card, lock steps on it and on the single row.
     static let states = [
-        "garage_named", "garage_waiting", "garage_timed", "garage_still_moving", "garage_no_answer", "garage_didnt_open",
-        "lock_named", "lock_timed", "lock_no_answer", "lock_still_locking", "lock_didnt_lock", "lock_jammed",
+        "garage_named", "garage_waiting", "garage_timed", "garage_timed_50", "garage_nostop_waiting", "garage_nostop_timed",
+        "garage_nostop_timed_50", "garage_still_moving", "garage_no_answer", "garage_didnt_open",
+        "lock_named", "lock_waiting", "lock_timed", "lock_timed_20", "lock_no_answer", "lock_still_locking", "lock_didnt_lock", "lock_jammed",
         "unlock_named", "unlock_jammed_retry", "lock_single_named", "lock_single_no_answer",
     ]
 
@@ -27,7 +28,11 @@ enum ProgressParityInputs {
     }
 
     private static func garage(_ id: String, base: AlarmSnapshot, now: Date) -> AlarmSnapshot {
-        let age: TimeInterval = ["garage_named": 1, "garage_waiting": 5, "garage_timed": 14, "garage_still_moving": 6][id] ?? 61
+        var base = base
+        if id.hasPrefix("garage_nostop") { base.garage?.supportsStop = false }
+        let ages: [String: TimeInterval] = ["garage_named": 1, "garage_waiting": 5, "garage_timed": 14, "garage_timed_50": 52,
+            "garage_nostop_waiting": 5, "garage_nostop_timed": 14, "garage_nostop_timed_50": 52, "garage_still_moving": 6]
+        let age = ages[id] ?? 61
         var operation = DoorOperation(entityID: garageID, action: "open", startedAt: now.addingTimeInterval(-age))
         if id == "garage_still_moving" { operation.duplicateTapAt = now.addingTimeInterval(-1) }
         if let outcome: WidgetHeldOutcome = ["garage_no_answer": .noAnswer, "garage_didnt_open": .refused][id] {
@@ -40,7 +45,7 @@ enum ProgressParityInputs {
 
     private static func lock(_ id: String, base: AlarmSnapshot, state: String, now: Date) -> AlarmSnapshot {
         let action = id.hasPrefix("unlock") ? "unlock" : "lock"
-        let age: TimeInterval = ["lock_named": 1, "lock_timed": 12, "unlock_named": 1, "lock_single_named": 1][id] ?? 31
+        let age: TimeInterval = ["lock_named": 1, "lock_waiting": 5, "lock_timed": 12, "lock_timed_20": 22, "unlock_named": 1, "lock_single_named": 1][id] ?? 31
         var operation = AlarmOperation(entityID: lockID, action: action, startedAt: now.addingTimeInterval(-age))
         let outcomes: [String: WidgetHeldOutcome] = ["lock_no_answer": .noAnswer, "lock_single_no_answer": .noAnswer,
             "lock_still_locking": .noAnswer, "lock_didnt_lock": .wrongEnd, "lock_jammed": .jammed, "unlock_jammed_retry": .jammed]

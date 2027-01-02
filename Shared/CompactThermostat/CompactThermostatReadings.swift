@@ -59,7 +59,9 @@ struct CtStatusLine: View {
         let ink = look.text(status.tone)
         HStack(spacing: k.pt(3)) {
             if let glyph = status.glyph {
+                // The word beside it says it all: VoiceOver reads "Auto · Idle", never the sign's own name.
                 Image(systemName: glyph).font(.system(size: k.pt(11.5), weight: .semibold)).foregroundStyle(ink)
+                    .accessibilityHidden(true)
             }
             CtText(status.word, fit, .medium, ink)
         }

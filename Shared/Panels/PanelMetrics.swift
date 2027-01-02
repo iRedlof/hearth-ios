@@ -130,11 +130,13 @@ enum PanelMetrics {
     static let rowSpacing: CGFloat = 2
     static let rowVerticalPadding: CGFloat = 2
     static let rowColumnGap: CGFloat = 6
-    /// Wide enough for a same-day time ("10:30 AM") at the card's Normal text size; a time with
-    /// its day ("Yest 9:30 PM") wraps under itself.
-    static let activityTimeWidth: CGFloat = 49
-    static let activityGlyphWidth: CGFloat = 13
-    static let activityColumnGap: CGFloat = 5
+    // Activity's rows, one per device
+    static let activityGlyphWidth: CGFloat = 16
+    static let activityGlyphGap: CGFloat = 6
+    static let activityEventGap: CGFloat = 8
+    static let activityRowSpacing: CGFloat = 4
     static let activityTextLines = 2
+    /// "+3 more · 1 jammed" shrinks this far at the largest text before it is cut.
+    static let activityMoreShrink: CGFloat = 0.7
     static let moreGap: CGFloat = 2
 }

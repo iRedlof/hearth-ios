@@ -71,9 +71,11 @@ struct CpWidgetKeyRouteTests {
         #expect(cpPrimaryKeyRoute(stale, origin: origin, brainMode: false) == .signIn)
     }
 
-    @Test(arguments: ["still", "done"])
-    func keepChargingAndImDoneStayDirect(command: String) {
-        #expect(cpKeyRoute(command, in: Self.offer, origin: Self.origin) == .command(command))
+    /// Keep charging is sent at once (F-105 Q6); I'm done always asks first (F-85, QA-110), unlike
+    /// Android's widget.
+    @Test func keepChargingStaysDirectAndImDoneAsks() {
+        #expect(cpKeyRoute("still", in: Self.offer, origin: Self.origin) == .command("still"))
+        #expect(Self.request(cpKeyRoute("done", in: Self.offer, origin: Self.origin))?.kind == .done)
     }
 
     @Test func joinOpensTheJoinSheetAndJoinWithAutoTheStartSheet() throws {
@@ -478,6 +480,20 @@ struct CpBrainAndroidParityTests {
         let origin = try #require(card.brainOrigin.flatMap(CpBrainKeyOrigin.decode))
         #expect(origin.target == Self.target)
         #expect(Self.request(cpKeyRoute("accept", in: card, origin: card.brainOrigin ?? ""))?.kind == .accept)
+    }
+
+    /// QA-105 (F-105 Q10, CPB-UPDATE): "Update Hearth Brain"'s key opens the Hearth Brain page,
+    /// where the brain is updated, never the ChargePoint app, whichever mode the phone is in.
+    @Test func updateHearthBrainOpensTheBrainPageNeverChargePoint() async throws {
+        let tooOld = await F.read(try F.brainBody(now: F.t0, phone: nil), store: nil)
+        #expect(tooOld.display.setupSentence == CpBrainText.updateBrain)
+        #expect(tooOld.display.primary == .brainPage)
+        #expect(tooOld.display.actionLabel == cpBrainPageActionLabel)
+        for brainMode in [true, false] {
+            #expect(cpPrimaryKeyRoute(tooOld.display, origin: "", brainMode: brainMode) == .brainPage)
+            let kept = CpBrainNotice.updateBrain(from: F.iPhoneDisplay(F.offered), checkedAt: F.t0)
+            #expect(cpPrimaryKeyRoute(kept, origin: "", brainMode: brainMode) == .brainPage)
+        }
     }
 
     @Test func withNoCardYetAnUnreachableBrainIsStillANotice() async {

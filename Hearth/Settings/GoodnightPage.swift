@@ -2,7 +2,7 @@ import SwiftUI
 import HearthKit
 
 /// Goodnight key settings page.
-/// Enables the feature, shows what one tap does, and configures hours, arm mode, and keep-on lights.
+/// Enables the feature, shows what a run does, and configures hours, arm mode, and keep-on lights.
 @MainActor
 struct GoodnightPage: View {
     @State private var config: GoodnightConfig
@@ -12,8 +12,11 @@ struct GoodnightPage: View {
     @State private var showArmModePicker = false
     @State private var showKeepOnPicker = false
     @State private var allLights: [String] = []
+    @State private var lastRun = GoodnightStore.lastRun()
+    @State private var notificationsAllowed = true
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
@@ -38,9 +41,17 @@ struct GoodnightPage: View {
                             set: { newValue in
                                 config.enabled = newValue
                                 GoodnightStore.save(config)
+                                if newValue { Task { notificationsAllowed = await GoodnightNotificationsLine.askOnce() } }
                             }
                         ))
                     }
+                }
+
+                GoodnightNotificationsLine(enabled: config.enabled, hasAlarm: hasAlarm, notificationsAllowed: $notificationsAllowed)
+
+                // The last run left the house unarmed, or a door to look at
+                if let note = lastRun?.note(now: Date(), time: { HearthTimeFormatter.shortTime($0) }) {
+                    HearthBanner(icon: "shield.slash", title: note.title, detail: note.detail)
                 }
 
                 // No alarm banner (when alarm not configured)
@@ -48,8 +59,10 @@ struct GoodnightPage: View {
                     noAlarmBanner
                 }
 
-                // Explanatory "One tap does" section (always visible per 5b lesson)
-                oneTapDoesSection
+                // What a run does, only while it is on
+                if config.enabled {
+                    goodnightDoesSection
+                }
 
                 // Configuration groups (only when alarm is configured)
                 if goodnightPageState(hasAlarm: hasAlarm) == .ready {
@@ -112,6 +125,12 @@ struct GoodnightPage: View {
                 onCancel: { showKeepOnPicker = false }
             )
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            lastRun = GoodnightStore.lastRun()
+            Task { notificationsAllowed = await GoodnightNotificationsLine.areAllowed() }
+        }
+        .task { notificationsAllowed = await GoodnightNotificationsLine.areAllowed() }
         .task {
             // Load available lights for keep-on picker
             await loadAvailableLights()
@@ -126,8 +145,10 @@ struct GoodnightPage: View {
             return
         }
         do {
-            let client = HaClient(haConfig)
+            let client = HaClient(haConfig), asked = Date()
             let statesJson = try await client.allStatesJson()
+            GoodnightStore.doorsRead(inAllStates: statesJson, askedAt: asked)
+            lastRun = GoodnightStore.lastRun()
             let entities = parseEntities(statesJson)
             allLights = entities.filter { $0.id.hasPrefix("light.") }.map(\.id)
         } catch {
@@ -144,7 +165,7 @@ struct GoodnightPage: View {
         if !hasAlarm {
             return "On"
         }
-        return "On · Home alarm's Home key"
+        return "On · starts from Shortcuts"
     }
 
     // MARK: - No Alarm Banner
@@ -152,26 +173,26 @@ struct GoodnightPage: View {
     private var noAlarmBanner: some View {
         HearthBanner(
             icon: "shield.checkered",
-            title: "Needs an Alarm widget",
-            detail: "Uses the Home key on an Alarm widget",
-            actionTitle: "Add Alarm"
+            title: "No alarm chosen",
+            detail: "Choose one on the Alarm widget's page in Hearth",
+            actionTitle: "Home Assistant"
         ) {
             showHomeAssistant = true
         }
     }
 
-    // MARK: - One Tap Does Section
+    // MARK: - Goodnight Does Section
 
-    /// What the key does, as one light line (it is a fact, not a set of buttons).
+    /// What a run does, as one light line (it is a fact, not a set of buttons).
     @ViewBuilder
-    private var oneTapDoesSection: some View {
+    private var goodnightDoesSection: some View {
         VStack(alignment: .leading, spacing: HearthMetrics.labelSpacing) {
-            HearthSectionLabel("One tap on the Home key does")
+            HearthSectionLabel("Goodnight does")
             HearthInlineFacts([
                 .init("door.garage.closed", "Close garage"),
                 .init("lightbulb.slash.fill", "Lights off"),
                 .init("lock.fill", "Lock"),
-                .init("shield.fill", "Arm Night")
+                .init("shield.fill", "Arm alarm")
             ])
         }
     }
@@ -273,7 +294,7 @@ struct GoodnightPage: View {
 
     @ViewBuilder
     private var footerText: some View {
-        HearthFootnote("Works from the lock screen. A learned routine that does the same is shown as “Same as Goodnight key”.")
+        HearthFootnote("Start it with “Run Goodnight” in the Shortcuts app. It only runs during these hours. The Home key on the Alarm widget only arms Home.")
     }
 }
 

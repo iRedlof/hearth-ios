@@ -6,6 +6,11 @@ import Darwin
 import Glibc
 #endif
 
+/// Another request for the same door is still in flight, and this one didn't wait: it was never sent.
+public struct HaDoorBusy: Error, Equatable, Sendable {
+    public init() {}
+}
+
 /// Door transport is ordered per entity through an App Group sidecar, never the state-store lock:
 /// a second command for the same door waits until the first one's request has finished (an Open
 /// still in flight completes before a Stop enters transport).
@@ -17,11 +22,13 @@ import Glibc
 public struct HaDoorServiceGate: HaServiceGate {
     private let directory: URL
     private let entityID: String
+    private let waits: Bool
     private let onContention: @Sendable () -> Void
     public static let staleAfter: TimeInterval = 15
 
-    public init(directory: URL, entityID: String, onContention: @escaping @Sendable () -> Void = {}) {
-        self.directory = directory; self.entityID = entityID; self.onContention = onContention
+    /// `waits` false: a door whose request is still in flight gets nothing from this one (`HaDoorBusy`).
+    public init(directory: URL, entityID: String, waits: Bool = true, onContention: @escaping @Sendable () -> Void = {}) {
+        self.directory = directory; self.entityID = entityID; self.waits = waits; self.onContention = onContention
     }
 
     public func dispatch<T: Sendable>(isAuthorized: @Sendable () -> Bool,
@@ -34,6 +41,7 @@ public struct HaDoorServiceGate: HaServiceGate {
         let token = UUID().uuidString
         var notified = false
         while try !claim(sidecar: sidecar, mark: mark, token: token) {
+            guard waits else { throw HaDoorBusy() }
             if !notified { notified = true; onContention() }
             try await Task.sleep(for: .milliseconds(20))
             try Task.checkCancellation()

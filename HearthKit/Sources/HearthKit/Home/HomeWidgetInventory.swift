@@ -15,6 +15,10 @@ public enum HomeWidgetKind: String, CaseIterable, Sendable {
     /// The identifier iOS knows this widget by (`StaticConfiguration(kind:)` in the widget extension).
     public var widgetKitKind: String { "com.rohit.hearth." + rawValue.lowercased() }
 
+    /// Its card lies on `WidgetTapCatcher`, so a tap beside its keys doesn't open Hearth (QA-94). A kind joins once its card has
+    /// no whole-card link, no `.disabled` key and no waiting look outside a key.
+    public var liesOnTapCatcher: Bool { self == .alarm }
+
     /// User-facing display name for this widget type.
     public var displayName: String {
         switch self {

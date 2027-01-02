@@ -10,36 +10,14 @@ private enum ActivityPanelCopy {
     static let nothingElse = "Nothing else recent"
 }
 
-/// One earlier event in the body: when, its glyph, what, and what happened to it.
-public struct ActivityPanelRow: Sendable, Equatable, Identifiable {
-    public let id: String
-    public let time: String
-    /// SF Symbol name.
-    public let icon: String
-    /// The whole event in words ("Front Door unlocked"), for VoiceOver.
-    public let text: String
-    /// The device ("Front Door"); it truncates, the verb never does.
-    public let name: String
-    /// What happened ("unlocked"), in its own trailing column.
-    public let verb: String
-    /// Who or what did it ("by Ring Armed & Home routine"), a grey second line when there is room.
-    public let by: String?
-
-    public init(id: String, time: String, icon: String, text: String, name: String = "", verb: String = "",
-                by: String? = nil) {
-        self.id = id; self.time = time; self.icon = icon; self.text = text
-        self.name = name.isEmpty ? text : name; self.verb = verb; self.by = by
-    }
-}
-
 /// Everything the Activity widget draws.
 public struct ActivityPanel: Sendable, Equatable {
     public let rail: PanelRail
     public let prompt: PanelPrompt?
     public let notice: String?
-    /// The events before the latest, newest first; the view pages them (`panelPage`).
-    public let rows: [ActivityPanelRow]
-    /// Shown instead of rows when the latest event is the only one.
+    /// One row per device (`activityGroups`); the view pages them (`panelRowPage`).
+    public let rows: [ActivityGroupRow]
+    /// Shown instead of rows when there is nothing beside the rail's own device.
     public let note: String?
     public let checked: String?
 }
@@ -56,8 +34,14 @@ public func activityIcon(_ kind: ActivityKind) -> String {
     }
 }
 
+/// The notice in fewer words, for a medium card at large text: the whole one is cut there ("last c…") and takes a row's
+/// room. VoiceOver keeps the full line.
+public func activityShortNotice(_ notice: String) -> String {
+    notice.hasPrefix("Can't reach Home Assistant") ? "Can't reach home" : notice
+}
+
 /// The Activity widget: the latest event of the last 24 hours on the rail (what, then when), the
-/// events before it in the body. It only informs, so its rail is always neutral.
+/// day's events in the body, one row per device. It only informs, so its rail is always neutral.
 public func activityPanel(_ snap: ActivitySnapshot, now: Date, zone: TimeZone = .current,
                           locale: Locale = .current) -> ActivityPanel {
     let items = activityInWindow(snap.items, now: now)
@@ -66,12 +50,7 @@ public func activityPanel(_ snap: ActivitySnapshot, now: Date, zone: TimeZone = 
     let quiet = items.isEmpty && [.ready, .empty].contains(snap.state)
     let prompt = quiet ? nil : panelPrompt(state: snap.state, error: snap.error, hasItems: !items.isEmpty,
                                            choice: ActivityPanelCopy.choose, empty: ActivityPanelCopy.empty)
-    let rows = items.dropFirst().enumerated().map { index, item in
-        let parts = activityPanelParts(item)
-        return ActivityPanelRow(id: "\(index)|\(item.eventKey)", time: time(item), icon: activityPanelIcon(item, verb: parts.action),
-                                text: [parts.name, parts.action].filter { !$0.isEmpty }.joined(separator: " "),
-                                name: parts.name, verb: parts.action, by: activityAttribution(item))
-    }
+    let rows = activityGroups(snap.items, now: now, zone: zone, locale: locale)
     let failed = snap.state == .failed
     return ActivityPanel(rail: activityRail(snap.state, latest: items.first, time: time), prompt: prompt,
                          notice: panelFailureNotice(error: snap.error, prompt: prompt, checkedAt: snap.checkedAt, failed: failed),
@@ -88,9 +67,13 @@ func activityPanelParts(_ item: ActivityItem) -> ActivityDisplayParts {
     return ActivityDisplayParts(name: parts.name, action: "shut")
 }
 
-/// A door that opened is drawn open.
-private func activityPanelIcon(_ item: ActivityItem, verb: String) -> String {
-    item.kind == .door && verb == "opened" ? "door.left.hand.open" : activityIcon(item.kind)
+/// A door that opened and a lock that was unlocked are drawn open. The car's own symbol has no open form.
+func activityPanelIcon(_ item: ActivityItem, verb: String) -> String {
+    switch (item.kind, verb) {
+    case (.door, "opened"): "door.left.hand.open"
+    case (.lock, "unlocked"), (.lock, "open"): "lock.open.fill"
+    default: activityIcon(item.kind)
+    }
 }
 
 /// "by Ring Armed & Home routine", or nil when nothing says who.

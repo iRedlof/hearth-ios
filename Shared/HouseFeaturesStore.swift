@@ -48,9 +48,7 @@ public enum HouseFeaturesStore {
 
     // MARK: - Routines
 
-    private static let routinesEnabledKey = "houseFeatures.routinesEnabled"
-
-    /// Whether the routines feature is enabled
+    /// Whether the routines feature is enabled. Turning it off forgets the history; turned on, it starts from empty.
     public static var routinesEnabled: Bool {
         get { routinesEnabled(defaults: nil) }
         set { setRoutinesEnabled(newValue, defaults: nil) }
@@ -59,12 +57,12 @@ public enum HouseFeaturesStore {
     /// Injectable getter for testing. Returns false if the key is absent.
     public static func routinesEnabled(defaults: UserDefaults?) -> Bool {
         let store = defaults ?? self.defaults
-        return store.bool(forKey: routinesEnabledKey) // absent → false
+        return ActionHistoryStore.isLearning(defaults: store) // absent → false
     }
 
     /// Injectable setter for testing.
     public static func setRoutinesEnabled(_ value: Bool, defaults: UserDefaults?) {
         let store = defaults ?? self.defaults
-        store.set(value, forKey: routinesEnabledKey)
+        ActionHistoryStore.setLearning(value, defaults: store)
     }
 }

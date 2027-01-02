@@ -24,9 +24,13 @@ struct AlarmHouseRail: View {
     let house: AlarmHouseTable?
     let fillARGB: UInt32
     let inkARGB: UInt32
+    /// The strength of the ink in the detail lines and the door names.
+    let detailOpacity: Double
     /// The card's own step (the front door's Lock / Unlock): its line in place of the detail,
     /// fitted whole on one line or two (progress transparency). Nil: the detail.
     var stepLine: WidgetLineForms? = nil
+    /// A failed Arm or Disarm that must stand whole, with the door that set the alarm off: in place of the detail. The table goes first.
+    var message: AlarmRailMessage? = nil
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.widgetRailWidth) private var railWidth
 
@@ -38,7 +42,7 @@ struct AlarmHouseRail: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            ForEach(house == nil ? AlarmHouseRailFit.plainChoices : AlarmHouseRailFit.choices, id: \.self) {
+            ForEach(house == nil ? AlarmHouseRailFit.plainChoices : message == nil ? AlarmHouseRailFit.choices : AlarmHouseRailFit.messageChoices, id: \.self) {
                 column($0)
             }
         }
@@ -83,7 +87,7 @@ struct AlarmHouseRail: View {
     private func wordAccessibilityLabel(_ fit: AlarmHouseRailFit) -> String {
         let spoken = detailAccessibilityLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let shown = shownLines(fit)
-        guard shown.lines.isEmpty, shown.extra.isEmpty, !spoken.isEmpty, spoken != word else { return word }
+        guard message == nil, shown.lines.isEmpty, shown.extra.isEmpty, !spoken.isEmpty, spoken != word else { return word }
         return word + ", " + spoken
     }
 
@@ -103,9 +107,14 @@ struct AlarmHouseRail: View {
                             pointSize: HearthFont.footnote.pointSize(scale: textScale), relativeTo: .footnote,
                             wrapLines: fit.detailLines >= Self.stepLines ? Self.stepLines : 1,
                             alignment: detailTrailing ? .trailing : .leading)
-                .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+                .foregroundStyle(ink.opacity(detailOpacity))
                 .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
                 .padding(.top, PanelMetrics.railDetailGap)
+        } else if let message {
+            let showsOthers = house != nil && fit.rowHeight == nil
+            let others = showsOthers ? message.othersSpoken ?? message.others : nil
+            AlarmRailMessageLines(message: message, showsOthers: showsOthers, alignment: detailAlignment, ink: ink, opacity: detailOpacity,
+                                  accessibilityLabel: [detailAccessibilityLabel, others].compactMap { $0 }.joined(separator: ", "))
         } else {
             plainDetails(fit)
         }
@@ -120,17 +129,24 @@ struct AlarmHouseRail: View {
         if !shown.isEmpty {
             VStack(alignment: detailAlignment, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, line in
-                    BeaconRailDetailLine(line: line, wrapLines: house == nil ? fit.detailLines - shown.count + 1 : 1,
+                    BeaconRailDetailLine(line: line, wrapLines: wrapLines(line, fit: fit, shown: shown.count),
                                          ink: ink, emphasized: detailEmphasized, shrinksBeforeWrapping: true,
                                          alignment: detailTrailing ? .trailing : .leading,
-                                         highlight: index == 0 ? detailHighlight : nil)
+                                         highlight: index == 0 ? detailHighlight : nil,
+                                         opacity: detailOpacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: detailAlignment, vertical: .center))
             .padding(.top, PanelMetrics.railDetailGap)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(([detailAccessibilityLabel] + extra).joined(separator: ", "))
+            .accessibilityLabel(([detailAccessibilityLabel] + extra.map { house?.openSpoken ?? $0 }).joined(separator: ", "))
         }
+    }
+
+    /// Beside a table a line keeps to one, except "1 open, 1 was open" where it stands in for the table: two facts, two lines.
+    private func wrapLines(_ line: String, fit: AlarmHouseRailFit, shown: Int) -> Int {
+        guard house != nil else { return fit.detailLines - shown + 1 }
+        return fit.rowHeight == nil && line == house?.openLine && house?.openSpoken != nil ? 2 : 1
     }
 
     /// Every row in one type: the fit's, or a smaller one where a name and its state would not
@@ -140,7 +156,7 @@ struct AlarmHouseRail: View {
             ForEach(fit.rowType.andSmaller, id: \.self) { type in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(house.rows.enumerated()), id: \.offset) { _, row in
-                        AlarmHouseRowView(row: row, dimmed: house.stale, ink: ink, font: type.font,
+                        AlarmHouseRowView(row: row, ink: ink, detailOpacity: detailOpacity, font: type.font,
                                           height: fit.rowHeight ?? 0)
                     }
                 }
@@ -152,11 +168,12 @@ struct AlarmHouseRail: View {
 }
 
 /// One door of the table: its name in the rail's quieter ink, its state in bold at the right.
-/// An open door's state is heavier and underlined; last-known rows dim with their names.
+/// An open door's state is heavier and underlined. A last-known state says so ("Was shut") and is one
+/// step lighter; an open one keeps the full ink and its line, so it never looks less than a shut door.
 private struct AlarmHouseRowView: View {
     let row: AlarmHouseRow
-    let dimmed: Bool
     let ink: Color
+    let detailOpacity: Double
     let font: HearthFont
     let height: CGFloat
     @Environment(\.cardTextScale) private var textScale
@@ -164,18 +181,23 @@ private struct AlarmHouseRowView: View {
     var body: some View {
         HStack(spacing: PanelMetrics.railRowGap) {
             Text(row.name).font(font.font(scale: textScale))
-                .foregroundStyle(ink.opacity(PanelMetrics.railDetailOpacity))
+                .foregroundStyle(ink.opacity(detailOpacity))
                 .lineLimit(1).minimumScaleFactor(Self.shrink)
             Spacer(minLength: 0)
-            Text(row.value).font(font.font(scale: textScale).weight(row.open ? .heavy : .bold))
+            Text(row.value).font(font.font(scale: textScale).weight(valueWeight))
                 .underline(row.open)
-                .foregroundStyle(dimmed ? ink.opacity(PanelMetrics.railDetailOpacity) : ink)
+                .foregroundStyle(row.old && !row.open ? ink.opacity(detailOpacity) : ink)
                 .lineLimit(1).minimumScaleFactor(Self.shrink)
                 .layoutPriority(1)
         }
         .frame(height: height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.spoken + (dimmed ? ", last known" : ""))
+        .accessibilityLabel(row.spoken)
+    }
+
+    private var valueWeight: Font.Weight {
+        if row.open { return row.old ? .bold : .heavy }
+        return row.old ? .regular : .bold
     }
 
     private static let shrink: CGFloat = 0.8
@@ -231,6 +253,9 @@ struct AlarmHouseRailFit: Hashable, Sendable {
     /// No table: the table's steps without it, then the detail gives up lines.
     static let plainChoices: [AlarmHouseRailFit] = choices.dropLast().map(\.withoutTable)
         + [1, 0].map { choices[choices.count - 2].withoutTable.keeping(detailLines: $0) }
+
+    /// With a message, which never goes: after the table, whose open doors get a line of their own then, the glyph goes too.
+    static let messageChoices: [AlarmHouseRailFit] = choices + choices.dropLast().suffix(1).map(\.withoutTable)
 
     private var withoutTable: AlarmHouseRailFit { with(detailLines: detailLines, rowHeight: nil) }
     private func keeping(detailLines lines: Int) -> AlarmHouseRailFit { with(detailLines: lines, rowHeight: rowHeight) }

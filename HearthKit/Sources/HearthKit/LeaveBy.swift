@@ -7,19 +7,29 @@ public struct LeaveByEvent: Sendable, Equatable {
     public let endDate: Date
     public let location: String?
     public let isAllDay: Bool
+    /// Marks of the calendar that only Travel days asks for.
+    public let isDeclined: Bool
+    public let isFree: Bool
+    public let isCancelled: Bool
 
     public init(
         title: String,
         startDate: Date,
         endDate: Date? = nil,
         location: String?,
-        isAllDay: Bool = false
+        isAllDay: Bool = false,
+        isDeclined: Bool = false,
+        isFree: Bool = false,
+        isCancelled: Bool = false
     ) {
         self.title = title
         self.startDate = startDate
         self.endDate = endDate ?? startDate.addingTimeInterval(3600) // Default to 1 hour duration
         self.location = location
         self.isAllDay = isAllDay
+        self.isDeclined = isDeclined
+        self.isFree = isFree
+        self.isCancelled = isCancelled
     }
 }
 

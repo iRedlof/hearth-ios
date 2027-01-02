@@ -32,11 +32,16 @@ struct BeaconFreshness: View {
     var showsStamp: Bool = true
     /// A command is running: "Checking" over the time, and the reload ring dimmed.
     var inFlight: Bool = false
+    /// This drawing lies on a `WidgetTapCatcher` though its kind doesn't in every size (Lights: medium only).
+    var hasCatcherBelow: Bool = false
     @Environment(\.cardStyle) private var cardStyle
     @Environment(\.cardTextScale) private var textScale
     @Environment(\.panelSize) private var panelSize
     /// Nil when there is no check time to print (not set up, never read): never "Checked —".
     private var checkedTime: String? { showsStamp ? panelCheckedTime(checkedAt) : nil }
+    private var isChargePoint: Bool { kind == CpWidgetRefreshIntent.kind }
+    /// The card lies on a full-bleed control, which would take the ↻'s taps if anything in the ↻ waited.
+    private var onTapCatcher: Bool { isChargePoint || hasCatcherBelow || HomeWidgetKind(widgetKitKind: kind)?.liesOnTapCatcher == true }
 
     var body: some View {
         HStack(spacing: PanelMetrics.stampSpacing) {
@@ -71,6 +76,17 @@ struct BeaconFreshness: View {
     /// fades while the new dot grows in. Apple: associate the view with its data using `id(_:)`
     /// and add a transition; a widget animation lasts at most two seconds.
     private var refreshLabel: some View {
+        Group {
+            // Not on a card with a tap catcher (`CpWidgetTapCatcher`, `WidgetTapCatcher`): nothing in the ↻'s own
+            // control waits. Not the modifier switched off: none at all.
+            if onTapCatcher { refreshRing } else { refreshRing.invalidatableContent() }
+        }
+        .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
+        .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
+        .accessibilityLabel("Check again")
+    }
+
+    private var refreshRing: some View {
         let taps = RefreshTurnsStore.turns(kind: kind)
         let glyph = ink.opacity(inFlight ? PanelMetrics.reloadInFlightOpacity : PanelMetrics.reloadGlyphOpacity)
         return ZStack {
@@ -88,9 +104,5 @@ struct BeaconFreshness: View {
                                         removal: .opacity))
         }
         .animation(.easeOut(duration: PanelMetrics.reloadRippleSeconds), value: taps)
-        .invalidatableContent()
-        .frame(width: PanelMetrics.reloadButtonSize * panelSize.growth, height: PanelMetrics.reloadButtonSize * panelSize.growth)
-        .background(ink.opacity(PanelMetrics.reloadFillOpacity), in: Circle())
-        .accessibilityLabel("Check again")
     }
 }

@@ -16,8 +16,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
     let accessibilityText: String
     /// A step's line in place of the status (progress transparency): its forms, fitted whole.
     var stepLine: WidgetLineForms? = nil
-    /// The garage's travel bar along the row's bottom edge while its step runs.
-    var travel: ClosedRange<Date>? = nil
     @ViewBuilder let trailing: () -> Trailing
 
     private typealias Metrics = AlarmDoorRowsMetrics
@@ -42,13 +40,6 @@ struct AlarmCompactDoorRow<Trailing: View>: View {
         .frame(maxWidth: .infinity)
         .frame(height: layout.rowHeight)
         .background(fill, in: RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-        .overlay(alignment: .bottom) {
-            // Flush on the row's bottom edge, under the status's descenders, clipped to its corners.
-            if let travel {
-                WidgetTravelBar(range: travel, tint: ink)
-                    .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
-            }
-        }
         .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.tileRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText)
@@ -86,7 +77,8 @@ struct AlarmCompactDoorLabel: View {
     let ink: Color
     let fill: Color
     let layout: AlarmDoorRowsLayout
-    /// The key's command runs: its moving ring before the word ("Locking…", "Stop").
+    /// The key's command runs: its moving ring before the word ("Stop", "Locking…"). Only for the label of a real
+    /// key: iOS gives a tap on what moves in a mere label to a key close by (QA-370).
     var ring: ClosedRange<Date>? = nil
 
     private typealias Metrics = AlarmDoorRowsMetrics

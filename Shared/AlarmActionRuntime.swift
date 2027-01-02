@@ -6,45 +6,66 @@ import HearthKit
 enum AlarmActionRuntime {
     static let logger = Logger(subsystem: "com.rohit.hearth", category: "AlarmAction")
 
-    private static func notify() async {
+    private static func redraw() async {
         WidgetCenter.shared.reloadTimelines(ofKind: "com.rohit.hearth.alarm")
         await MainActor.run { RefreshSignal.shared.bump() }
     }
 
-    static func perform(
-        scope: String,
-        revision: String,
-        entityID: String,
-        action: String,
-        jammedRetry: Bool = false,
-        injectedRecord: (@Sendable (ActionHistoryRecord) -> Void)? = nil
-    ) async throws {
+    static func perform(scope: String, revision: String, entityID: String, action: String,
+                        jammedRetry: Bool = false) async throws {
         let clock = WidgetDispatchClock()
         guard !scope.isEmpty, !revision.isEmpty, !entityID.isEmpty, let store = HaConfigStore.store else { return }
-        // The front door's Lock / Unlock is a progress step of its own (returns at the send).
+        // The front door's Lock / Unlock is a progress step of its own.
         if LockAction(rawValue: action) != nil {
             try await LockStepRuntime.perform(scope: scope, revision: revision, entityID: entityID, action: action,
                                               jammedRetry: jammedRetry)
             return
         }
         _ = try store.expireAlarmOperation()
-        guard let started = try store.beginAlarmOperation(expectedScope: scope, expectedRevision: revision,
-                entityID: entityID, action: action), let config = started.config,
-              let operation = started.alarmOperation else { return }
-        await notify()
-        let client = HaClient(config)
-        let isCurrent: @Sendable () -> Bool = {
-            guard let current = HaConfigStore.context(), current.scope == scope,
-                  current.alarmRevision == started.alarmRevision,
-                  haSameConnection(current.config, config),
-                  current.config?.entityId == config.entityId, current.config?.lockId == config.lockId,
-                  let active = current.alarmOperation, active.id == operation.id, active.pending,
-                  Date().timeIntervalSince(active.startedAt) <= 90 else { return false }
-            return true
+        // A Disarm that still rests reads the alarm once: in the entry delay, or while it goes off, this tap is the Disarm.
+        let tap = try await store.beginAlarmTap(expectedScope: scope, expectedRevision: revision, entityID: entityID, action: action,
+                                                owesNotice: HouseFeaturesStore.safetyEnabled, read: {
+            guard let config = try store.snapshot().config else { throw HaError("Couldn't read the selected device") }
+            return HaStateReading(entityID: entityID, json: try await HaClient(config).stateJson(entityID), checkedAt: .now)
+        })
+        guard let tap, let config = tap.started.config, let operation = tap.started.alarmOperation else {
+            markRefused(action)
+            return
         }
+        let started = tap.started
+        if tap.byReading { StepTiming.mark("key.read-at-tap", operation.id) }
+        StepTiming.mark("pending.written", operation.id)
+        await MainActor.run { RefreshSignal.shared.bump() }     // the app's own card; the widget is drawn when this returns
+        let awake = CpProcessAwake(reason: "Alarm command")
+        await alarmStepPerform(endWait: alarmEndWait, handedOff: { task in awake.onExpiry { task.cancel() } }, step: { signals in
+            await run(store: store, started: started, operation: operation, config: config, clock: clock, look: tap.look, signals: signals)
+            awake.end()
+        })
+        StepTiming.mark("intent.return", operation.id)
+    }
+
+    /// Routines' learning hook: a command that did what it should, once, by whoever wrote its end.
+    static func note(_ operation: AlarmOperation) {
+        ActionHistoryStore.record(ActionHistoryRecord(timestamp: .now, entityIDs: [operation.entityID],
+                                                      sourceKey: "alarm.\(operation.action)"), now: .now)
+    }
+
+    /// A tap that sent nothing, for a tap test to tell from one that reached nothing.
+    private static func markRefused(_ action: String) {
+        guard AlarmAction(rawValue: action) != nil, let context = HaConfigStore.context() else { return }
+        if context.alarmOperation?.pending == true {
+            StepTiming.mark("key.while-working", action)
+        } else if (action == AlarmAction.disarm.rawValue ? context.disarmRests(at: .now) : context.armHold?.holds(at: .now)) == true {
+            StepTiming.mark("key.double-tap", action)
+        }
+    }
+
+    private static func run(store: HaStateStore, started: HaStoreSnapshot, operation: AlarmOperation, config: HaConfig,
+                            clock: WidgetDispatchClock, look: AlarmTapLook?, signals: AlarmStepSignals) async {
+        let client = HaClient(config), entityID = operation.entityID, scope = started.scope, looks = AlarmStepLooks()
         do {
-            let outcome = try await executeAlarmAction(entityID: entityID, action: action,
-                isCurrent: isCurrent,
+            let confirmed = try await runAlarmStep(store: store, started: started, operation: operation, clock: clock,
+                notices: ArmNotices.keeper, signals: signals, tapLook: look, looks: looks.count,
                 read: {
                     let read = await fetchHaStateReadings(config, ids: [entityID]) { id in
                         let json = try await client.stateJson(id)
@@ -52,227 +73,33 @@ enum AlarmActionRuntime {
                         return json
                     }
                     if let message = read.errors[entityID] {
-                        _ = try store.failAlarmOperationRead(expectedScope: scope, operationID: operation.id, message: message)
+                        if !Task.isCancelled {
+                            _ = try store.failAlarmOperationRead(expectedScope: scope, operationID: operation.id, message: message)
+                        }
                         throw HaError(message)
                     }
                     guard let value = read.readings[entityID] else { throw HaError("Couldn't read the selected device") }
                     return value
                 },
-                send: { command in
-                    // Final origin check before this sole service call; never resolves a new selection.
-                    guard isCurrent() else { throw HaError("Configuration changed · Refresh to check") }
-                    // The dispatch deadline (F-61), before connecting and again at the request's
-                    // dispatch boundary: a frozen extension never sends late. Its preflight read
-                    // has just ended (this runs right after it).
-                    let preflight = Date()
-                    guard clock.claimed(try store.claimLockStepDispatch(expectedScope: scope, operationID: operation.id,
-                            preflightEnded: preflight, monotonicAge: clock.monotonicAge),
-                            preflight: preflight, id: operation.id) == .claimed else {
-                        throw WidgetNotSent()   // "Arm wasn't sent · Check again" (F-62, N3)
-                    }
-                    // A timeout, a lost connection or a 5xx is delivery unknown, not a refusal:
-                    // it keeps reading, and neither Try again nor Safety alerts' retry follow it.
-                    try await widgetSendClassifying({
-                        do {
-                            try await client.callService(domain: command.domain, service: command.service,
-                                entityId: command.entityID, isAuthorized: { isCurrent() && clock.inTime(id: operation.id) })
-                        } catch where clock.expiredAtBoundary {
-                            throw WidgetNotSent()
-                        }
-                    }, unknown: {
-                        do { try store.markLockSendUncertain(expectedScope: scope, operationID: operation.id) } catch {
-                            Self.logger.error("alarm send mark failed: \(error.localizedDescription, privacy: .public)")
-                        }
-                    })
+                send: { command, isAuthorized in
+                    try await client.callService(domain: command.domain, service: command.service,
+                                                 entityId: command.entityID, isAuthorized: isAuthorized)
                 },
-                observe: { reading in
-                    guard let accepted = try store.observeAlarmOperation(expectedScope: scope,
-                            operationID: operation.id, reading: reading),
-                          accepted.alarmRevision == started.alarmRevision else { return }
-                    await notify()
-                },
-                wait: { try await Task.sleep(for: .seconds(2)) })
-            switch outcome {
-            case .confirmed:
-                _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: nil)
-                await notify()
-
-                // Record action history (Routines learning hook).
-                // This runs AFTER the operation is confirmed and finished, and must NEVER delay or throw.
-                // Capture entityID and action before the closure (Sendable compliance).
-                let entityIDCaptured = entityID
-                let actionCaptured = action
-                let now = Date()
-                let sourceKey = "alarm.\(actionCaptured)"  // e.g., "alarm.armNight", "alarm.disarm"
-                let entry = ActionHistoryRecord(timestamp: now, entityIDs: [entityIDCaptured], sourceKey: sourceKey)
-
-                if let record = injectedRecord {
-                    // Test path: call injected spy
-                    record(entry)
-                } else {
-                    // Production path: record to ActionHistoryStore.
-                    // Swallow any recording failure (best-effort local UserDefaults).
-                    ActionHistoryStore.record(entry, now: now)
-                }
-            case .obsolete:
-                _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id,
-                    error: "Update interrupted · Refresh to check")
-                await notify()
-            case .rejected, .unconfirmed:
-                // Safety monitoring: retry in background if enabled, never after a send whose
-                // delivery is unknown (it may have gone through).
-                let uncertain = HaConfigStore.context()?.alarmOperation.map { $0.id == operation.id && $0.sendUncertain == true } ?? false
-                if alarmSafetyRetryApplies(outcome, action: action, sendUncertain: uncertain,
-                                           enabled: HouseFeaturesStore.safetyEnabled) {
-                    Task {
-                        await safetyRetry(config: config, entityID: entityID, action: action, scope: scope, isCurrent: isCurrent)
-                    }
-                }
-                throw HaError(outcome == .rejected ? "Action no longer available · Refresh to check" : "Couldn't confirm · Refresh to check")
-            }
-        } catch is WidgetNotSent {
-            // Its dispatch deadline stopped it before it was sent: "Arm wasn't sent · Check again".
-            _ = try store.finishAlarmNotSent(expectedScope: scope, operationID: operation.id)
-            await notify()
+                wait: { try await Task.sleep(for: .seconds(looks.next())) },
+                redraw: { await redraw() })
+            // Routines' learning hook, only after the record has ended.
+            if confirmed { note(operation) }
         } catch {
-            let message = error is CancellationError ? "Update interrupted · Refresh to check" : friendlyError(error)
-            _ = try store.finishAlarmOperation(expectedScope: scope, operationID: operation.id, error: message)
-            await notify()
-            throw HaError(message)
-        }
-    }
-
-    /// Safety monitoring: retry alarm/lock action with monitorWithRetry and post notification on final failure.
-    ///
-    /// This is called in a background Task when safety alerts are enabled and the first attempt
-    /// returns .unconfirmed or .rejected. It's purely additive — the original error is still thrown
-    /// to the UI, but we do one more retry in the background and notify if it still fails.
-    ///
-    /// - Parameters:
-    ///   - config: Home Assistant config
-    ///   - entityID: Entity to control
-    ///   - action: Action to perform (e.g., "lock", "armHome")
-    ///   - scope: Config scope for validation
-    ///   - isCurrent: Closure to check if the operation is still valid
-    private static func safetyRetry(config: HaConfig, entityID: String, action: String,
-                                   scope: String, isCurrent: @Sendable @escaping () -> Bool) async {
-        // F-63: never a disarm (nor an unlock) without the user's own authenticated tap.
-        guard AlarmAction(rawValue: action)?.isArm == true else { return }
-        let client = HaClient(config)
-        let executor = AlarmActionExecutor(
-            config: config,
-            client: client,
-            entityID: entityID,
-            action: action,
-            isCurrent: isCurrent
-        )
-
-        await monitorWithRetry(executor) {
-            // Final failure: post safety notification (only if still current)
-            guard isCurrent() else { return }
-            let deviceName = friendlyDeviceName(entityID: entityID)
-            let targetState = friendlyTargetState(action: action)
-            let title = "\(deviceName) won't \(targetState)"
-            let body = "Tap to check"
-            HouseNotify.postImmediate(
-                id: "safety-\(entityID)-\(action)",
-                title: title,
-                body: body
-            )
-        }
-    }
-
-    private static func friendlyDeviceName(entityID: String) -> String {
-        if entityID.hasPrefix("lock.") {
-            let name = entityID.dropFirst("lock.".count)
-            return name.replacingOccurrences(of: "_", with: " ").capitalized
-        }
-        if entityID.hasPrefix("alarm_control_panel.") {
-            return "Home alarm"
-        }
-        return "Device"
-    }
-
-    private static func friendlyTargetState(action: String) -> String {
-        switch action {
-        case "lock": return "lock"
-        case "unlock": return "unlock"
-        case "armHome": return "arm (Home)"
-        case "armAway": return "arm (Away)"
-        case "armNight": return "arm (Night)"
-        case "disarm": return "disarm"
-        default: return "update"
+            // The record's end couldn't be written: it stays pending until a reading or its limit ends it.
+            logger.error("alarm step store write failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 }
 
-/// ActionExecutor implementation for alarm/lock actions.
-/// Used by safety monitoring to retry failed actions.
-private struct AlarmActionExecutor: ActionExecutor {
-    let config: HaConfig
-    let client: HaClient
-    let entityID: String
-    let action: String
-    let isCurrent: @Sendable () -> Bool
-    /// A retry send whose delivery is unknown (timeout, lost connection, 5xx) ends the retries:
-    /// it may have gone through, so no second send follows it.
-    let deliveryUnknown = LockedFlag()
-
-    func execute() async throws {
-        guard !deliveryUnknown.value else { return }
-        // Each retry attempt has its own dispatch window (N5).
-        let attempt = WidgetDispatchClock()
-        // Execute and verify are combined in executeAlarmAction, so we just call it
-        // with a short retry count (1 attempt) and discard the result here (`try?`: the outcome is
-        // judged by verify(), and monitorWithRetry treats a thrown execute as "verify anyway").
-        // The actual verification happens in verify().
-        _ = try? await executeAlarmAction(
-            entityID: entityID,
-            action: action,
-            isCurrent: isCurrent,
-            read: { try await readState() },
-            send: { command in
-                attempt.preflight(ended: .now)
-                guard isCurrent(), attempt.inTime(id: entityID) else { throw WidgetNotSent() }
-                try await widgetSendClassifying({
-                    try await client.callService(domain: command.domain, service: command.service,
-                        entityId: command.entityID, isAuthorized: { isCurrent() && attempt.inTime(id: entityID) })
-                }, unknown: { deliveryUnknown.set() })
-            },
-            wait: { try await Task.sleep(for: .seconds(2)) },
-            confirmationAttempts: 1
-        )
-    }
-
-    func verify() async throws -> Bool {
-        // Read the current state and check if it matches the target
-        let reading = try await readState()
-        guard let state = alarmObservation(reading, entityID: entityID) else { return false }
-
-        // Determine the target state for this action
-        if entityID.hasPrefix("alarm_control_panel."), let alarmAction = AlarmAction(rawValue: action) {
-            return state.state == alarmAction.target
-        }
-        if entityID.hasPrefix("lock."), let lockAction = LockAction(rawValue: action) {
-            return state.state == lockAction.target
-        }
-        return false
-    }
-
-    private func readState() async throws -> HaStateReading {
-        let read = await fetchHaStateReadings(config, ids: [entityID]) { id in
-            let json = try await client.stateJson(id)
-            guard AlarmState.fromJson(json)?.entityID == id else {
-                throw HaError("Couldn't read the selected device")
-            }
-            return json
-        }
-        if let message = read.errors[entityID] {
-            throw HaError(message)
-        }
-        guard let value = read.readings[entityID] else {
-            throw HaError("Couldn't read the selected device")
-        }
-        return value
-    }
+/// The pauses before a step's looks, one after another (`alarmStepPauses`).
+private final class AlarmStepLooks: @unchecked Sendable {
+    let count = alarmStepPauses.count
+    private let lock = NSLock()
+    private var left = alarmStepPauses[...]
+    func next() -> TimeInterval { lock.withLock { left.popFirst() ?? 2 } }
 }

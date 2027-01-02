@@ -104,6 +104,16 @@ enum CpBrainCommands {
         }
     }
 
+    /// One read for a step's follow-up (`CpConfirmFollowUp`), as the phone's own wait reads; nil when
+    /// it failed: not the outcome, so it is asked again.
+    static func snapshotForFollowUp() async -> Data? {
+        guard let config = HaConfigStore.context()?.config else { return nil }
+        do { return try await calls(config, via: .widget).snapshotJson() } catch {
+            logger.notice("follow-up read failed: \(error.localizedDescription, privacy: .private)")
+            return nil
+        }
+    }
+
     /// Whether this account's brain takes Join + Auto as one `joinAuto` (its last snapshot's
     /// `capabilities.joinAuto`, kept by every read: `noteCapabilities`).
     static var takesJoinAuto: Bool { defaults.bool(forKey: joinAutoKey) }

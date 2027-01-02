@@ -48,8 +48,8 @@ public struct AlarmBeaconView: View {
     /// text size the glyph and the state shrink before a line under them is given up.
     @ViewBuilder private var rail: some View {
         if snap.setup {
-            // Not set up reads the same on every card.
-            BeaconStatusRail(panelSetupRail(icon: glyphSymbol, haConnected: snap.haConnected == true))
+            // The rail says what is missing; the key in the body opens Hearth.
+            BeaconStatusRail(panelSetupRail(icon: glyphSymbol, haConnected: snap.haConnected == true, kind: .alarm))
         } else {
             AlarmHouseRail(icon: glyphSymbol, word: snap.stateWord,
                            longWord: snap.stateWord.count > Self.longStateWord, detail: snap.railDetail,
@@ -58,23 +58,26 @@ public struct AlarmBeaconView: View {
                            detailTrailing: snap.railDetailTrailing, detailHighlight: snap.railDetailHighlight,
                            house: snap.house.flatMap { $0.rows.isEmpty ? nil : $0 },
                            fillARGB: snap.tone.fillARGB, inkARGB: snap.tone.inkARGB,
-                           stepLine: lockStepLine)
+                           detailOpacity: beaconAlarmDetailOpacity(snap.tone) ?? PanelMetrics.railDetailOpacity,
+                           stepLine: lockStepLine, message: snap.railMessage)
         }
     }
 
-    /// The front door's own step on the rail (progress transparency): its working line, or its
+    /// A step of the card's own on the rail (progress transparency): the front door's working line, or its
     /// held line, fitted whole (never cut, never dropped).
     private var lockStepLine: WidgetLineForms? {
         if let progress = snap.lockProgress {
             return WidgetLineForms(progress: progress, drawnAt: snap.lockProgressDrawnAt ?? progress.startedAt)
         }
+        // An Arm or Disarm nothing has confirmed yet: what to do now stands there whole, also beside the door that set off the alarm.
+        if snap.unconfirmed == true { return WidgetLineForms(held: alarmNotConfirmedYetForms) }
         return snap.lockHeld.map { WidgetLineForms(held: $0.forms) }
     }
 
     /// A state longer than this ("Alarm triggered") is set in the smaller size.
     private static let longStateWord = 10
     private static let kind = "com.rohit.hearth.alarm"
-    /// It matches the Connect key and the rail's "Tap to connect".
+    /// It matches the Connect key and the rail's "Not connected".
     private static let setupMessage = "Connect your alarm"
 
     // MARK: Right — the body (home, door, actions), painted by the Card style
@@ -184,8 +187,12 @@ public struct AlarmBeaconView: View {
     /// The front door's trailing control, in the single row's size or a compact row's.
     @ViewBuilder private func doorControl(_ size: DoorKeySize) -> some View {
         if let progress = snap.lockProgress {
-            // Its own step runs: the running word with the ring, not a control.
-            doorLabel(progress.action.keyWord, size: size, ring: progress.ring)
+            // Its own step runs: the running word with its ring, no command. It lies in a key that does nothing, as iOS gives a
+            // tap on a ring in a mere label to a key close by (QA-370). VoiceOver reads it as a word, not as a key to press.
+            Button(intent: WidgetBlankTapIntent()) {
+                doorLabel(progress.action.keyWord, size: size, ring: progress.ring)
+            }.buttonStyle(.plain)
+                .accessibilityRemoveTraits(.isButton)
         } else if let held = snap.lockHeld, held.key != .rowAction {
             heldDoorKey(held, size: size)
         } else if let action = snap.doorAction, !snap.commandPending {
@@ -199,6 +206,13 @@ public struct AlarmBeaconView: View {
             Button(intent: HaSetupIntent(reconnect: snap.doorError.map(beaconNeedsSignIn) == true, kind: Self.kind)) {
                 doorLabel(snap.doorError.map(beaconNeedsSignIn) == true ? "Sign in" : "Settings", size: size)
             }.buttonStyle(.plain)
+        } else if snap.doorDimmed == true, let locked = snap.doorLocked {
+            // A Safety retry's last Lock may still run: the door key is drawn, not a control, and VoiceOver says so.
+            let label = (locked ? LockAction.unlock : .lock).label
+            doorLabel(label, size: size)
+                .opacity(PanelMetrics.keyPendingOpacity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(rowKeyAccessibilityLabel(label, on: snap.doorName) + ", unavailable")
         } else if snap.commandPending && snap.doorLocked != nil {
             // An alarm command runs: the door key is drawn, not a control, and dims like the others.
             doorLabel(snap.doorLocked == true ? LockAction.unlock.label : LockAction.lock.label, size: size)
@@ -223,9 +237,10 @@ public struct AlarmBeaconView: View {
         } else if snap.lockRetry == LockAction.unlock.rawValue {
             Button(intent: AlarmGatedIntent(LockAction.unlock.rawValue, snapshot: snap, entityID: snap.lockID,
                                             jammedRetry: snap.lockRetryJammed == true)) {
-                doorLabel(widgetTryAgain, size: size, tint: attention)
+                doorLabel(widgetTryAgain, size: size, tint: attention).opacity(snap.unlockDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
             }.buttonStyle(.plain)
-                .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.unlock.label)", on: snap.doorName))
+                .accessibilityLabel(rowKeyAccessibilityLabel("\(widgetTryAgain), \(LockAction.unlock.label)", on: snap.doorName)
+                                    + (snap.unlockDimmed == true ? ", unavailable" : ""))
         } else if snap.lockRetry == LockAction.lock.rawValue {
             Button(intent: AlarmControlIntent(LockAction.lock.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(widgetTryAgain, size: size, tint: attention)
@@ -254,6 +269,7 @@ public struct AlarmBeaconView: View {
         snap.doorError.map(beaconNeedsSignIn) == true && needsRecovery && snap.needsSignIn
     }
 
+    /// `ring`: only for the label of a real key (`AlarmCompactDoorLabel`).
     @ViewBuilder private func doorLabel(_ text: String, size: DoorKeySize, tint: Color? = nil,
                                         ring: ClosedRange<Date>? = nil) -> some View {
         switch size {
@@ -289,15 +305,45 @@ public struct AlarmBeaconView: View {
             doorLabel(title, size: size, tint: tint)
         } else if action == .unlock {
             Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
-                doorLabel(title, size: size, tint: tint)
+                doorLabel(title, size: size, tint: tint).opacity(snap.unlockDimmed == true ? PanelMetrics.keyPendingOpacity : 1)
             }.buttonStyle(.plain)
-                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
-        } else {
+                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName)
+                                    + (snap.unlockDimmed == true ? ", unavailable" : ""))
+        } else if title != action.label {
             Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
                 doorLabel(title, size: size, tint: tint)
             }.buttonStyle(.plain)
                 .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
+        } else if snap.lockDimmed == true {
+            // It rests in Unlock's place: still the key, but without the look of a tap that was taken.
+            Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
+                doorLabel(title, size: size).opacity(PanelMetrics.keyPendingOpacity)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName) + ", unavailable")
+        } else {
+            // iOS shows a Toggle's other look at the tap. Hearth's own card comes only when the action returns, up to 8 s later. What
+            // the tap does is the same, and the card made then says what is so.
+            Toggle(isOn: false, intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.lockID)) {
+                doorLabel(title, size: size)
+            }
+            .toggleStyle(DoorKeyToggleStyle(running: doorLabel(title, size: size, tint: .clear).overlay { runningWord(.lock, size: size) }))
+            .accessibilityLabel(rowKeyAccessibilityLabel(action.label, on: snap.doorName))
+            .accessibilityRemoveTraits(.isToggle)
+            .accessibilityAddTraits(.isButton)
         }
+    }
+
+    /// "Locking…" inside the key's own size, so nothing in the row moves at the tap.
+    private func runningWord(_ step: WidgetProgressAction, size: DoorKeySize) -> some View {
+        let font: Font = switch size {
+        case .compact(let layout, _): HearthFont.groupLabel.font(fixedSize: layout.buttonTextSize)
+        case .single(let narrow): HearthFont.groupLabel.font(scale: narrow ? textScale * AlarmDoorRowFitMetrics.narrowKeyLabelScale : textScale)
+        }
+        return Text(step.keyWord).font(font.weight(PanelMetrics.keyLabelWeight))
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .foregroundStyle(surfaceInk)
+            .padding(.horizontal, AlarmDoorRowFitMetrics.narrowKeyPadding)
+            .accessibilityHidden(true)
     }
 
     private var actionsRow: some View {
@@ -313,24 +359,35 @@ public struct AlarmBeaconView: View {
                 }
             }
             ForEach(snap.actionSlots, id: \.self) { action in
-                // While a command runs no key is a control: the pressed one reads "Working…", the rest dim.
-                if !hasOrigin || snap.commandPending || !snap.actions.contains(action) {
-                    // While an action runs the other keys dim; the pressed one stays bright ("Working…").
-                    let pressed = snap.alarmKeyTitle(for: action.rawValue) != nil
-                    actionLabel(action).opacity(snap.commandPending && !pressed ? PanelMetrics.keyPendingOpacity : 1)
+                if hasOrigin && snap.commandPending {
+                    // The pressed key reads "Working…", the rest dim. They stay keys, so a tap doesn't open Hearth; the
+                    // store refuses it, also after the command has ended. Beside the front door's command Disarm takes a tap,
+                    // so it is dimmed only while it rests.
+                    sendingKey(action, held: action == .disarm && snap.disarmStays == true ? snap.disarmDimmed == true
+                                                                                          : snap.alarmKeyTitle(for: action.rawValue) == nil)
+                } else if !hasOrigin || !snap.actions.contains(action) {
+                    actionLabel(action, held: snap.lockHeld?.key == .busy)
                 } else if snap.operation?.sendUncertain == true || snap.operation?.notSent == true,
-                          snap.operation?.action == action.rawValue {
+                          snap.operation?.action == action.rawValue, snap.disarmAgain != true {
                     // Its send's delivery is unknown: Check again re-reads only, never a second send.
                     Button(intent: WidgetRefreshIntent(Self.kind)) { actionLabel(action) }
                         .buttonStyle(.plain)
-                } else if action.needsConfirm {
-                    Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
-                        .buttonStyle(.plain)
-                } else {                    // Arm home / Arm away → in place
-                    Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action) }
-                        .buttonStyle(.plain)
+                } else {
+                    // Dimmed while Arm is held, but still the key: the store decides, not the picture.
+                    sendingKey(action, held: (action.isArm ? snap.armDimmed : snap.disarmDimmed) == true)
                 }
             }
+        }
+    }
+
+    /// Disarm (the phone must be unlocked), Arm home or Arm away, in place.
+    @ViewBuilder private func sendingKey(_ action: AlarmAction, held: Bool) -> some View {
+        if action.needsConfirm {
+            Button(intent: AlarmGatedIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action, held: held) }
+                .buttonStyle(.plain)
+        } else {
+            Button(intent: AlarmControlIntent(action.rawValue, snapshot: snap, entityID: snap.entityID)) { actionLabel(action, held: held) }
+                .buttonStyle(.plain)
         }
     }
 
@@ -339,13 +396,14 @@ public struct AlarmBeaconView: View {
     /// first, then shrinks the label; it is never cut ("Arm ho…").
     ///
     /// The pressed key reads "Working…" while its action runs, then "Try again" in amber if it failed.
-    private func actionLabel(_ action: AlarmAction) -> some View {
+    private func actionLabel(_ action: AlarmAction, held: Bool = false) -> some View {
         let title = snap.alarmKeyTitle(for: action.rawValue)
         let style: BeaconKeyStyle = action == .disarm ? .primary : .plain
         // Amber on the dark chip; the bright Disarm key keeps its own ink, which amber can't sit on.
         return BeaconPanelKey(title: title ?? action.label, icon: armIcon(action), style: style,
                               tint: snap.operationFailed && title != nil && style == .plain ? attention : nil)
-            .accessibilityLabel(title.map { "\($0): \(action.label)" } ?? action.label)
+            .opacity(held ? PanelMetrics.keyPendingOpacity : 1)
+            .accessibilityLabel((title.map { "\($0): \(action.label)" } ?? action.label) + (held ? ", unavailable" : ""))
     }
 
     private static let doorButtonHeight: CGFloat = 32
@@ -372,5 +430,14 @@ public struct AlarmBeaconView: View {
         case .lock:  "lock.shield.fill"
         case .alert: "exclamationmark.shield.fill"
         }
+    }
+}
+
+/// A door's key with a second look for the moment its tap has been taken.
+private struct DoorKeyToggleStyle<Running: View>: ToggleStyle {
+    let running: Running
+
+    func makeBody(configuration: Configuration) -> some View {
+        if configuration.isOn { running } else { configuration.label }
     }
 }

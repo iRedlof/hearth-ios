@@ -17,6 +17,16 @@ public enum HearthUpdateSource: Equatable, Sendable {
     }
 }
 
+/// Hearth's public TestFlight link: where Hearth is installed and updated (it isn't on the App
+/// Store). It opens TestFlight on Hearth's page, or TestFlight's own App Store page to get it.
+public let hearthTestFlightInvite = URL(string: "https://testflight.apple.com/join/z9buRMPv")!
+
+/// Where "Update Hearth" goes, in order (QA-105, F-105 Q10): a TestFlight build opens TestFlight
+/// itself; any other build (one installed from a Mac) gets Hearth's TestFlight link.
+public func hearthUpdateTargets(_ source: HearthUpdateSource) -> [URL] {
+    [source.url, hearthTestFlightInvite].compactMap { $0 }
+}
+
 /// TestFlight builds have a sandbox receipt and no embedded provisioning profile; a build
 /// installed from a Mac has both; an App Store build has an ordinary receipt.
 public func hearthUpdateSource(receiptName: String?, hasEmbeddedProfile: Bool) -> HearthUpdateSource {
